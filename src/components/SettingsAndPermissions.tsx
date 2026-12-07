@@ -195,6 +195,7 @@ interface SettingsAndPermissionsProps {
   onResyncLeadership?: () => void;
   defaultSubTab?: SettingsSubTab;
   onNavigate?: (tab: ActiveTab) => void;
+  isAdmin?: boolean;
 }
 
 export default function SettingsAndPermissions({
@@ -216,7 +217,8 @@ export default function SettingsAndPermissions({
   onUpdateLandingConfig,
   onResyncLeadership,
   defaultSubTab = "approvals",
-  onNavigate
+  onNavigate,
+  isAdmin,
 }: SettingsAndPermissionsProps) {
   const [activeSubTab, setActiveSubTab] = useState<SettingsSubTab>(() => {
     if (typeof window !== "undefined") {
@@ -448,7 +450,7 @@ export default function SettingsAndPermissions({
   const [staffProfiles, setStaffProfiles] = useState<any[]>([]);
   const [cadreLoading, setCadreLoading] = useState(false);
   const [processingCadreId, setProcessingCadreId] = useState<string | null>(null);
-  const [canManageStaff, setCanManageStaff] = useState(true);
+  const [canManageStaff, setCanManageStaff] = useState(Boolean(isAdmin ?? false));
   const [callerStaffId, setCallerStaffId] = useState<string | null>(null);
   const [newsActionToast, setNewsActionToast] = useState<string | null>(null);
   const [newsActionType, setNewsActionType] = useState<"success" | "error" | "info" | "warning">("success");
@@ -604,12 +606,16 @@ export default function SettingsAndPermissions({
 
       // Fallback trực tiếp nếu chạy môi trường không có serverless API
       const nextStatus = action === "approve" ? "approved" : "rejected";
+      const approverId = callerStaffId || sessionRes?.session?.user?.id || null;
       const { data: updatedRows, error } = await (supabase as any)
         .from("user_profiles")
         .update({
           approval_status: nextStatus,
           ...(action === "approve"
-            ? { approved_at: new Date().toISOString() }
+            ? {
+                approved_at: new Date().toISOString(),
+                ...(approverId ? { approved_by: approverId } : {}),
+              }
             : {}),
           updated_at: new Date().toISOString(),
         })
@@ -830,6 +836,33 @@ export default function SettingsAndPermissions({
     cultural: { label: "Tin tức & Sự kiện", icon: CalendarDays, desc: "Xem và đăng ký tham gia hội họp, lễ kỷ niệm khu phố" },
     finance: { label: "Quỹ Khu phố", icon: Coins, desc: "Công khai tài chính, đóng góp quỹ Khuyến học, hẻm tự quản" },
   };
+
+  if (isAdmin === false) {
+    return (
+      <div className="bg-white border border-rose-200 rounded-2xl p-6 sm:p-8 max-w-2xl mx-auto my-6 text-center space-y-3 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto">
+          <ShieldAlert size={24} />
+        </div>
+        <h2 className="text-lg font-extrabold text-slate-900">
+          Khu vực giới hạn quyền Quản trị viên (Admin)
+        </h2>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          Chỉ Quản trị viên hệ thống (Bí thư Chi bộ / Thường trực Ban Điều hành được cấp quyền Admin) mới có quyền truy cập Cấu hình hệ thống, phê duyệt tài khoản cán bộ và quản lý phân quyền.
+        </p>
+        {onNavigate && (
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate("dashboard")}
+              className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+            >
+              Quay về Bàn làm việc
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

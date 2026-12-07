@@ -25,7 +25,7 @@ import {
 import { motion } from "motion/react";
 import { spring } from "@animate-ui/react/utils/motion";
 import { ActiveTab } from "../types";
-import { Link, getDashboardExtensionPath, navigate } from "../routes";
+import { Link, getDashboardExtensionPath } from "../routes";
 
 const MotionLink = motion.create(Link);
 
@@ -36,6 +36,7 @@ interface SidebarProps {
     fullName: string;
     role: "canbo" | "nguoidan";
   } | null;
+  isAdmin?: boolean;
   staffRoleLabel?: string;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -62,6 +63,7 @@ export default function Sidebar({
   activeTab,
   setActiveTab,
   currentUser,
+  isAdmin,
   staffRoleLabel = "Ban Điều hành KP3",
   isCollapsed = false,
   onToggleCollapse,
@@ -139,7 +141,7 @@ export default function Sidebar({
     { id: "welfare", group: "Đoàn thể & An sinh", label: "An sinh Xã hội", icon: Heart },
     { id: "cultural", group: "Đoàn thể & An sinh", label: "Tin tức & Sự kiện", icon: Newspaper },
     { id: "finance", group: "Tài chính & Hệ thống", label: "Quỹ Khu phố", icon: Coins },
-    ...(currentUser?.role === "canbo"
+    ...(currentUser?.role === "canbo" && isAdmin !== false
       ? [
           {
             id: "settings" as ActiveTab,
@@ -268,7 +270,6 @@ export default function Sidebar({
                       transition={spring.press}
                       onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
                         setActiveTab(item.id);
-                        navigate(itemPath);
                         e.currentTarget.blur();
                         if (window.innerWidth < 1024) {
                           setMobileOpen(false);

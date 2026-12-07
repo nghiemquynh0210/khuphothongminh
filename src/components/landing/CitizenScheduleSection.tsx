@@ -19,10 +19,12 @@ import { DetailGrid, DetailRow } from "../common/DetailRow";
 
 export interface CitizenScheduleSectionProps {
   upcomingEvents: CommunityEvent[];
+  allEvents?: CommunityEvent[];
   publicSchedules?: ScheduleEvent[];
   setEventDetail: (event: CommunityEvent | null) => void;
   onNavigateToTab: (tab: any) => void;
   isAdmin?: boolean;
+  isStaff?: boolean;
   onAddEvent?: () => void;
   onEditEvent?: (event: CommunityEvent) => void;
   onDeleteEvent?: (event: CommunityEvent) => void;
@@ -39,18 +41,27 @@ function formatScheduleDateVN(raw?: string): string {
 
 export default function CitizenScheduleSection({
   upcomingEvents,
+  allEvents,
   publicSchedules = [],
   setEventDetail,
   onNavigateToTab,
   isAdmin = false,
+  isStaff = false,
   onAddEvent,
   onEditEvent,
   onDeleteEvent,
 }: CitizenScheduleSectionProps) {
+  const canManage = isStaff === true || isAdmin === true;
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduleEvent | null>(null);
+  const [showAllCommunityEvents, setShowAllCommunityEvents] = useState(false);
   const visiblePublicSchedules = publicSchedules.filter(
     (s) => s.isPublicCitizenVisible === true
   );
+  const fullEventList = allEvents && allEvents.length > 0 ? allEvents : upcomingEvents;
+  const displayedEvents =
+    showAllCommunityEvents || upcomingEvents.length === 0 ? fullEventList : upcomingEvents;
+  const hasHistoricalToggle =
+    upcomingEvents.length > 0 && fullEventList.length > upcomingEvents.length;
 
   return (
     <section id="schedule" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 scroll-mt-24 outline-none space-y-6">
@@ -60,7 +71,7 @@ export default function CitizenScheduleSection({
           icon={<Briefcase size={20} />}
           title="Lịch Tiếp dân & Công tác Công khai Ban Điều hành KP3"
           action={
-            isAdmin ? (
+            canManage ? (
               <button
                 type="button"
                 onClick={() => onNavigateToTab("tasks")}
@@ -85,56 +96,51 @@ export default function CitizenScheduleSection({
           <ul className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visiblePublicSchedules.map((sch) => (
               <li key={sch.id}>
-                <article
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedSchedule(sch)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setSelectedSchedule(sch);
-                    }
-                  }}
-                  className="w-full h-full p-4 rounded-2xl border border-emerald-200/90 hover:border-emerald-600 hover:shadow-sm transition-all flex flex-col justify-between gap-3 bg-white cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                >
-                  <div className="space-y-2 text-left">
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
-                        {sch.type || "Lịch công tác"}
+                <article className="w-full h-full rounded-2xl border border-emerald-200/90 hover:border-emerald-600 hover:shadow-sm transition-all bg-white group">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSchedule(sch)}
+                    className="w-full h-full p-4 flex flex-col justify-between gap-3 text-left cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  >
+                    <div className="space-y-2 text-left w-full">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                          {sch.type || "Lịch công tác"}
+                        </span>
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          {sch.status || "Sắp diễn ra"}
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-800 line-clamp-2 transition-colors">
+                        {sch.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                        <Clock size={13} className="text-emerald-700 shrink-0" aria-hidden="true" />
+                        <span>
+                          {formatScheduleDateVN(sch.date)} • {sch.time}
+                          {sch.sessionPeriod ? ` (${sch.sessionPeriod})` : ""}
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                        <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{sch.location || "Nhà Văn hóa Khu phố 3"}</span>
+                      </p>
+                      {sch.host && (
+                        <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                          <Users size={13} className="text-gov-blue shrink-0" aria-hidden="true" />
+                          <span className="truncate">Chủ trì: {sch.host}</span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs w-full">
+                      <span className="text-slate-500 truncate">
+                        {sch.attendees || "Mời cư dân quan tâm theo dõi"}
                       </span>
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                        {sch.status || "Sắp diễn ra"}
+                      <span className="text-emerald-700 font-bold group-hover:underline shrink-0 ml-2">
+                        Xem lịch →
                       </span>
                     </div>
-                    <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-800 line-clamp-2 transition-colors">
-                      {sch.title}
-                    </h3>
-                    <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <Clock size={13} className="text-emerald-700 shrink-0" aria-hidden="true" />
-                      <span>
-                        {formatScheduleDateVN(sch.date)} • {sch.time}
-                        {sch.sessionPeriod ? ` (${sch.sessionPeriod})` : ""}
-                      </span>
-                    </p>
-                    <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />
-                      <span className="truncate">{sch.location || "Nhà Văn hóa Khu phố 3"}</span>
-                    </p>
-                    {sch.host && (
-                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                        <Users size={13} className="text-gov-blue shrink-0" aria-hidden="true" />
-                        <span className="truncate">Chủ trì: {sch.host}</span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <span className="text-slate-500 truncate">
-                      {sch.attendees || "Mời cư dân quan tâm theo dõi"}
-                    </span>
-                    <span className="text-emerald-700 font-bold group-hover:underline shrink-0 ml-2">
-                      Xem lịch →
-                    </span>
-                  </div>
+                  </button>
                 </article>
               </li>
             ))}
@@ -149,7 +155,7 @@ export default function CitizenScheduleSection({
           title="Lịch hoạt động & Sự kiện Cộng đồng"
           action={
             <div className="flex flex-wrap items-center gap-2">
-              {isAdmin && onAddEvent && (
+              {canManage && onAddEvent && (
                 <button
                   type="button"
                   onClick={onAddEvent}
@@ -158,13 +164,25 @@ export default function CitizenScheduleSection({
                   <Plus size={15} aria-hidden="true" /> Tạo sự kiện
                 </button>
               )}
-              <button type="button" onClick={() => onNavigateToTab("cultural")} className={btnGhost}>
-                Xem đầy đủ <ChevronRight size={16} aria-hidden="true" />
-              </button>
+              {canManage ? (
+                <button type="button" onClick={() => onNavigateToTab("cultural")} className={btnGhost}>
+                  Quản trị sự kiện <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              ) : hasHistoricalToggle ? (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCommunityEvents((prev) => !prev)}
+                  className={btnGhost}
+                >
+                  {showAllCommunityEvents
+                    ? `Chỉ xem sắp diễn ra (${upcomingEvents.length})`
+                    : `Xem tất cả sự kiện (${fullEventList.length})`}
+                </button>
+              ) : null}
             </div>
           }
         />
-        {upcomingEvents.length === 0 ? (
+        {displayedEvents.length === 0 ? (
           <EmptyState
             icon={<Calendar size={22} />}
             title="Chưa có lịch hoạt động sắp tới"
@@ -172,51 +190,42 @@ export default function CitizenScheduleSection({
           />
         ) : (
           <ul className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {upcomingEvents.map(ev => (
+            {displayedEvents.map(ev => (
               <li key={ev.id}>
-                <article
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Xem chi tiết sự kiện ${ev.title}`}
-                  onClick={() => setEventDetail(ev)}
-                  onKeyDown={(e) => {
-                    if (e.target !== e.currentTarget) return;
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setEventDetail(ev);
-                    }
-                  }}
-                  className="w-full h-full p-4 rounded-2xl border border-slate-200 hover:border-gov-blue hover:shadow-sm transition-all flex flex-col justify-between gap-3 bg-white cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gov-blue"
-                >
-                  <div className="w-full text-left space-y-2">
+                <article className="w-full h-full p-4 rounded-2xl border border-slate-200 hover:border-gov-blue hover:shadow-sm transition-all flex flex-col justify-between gap-3 bg-white group">
+                  <button
+                    type="button"
+                    aria-label={`Xem chi tiết sự kiện ${ev.title}`}
+                    onClick={() => setEventDetail(ev)}
+                    className="w-full text-left space-y-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gov-blue"
+                  >
                     <span
                       className={`inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full ${
                         ev.status === "Đang diễn ra"
                           ? "bg-emerald-100 text-emerald-800"
-                          : "bg-blue-100 text-gov-navy"
+                          : ev.status === "Sắp diễn ra"
+                          ? "bg-blue-100 text-gov-navy"
+                          : "bg-slate-100 text-slate-600"
                       }`}
                     >
                       {ev.status}
                     </span>
                     <h3 className="font-bold text-sm text-gov-text group-hover:text-gov-blue line-clamp-2 transition-colors">{ev.title}</h3>
                     <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <Clock size={13} className="text-gov-blue" aria-hidden="true" /> {ev.dateTime}
+                      <Clock size={13} className="text-gov-blue shrink-0" aria-hidden="true" /> {ev.dateTime}
                     </p>
                     <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                      <MapPin size={13} className="text-gov-danger" aria-hidden="true" />{" "}
+                      <MapPin size={13} className="text-gov-danger shrink-0" aria-hidden="true" />{" "}
                       <span className="truncate">{ev.location}</span>
                     </p>
                     <p className="text-xs text-slate-500">Phụ trách: {ev.organizer}</p>
-                  </div>
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs"
-                  >
+                  </button>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                     <span className="text-slate-600 font-medium">
                       Dự kiến {ev.expectedAttendees} người
                     </span>
                     <div className="flex items-center gap-1.5">
-                      {isAdmin && onEditEvent && (
+                      {canManage && onEditEvent && (
                         <button
                           type="button"
                           onClick={() => onEditEvent(ev)}
@@ -227,7 +236,7 @@ export default function CitizenScheduleSection({
                           <Edit2 size={13} />
                         </button>
                       )}
-                      {isAdmin && onDeleteEvent && (
+                      {canManage && onDeleteEvent && (
                         <button
                           type="button"
                           onClick={() => onDeleteEvent(ev)}

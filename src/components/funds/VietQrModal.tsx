@@ -36,6 +36,8 @@ interface VietQrModalProps {
   contribution: FundContribution;
   category?: FundCategory;
   readOnly?: boolean;
+  isStaff?: boolean;
+  isAdmin?: boolean;
   onClose: () => void;
   onConfirmPaid?: (id: string) => void;
   onReportTransfer?: (contribution: FundContribution, transferMemo: string) => void;
@@ -45,16 +47,23 @@ interface VietQrModalProps {
 export default function VietQrModal({
   contribution,
   category,
-  readOnly = false,
+  readOnly = true,
+  isStaff,
+  isAdmin = false,
   onClose,
   onConfirmPaid,
   onReportTransfer,
   isTransferReported = false,
 }: VietQrModalProps) {
+  const effectiveReadOnly =
+    readOnly || (typeof isStaff === "boolean" && !isStaff && !isAdmin);
+  const safeAmount = Number(contribution.amount) || 0;
+  const isAmountValid = Number.isFinite(safeAmount) && safeAmount > 0;
   const [copiedAcc, setCopiedAcc] = useState(false);
   const [copiedMemo, setCopiedMemo] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [hasReportedLocal, setHasReportedLocal] = useState(isTransferReported);
+  const [qrImgError, setQrImgError] = useState(false);
 
   const targetBankId = category?.bankId || BANK_CONFIG.bankId;
   const targetAccountNo = category?.bankAccountNo || BANK_CONFIG.accountNo;
@@ -84,6 +93,7 @@ export default function VietQrModal({
   };
 
   const handleConfirmPaid = () => {
+    if (effectiveReadOnly || !isAmountValid) return;
     if (onConfirmPaid) {
       setIsConfirming(true);
       onConfirmPaid(contribution.id);
@@ -117,7 +127,7 @@ export default function VietQrModal({
             <Button variant="outline" size="sm" onClick={onClose}>
               Đóng
             </Button>
-            {onReportTransfer && contribution.status !== "Đã nộp" && (
+            {onReportTransfer && contribution.status !== "Đã nộp" && isAmountValid && (
               <Button
                 variant={hasReportedLocal || isTransferReported ? "secondary" : "emerald"}
                 size="sm"
@@ -133,7 +143,7 @@ export default function VietQrModal({
                   : "Báo đã chuyển khoản VietQR"}
               </Button>
             )}
-            {!readOnly && onConfirmPaid && contribution.status !== "Đã nộp" && (
+            {!effectiveReadOnly && onConfirmPaid && contribution.status !== "Đã nộp" && isAmountValid && (
               <Button
                 variant="emerald"
                 size="sm"
@@ -179,12 +189,24 @@ export default function VietQrModal({
         </div>
 
         <div className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-xl border border-slate-200">
-          <img
-            src={qrUrl}
-            alt="Mã VietQR Đóng Quỹ Khu phố 3"
-            className="w-52 h-auto object-contain rounded-xl border border-slate-200 bg-white p-1"
-            loading="eager"
-          />
+          {!isAmountValid ? (
+            <div className="p-4 text-center text-rose-700 font-semibold">
+              Số tiền đóng quỹ không hợp lệ (cần lớn hơn 0 VNĐ). Vui lòng kiểm tra lại.
+            </div>
+          ) : !qrImgError ? (
+            <img
+              src={qrUrl}
+              alt="Mã VietQR Đóng Quỹ Khu phố 3"
+              className="w-52 h-auto object-contain rounded-xl border border-slate-200 bg-white p-1"
+              loading="eager"
+              onError={() => setQrImgError(true)}
+            />
+          ) : (
+            <div className="w-52 h-40 rounded-xl border border-slate-200 bg-white flex flex-col items-center justify-center gap-2 text-slate-500 p-4 text-center">
+              <QrCode size={28} className="text-slate-400" aria-hidden="true" />
+              <span>Không tải được ảnh VietQR. Vui lòng chuyển khoản thủ công theo số tài khoản bên dưới.</span>
+            </div>
+          )}
           <p className="text-xs text-slate-600 mt-2.5 text-center flex items-center gap-1.5 font-medium">
             <ShieldCheck size={14} className="text-emerald-600 shrink-0" />
             Quét mã bằng ứng dụng ngân hàng để tự động điền đúng số tiền & nội dung
@@ -246,7 +268,7 @@ export default function VietQrModal({
           </div>
         </div>
 
-        {readOnly && (
+        {effectiveReadOnly && (
           <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-[#073B72] text-xs font-medium flex items-center gap-2">
             <QrCode size={15} className="shrink-0" />
             <span>

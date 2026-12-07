@@ -1,3 +1,5 @@
+import { applyApiCors } from "./_cors.js";
+
 async function verifyApprovedCaller(
   req: any,
   supabaseUrl: string,
@@ -144,13 +146,9 @@ function detectMagicMime(buf: Buffer): string | null {
 }
 
 export default async function uploadStorageHandler(req: any, res: any) {
-  const origin = String(req.headers?.origin || "*");
-  res.setHeader?.("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader?.("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader?.("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader?.("Vary", "Origin");
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
+  res?.setHeader?.("Cache-Control", "no-store, no-cache, must-revalidate");
+  if (applyApiCors(req, res, { methods: "POST, OPTIONS" })) {
+    return;
   }
   if (req.method !== "POST") {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
@@ -166,6 +164,18 @@ export default async function uploadStorageHandler(req: any, res: any) {
       });
     }
 
+    let parsedBody: any = req.body;
+    if (typeof parsedBody === "string") {
+      try {
+        parsedBody = JSON.parse(parsedBody);
+      } catch {
+        return res.status(400).json({ ok: false, error: "Dữ liệu JSON không hợp lệ." });
+      }
+    }
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      parsedBody = {};
+    }
+
     const {
       bucket,
       folder = "uploads",
@@ -173,9 +183,35 @@ export default async function uploadStorageHandler(req: any, res: any) {
       mimeType,
       contentType,
       fileBase64,
-    } = req.body || {};
+    } = parsedBody;
 
-    const bucketStr = String(bucket || "");
+    const bucketStr = String(bucket || "").trim();
+    const isPublicFieldReportBucket = bucketStr === "field-reports";
+
+    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+
+    // Xác thực Authorization JWT TRƯỚC KHI kiểm tra payload cho mọi yêu cầu không thuộc bucket phản ánh công khai
+    if (!isPublicFieldReportBucket) {
+      const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
+      if (!authHeader.toLowerCase().startsWith("bearer ") || !authHeader.slice(7).trim()) {
+        return res.status(401).json({
+          ok: false,
+          error: "Yêu cầu xác thực tài khoản Cán bộ để tải hồ sơ nội bộ.",
+        });
+      }
+      if (supabaseUrl && serviceRoleKey) {
+        const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
+        if (!callerCheck.ok) {
+          return res.status(callerCheck.status || 401).json({
+            ok: false,
+            error: callerCheck.error || "Yêu cầu xác thực tài khoản Cán bộ để tải hồ sơ nội bộ.",
+          });
+        }
+      }
+    }
+
     if (!bucketStr || !ALLOWED_BUCKETS.has(bucketStr)) {
       return res.status(400).json({ ok: false, error: "Bucket lưu trữ không hợp lệ." });
     }
@@ -216,34 +252,8 @@ export default async function uploadStorageHandler(req: any, res: any) {
       });
     }
 
-    // Các bucket nghiệp vụ nội bộ BẮT BUỘC có Bearer token xác thực trước khi chạm tới Storage
-    if (STAFF_ONLY_BUCKETS.has(bucketStr)) {
-      const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "");
-      if (!authHeader.toLowerCase().startsWith("bearer ")) {
-        return res.status(401).json({
-          ok: false,
-          error: "Yêu cầu xác thực tài khoản Cán bộ để tải hồ sơ nội bộ.",
-        });
-      }
-    }
-
-    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
-    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-
     if (!supabaseUrl || !serviceRoleKey) {
       return res.status(200).json({ ok: false, reason: "storage_not_configured" });
-    }
-
-    // Xác minh JWT + trạng thái approved trên CSDL cho các bucket nội bộ
-    if (STAFF_ONLY_BUCKETS.has(bucketStr)) {
-      const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
-      if (!callerCheck.ok) {
-        return res.status(callerCheck.status || 401).json({
-          ok: false,
-          error: callerCheck.error || "Yêu cầu xác thực tài khoản Cán bộ để tải hồ sơ nội bộ.",
-        });
-      }
     }
 
     const resolvedMime = magic === "office" ? normalizedMime : magic;

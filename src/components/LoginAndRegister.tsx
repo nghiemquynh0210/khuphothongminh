@@ -100,72 +100,8 @@ export default function LoginAndRegister({
   const [cadrePhone, setCadrePhone] = useState("");
   const [cadreCccd, setCadreCccd] = useState("");
   const [cadrePosition, setCadrePosition] = useState("Cán bộ Ban Điều hành KP3");
-  const [verifyingCadreCccd, setVerifyingCadreCccd] = useState(false);
-  const [verifiedCadreIdentity, setVerifiedCadreIdentity] = useState<{
-    residentId: string;
-    cccdMasked: string;
-    fullName: string;
-    residencyStatus: string;
-    associationName: string | null;
-    suggestedPosition: string | null;
-  } | null>(null);
-  const [cadreVerifyNote, setCadreVerifyNote] = useState<string>("");
-
-  const handleVerifyCadreCccd = async () => {
-    const cleanCccd = cadreCccd.replace(/\D/g, "");
-    if (cleanCccd.length !== 12 && cadreFullName.trim().length < 4) {
-      setError("Vui lòng nhập đủ 12 chữ số CCCD (hoặc Họ tên + SĐT cán bộ) để đối khớp CSDL Khu phố 3!");
-      return;
-    }
-    setError("");
-    setCadreVerifyNote("");
-    setVerifyingCadreCccd(true);
-    try {
-      const res = await fetch("/api/staff-admin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "verify_cadre_resident",
-          cccd: cleanCccd,
-          fullName: cadreFullName.trim(),
-          phone: cadrePhone.trim(),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json?.ok) {
-        setError(json?.error || "Không thể đối khớp CSDL Khu phố 3.");
-        return;
-      }
-      if (json.matched && json.identity) {
-        setVerifiedCadreIdentity(json.identity);
-        if (json.identity.fullName) {
-          setCadreFullName(json.identity.fullName);
-        }
-        if (json.identity.suggestedPosition) {
-          const suggested = String(json.identity.suggestedPosition);
-          if (suggested.toLowerCase().includes("chi bộ") || suggested.toLowerCase().includes("bí thư")) {
-            setCadrePosition("Chi ủy viên / Đảng viên");
-          } else if (suggested.toLowerCase().includes("chi hội") || suggested.toLowerCase().includes("mặt trận") || suggested.toLowerCase().includes("đoàn")) {
-            setCadrePosition("Trưởng / Phó Chi hội đoàn thể");
-          } else if (suggested.toLowerCase().includes("công an") || suggested.toLowerCase().includes("cảnh sát")) {
-            setCadrePosition("Cảnh sát khu vực");
-          } else {
-            setCadrePosition("Cán bộ Ban Điều hành KP3");
-          }
-        }
-      } else {
-        setVerifiedCadreIdentity(null);
-        setCadreVerifyNote(
-          json.message ||
-            "Chưa tìm thấy hồ sơ trùng khớp trong CSDL Dân cư KP3. Anh/chị vẫn có thể nhập thông tin để gửi Ban Điều hành duyệt."
-        );
-      }
-    } catch {
-      setError("Không thể kết nối máy chủ đối khớp CSDL Khu phố 3.");
-    } finally {
-      setVerifyingCadreCccd(false);
-    }
-  };
+  const [failedLoginCount, setFailedLoginCount] = useState(0);
+  const [loginCooldownUntil, setLoginCooldownUntil] = useState<number>(0);
 
   // Resident Register form state
   const [regFullName, setRegFullName] = useState("");
@@ -176,7 +112,7 @@ export default function LoginAndRegister({
   const [regStatus, setRegStatus] = useState<"Thường trú" | "Tạm trú">("Thường trú");
   const [regOccupation, setRegOccupation] = useState("");
   const [regAddress, setRegAddress] = useState("42 Lương Định Của, Khu phố 3, Phường An Phú, TP. Hồ Chí Minh");
-  const [regHouseholdId, setRegHouseholdId] = useState(householdCodes[0] || "HK-301");
+  const [regHouseholdId, setRegHouseholdId] = useState(householdCodes[0] || "");
   const [regRelation, setRegRelation] = useState("Thành viên");
   const [regCoordinates, setRegCoordinates] = useState("10°56'07.5\"N 106°44'38.0\"E");
 
@@ -185,6 +121,12 @@ export default function LoginAndRegister({
     e.preventDefault();
     setError("");
     setPendingUser(null);
+
+    if (Date.now() < loginCooldownUntil) {
+      const waitSecs = Math.max(1, Math.ceil((loginCooldownUntil - Date.now()) / 1000));
+      setError(`Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau ${waitSecs} giây.`);
+      return;
+    }
 
     const inputUser = username.trim();
     const inputPass = password.trim();
@@ -197,12 +139,9 @@ export default function LoginAndRegister({
             setLoading(true);
 
             try {
-              const lowerUser = inputUser.toLowerCase();
-
-              // Tài khoản Quản trị / Cán bộ (xác thực trực tiếp qua Supabase Auth)
-              const isAdminAlias = lowerUser === "admin" || lowerUser === "canbo";
-              if (isAdminAlias || inputUser.includes("@")) {
-                const targetEmail = isAdminAlias ? "bdhkhupho3.ap@gmail.com" : inputUser;
+              // Tài khoản Quản trị / Cán bộ (xác thực trực tiếp qua Supabase Auth bằng Email công vụ)
+              if (inputUser.includes("@")) {
+                const targetEmail = inputUser.toLowerCase();
                 if (isSupabaseConfigured && supabase) {
                   // Dọn sạch refresh_token cũ đã hết hạn (nếu có) trước khi cấp phiên đăng nhập mới
                   await supabase.auth.signOut({ scope: "local" }).catch(() => {});
@@ -212,6 +151,12 @@ export default function LoginAndRegister({
                   });
 
                   if (authError) {
+                    const nextFailed = failedLoginCount + 1;
+                    setFailedLoginCount(nextFailed);
+                    if (nextFailed >= 5) {
+                      setLoginCooldownUntil(Date.now() + 30_000);
+                      setFailedLoginCount(0);
+                    }
                     const lowerMsg = (authError.message || "").toLowerCase();
                     if (lowerMsg.includes("invalid login credentials")) {
                       throw new Error("Email hoặc mật khẩu không chính xác! Vui lòng kiểm tra lại.");
@@ -226,6 +171,8 @@ export default function LoginAndRegister({
                   }
 
                   if (authData?.user) {
+                    setFailedLoginCount(0);
+                    setLoginCooldownUntil(0);
                     // Kiểm tra trạng thái phê duyệt trong bảng user_profiles
                     const { data: profile, error: profileError } = await (supabase as any)
                       .from("user_profiles")
@@ -261,6 +208,13 @@ export default function LoginAndRegister({
                       await supabase.auth.signOut().catch(() => {});
                       throw new Error(
                         "Tài khoản của bạn đã bị từ chối cấp quyền công tác. Vui lòng liên hệ Thường trực Ban điều hành."
+                      );
+                    }
+
+                    if (profile.approval_status !== "approved") {
+                      await supabase.auth.signOut().catch(() => {});
+                      throw new Error(
+                        "Tài khoản chưa được phê duyệt kích hoạt công tác. Vui lòng liên hệ Thường trực Ban điều hành."
                       );
                     }
 
@@ -348,8 +302,15 @@ export default function LoginAndRegister({
       return;
     }
 
-    if (cadrePassword.length < 6) {
-      setError("Mật khẩu khởi tạo phải có tối thiểu 6 ký tự!");
+    const isStrongPassword =
+      cadrePassword.length >= 8 &&
+      /[A-Z]/.test(cadrePassword) &&
+      /[a-z]/.test(cadrePassword) &&
+      /\d/.test(cadrePassword);
+    if (!isStrongPassword) {
+      setError(
+        "Mật khẩu khởi tạo phải có tối thiểu 8 ký tự, gồm chữ HOA, chữ thường và chữ số!"
+      );
       return;
     }
 
@@ -406,7 +367,6 @@ export default function LoginAndRegister({
                 full_name: normalizedName,
                 phone: normalizedPhone,
                 position: cadrePosition,
-                role: "cadre",
               },
             },
           });
@@ -856,7 +816,7 @@ export default function LoginAndRegister({
                     aria-invalid={Boolean(error && !forgotEmail.trim())}
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
-                    placeholder="bdhkhupho3.ap@gmail.com"
+                    placeholder="canbo@khupho3anphu.vn"
                     className="w-full min-h-[44px] pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-sm focus:outline-none focus:border-emerald-600 focus:bg-white user-invalid:border-rose-500 transition-colors"
                   />
                 </div>
@@ -895,53 +855,27 @@ export default function LoginAndRegister({
                 </p>
               </div>
 
-              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-2">
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-1.5">
                 <label htmlFor="cadre-cccd" className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
                   <Fingerprint size={14} className="text-emerald-700" aria-hidden="true" />
-                  Số CCCD 12 số (Liên kết Hồ sơ Cư dân &amp; Chi hội KP3)
+                  Số CCCD 12 số (Tùy chọn — phục vụ đối khớp nội bộ khi duyệt)
                 </label>
-                <div className="flex gap-2">
-                  <input
-                    id="cadre-cccd"
-                    name="cccd"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={12}
-                    placeholder="Nhập 12 số CCCD để tự điền họ tên & chức vụ..."
-                    value={cadreCccd}
-                    onChange={(e) => {
-                      setCadreCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
-                      setVerifiedCadreIdentity(null);
-                      setCadreVerifyNote("");
-                    }}
-                    className="flex-1 min-h-[40px] px-3 py-1.5 bg-white border border-emerald-300 rounded-xl text-slate-900 font-mono text-xs focus:outline-none focus:border-emerald-700"
-                  />
-                  <button
-                    type="button"
-                    disabled={verifyingCadreCccd}
-                    onClick={handleVerifyCadreCccd}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
-                  >
-                    {verifyingCadreCccd ? "Đang tra..." : "Đối khớp KP3"}
-                  </button>
-                </div>
-                {verifiedCadreIdentity && (
-                  <div className="bg-white border border-emerald-300 rounded-lg px-2.5 py-2 text-[11px] text-emerald-900 flex items-start gap-2">
-                    <CheckCircle2 size={14} className="text-emerald-700 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold">
-                        Đã khớp CSDL KP3: {verifiedCadreIdentity.fullName}{" "}
-                        {verifiedCadreIdentity.cccdMasked ? `(${verifiedCadreIdentity.cccdMasked})` : ""}
-                      </p>
-                      <p className="text-emerald-800 mt-0.5">
-                        {verifiedCadreIdentity.suggestedPosition || verifiedCadreIdentity.residencyStatus}
-                      </p>
-                    </div>
-                  </div>
-                )}
-                {cadreVerifyNote && !verifiedCadreIdentity && (
-                  <p className="text-[11px] text-amber-800">{cadreVerifyNote}</p>
-                )}
+                <input
+                  id="cadre-cccd"
+                  name="cccd"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  placeholder="Nhập 12 số CCCD (nếu có)..."
+                  value={cadreCccd}
+                  onChange={(e) => {
+                    setCadreCccd(e.target.value.replace(/\D/g, "").slice(0, 12));
+                  }}
+                  className="w-full min-h-[40px] px-3 py-1.5 bg-white border border-emerald-300 rounded-xl text-slate-900 font-mono text-xs focus:outline-none focus:border-emerald-700"
+                />
+                <p className="text-[11px] text-emerald-800/90 leading-relaxed">
+                  Vì lý do bảo mật dữ liệu cá nhân (NĐ 13/2023/NĐ-CP), hệ thống không tra cứu công khai CCCD trước khi đăng nhập. Quản trị viên Ban Điều hành sẽ đối khớp và liên kết hồ sơ khi phê duyệt tài khoản.
+                </p>
               </div>
 
               <div className="space-y-1">
@@ -1017,8 +951,8 @@ export default function LoginAndRegister({
                     type={showCadrePassword ? "text" : "password"}
                     autoComplete="new-password"
                     required
-                    minLength={6}
-                    placeholder="Tối thiểu 6 ký tự"
+                    minLength={8}
+                    placeholder="Tối thiểu 8 ký tự (chữ HOA, thường & số)"
                     value={cadrePassword}
                     onChange={(e) => setCadrePassword(e.target.value)}
                     className="w-full min-h-[44px] pl-3 pr-11 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-xs focus:outline-none focus:border-emerald-600 focus:bg-white user-invalid:border-rose-500"
@@ -1163,14 +1097,27 @@ export default function LoginAndRegister({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1">
-                  <span className="text-xs font-bold text-slate-700 block">Mã Hộ khẩu *</span>
-                  <ReportSelect
-                    aria-label="Mã Hộ khẩu"
+                  <label htmlFor="reg-household-id" className="text-xs font-bold text-slate-700 block">
+                    Mã Hộ khẩu / Số nhà *
+                  </label>
+                  <input
+                    id="reg-household-id"
+                    name="householdId"
+                    type="text"
+                    required
+                    list={householdCodes.length > 0 ? "reg-household-options" : undefined}
+                    placeholder="Ví dụ: HK-301 hoặc Số nhà 42 Lương Định Của"
                     value={regHouseholdId}
-                    onChange={setRegHouseholdId}
-                    options={householdCodes.map((code) => ({ value: code, label: code }))}
-                    className="w-full"
+                    onChange={(e) => setRegHouseholdId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-xs focus:outline-none focus:border-emerald-600 focus:bg-white user-invalid:border-rose-500 font-mono"
                   />
+                  {householdCodes.length > 0 && (
+                    <datalist id="reg-household-options">
+                      {householdCodes.map((code) => (
+                        <option key={code} value={code} />
+                      ))}
+                    </datalist>
+                  )}
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="reg-relation" className="text-xs font-bold text-slate-700 block">Quan hệ chủ hộ *</label>

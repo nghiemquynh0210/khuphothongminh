@@ -37,7 +37,7 @@ import {
 
 export interface CitizenReflectionSectionProps {
   reports: FieldReport[];
-  onAddReport: (newReport: FieldReport) => void;
+  onAddReport: (newReport: FieldReport) => void | Promise<boolean | void>;
   showToast: (msg: string, type?: "success" | "error") => void;
 }
 
@@ -203,7 +203,7 @@ export default function CitizenReflectionSection({
     return Object.keys(errors).length === 0;
   };
 
-  const handleSubmitReport = (e: React.FormEvent) => {
+  const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (repHoneypot) return;
     if (!validateReport()) return;
@@ -271,7 +271,11 @@ export default function CitizenReflectionSection({
     };
 
     try {
-      onAddReport(newReport);
+      const saveResult = await onAddReport(newReport);
+      if (saveResult === false) {
+        showToast("Gửi phản ánh không thành công. Vui lòng thử lại.", "error");
+        return;
+      }
       localStorage.setItem(RATE_KEY, JSON.stringify([...log, now.getTime()]));
       if (!repAnonymous && repPhone.trim()) {
         try {
@@ -288,7 +292,7 @@ export default function CitizenReflectionSection({
       setRepDescription("");
       setRepImages([]);
       setRepConsent(false);
-      showToast(`Đã gửi phản ánh. Mã hồ sơ: ${id}`);
+      showToast(`Đã gửi phản ánh thành công. Mã hồ sơ: ${displayTrackingCode}`);
     } catch {
       showToast("Gửi phản ánh không thành công. Vui lòng thử lại.", "error");
     } finally {
@@ -316,7 +320,7 @@ export default function CitizenReflectionSection({
                   <span>Tra cứu Tiến độ Hồ sơ Phản ánh</span>
                 </h3>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Nhập mã hồ sơ (VD: <span className="font-mono font-semibold">PA-839201</span>) hoặc Số điện thoại đã gửi để theo dõi kết quả xử lý
+                  Nhập mã hồ sơ (VD: <span className="font-mono font-semibold">PA-839201</span>) để theo dõi kết quả xử lý (hoặc SĐT đã gửi trên trình duyệt này — hệ thống không công khai SĐT người dân để bảo vệ dữ liệu cá nhân)
                 </p>
               </div>
               {submittedLookupQuery && (
@@ -365,7 +369,7 @@ export default function CitizenReflectionSection({
               <div className="pt-2 space-y-3" aria-live="polite">
                 {lookupResults.length === 0 ? (
                   <div className="p-4 rounded-xl bg-white border border-amber-200 text-xs sm:text-sm text-amber-900">
-                    Không tìm thấy hồ sơ phản ánh khớp với <strong>&quot;{submittedLookupQuery}&quot;</strong>. Vui lòng kiểm tra lại mã <span className="font-mono">PA-...</span> hoặc số điện thoại.
+                    Không tìm thấy hồ sơ phản ánh khớp với <strong>&quot;{submittedLookupQuery}&quot;</strong>. Vì lý do bảo vệ dữ liệu cá nhân (NĐ 13/2023/NĐ-CP), vui lòng ưu tiên tra cứu bằng mã hồ sơ <span className="font-mono">PA-...</span> nhận được khi gửi phản ánh.
                   </div>
                 ) : (
                   lookupResults.map((item) => {
@@ -671,7 +675,7 @@ export default function CitizenReflectionSection({
                   ].map(o => (
                     <label
                       key={String(o.v)}
-                      className={`p-3 rounded-xl border cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-gov-blue ${
+                      className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-gov-blue ${
                         repAnonymous === o.v ? "border-gov-blue bg-white" : "border-slate-200 bg-white/60"
                       }`}
                     >
@@ -680,10 +684,12 @@ export default function CitizenReflectionSection({
                         name="rep-mode"
                         checked={repAnonymous === o.v}
                         onChange={() => setRepAnonymous(o.v)}
-                        className="sr-only"
+                        className="mt-0.5 w-4 h-4 accent-gov-blue shrink-0 cursor-pointer"
                       />
-                      <span className="font-semibold text-sm block">{o.t}</span>
-                      <span className="text-xs text-slate-500">{o.d}</span>
+                      <span className="min-w-0">
+                        <span className="font-semibold text-sm block">{o.t}</span>
+                        <span className="text-xs text-slate-500 block">{o.d}</span>
+                      </span>
                     </label>
                   ))}
                 </div>

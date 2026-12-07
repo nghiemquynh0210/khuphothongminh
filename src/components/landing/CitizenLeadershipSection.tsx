@@ -18,6 +18,7 @@ export default function CitizenLeadershipSection({
   landingConfig = DEFAULT_LANDING_CONFIG,
 }: CitizenLeadershipSectionProps) {
   const [showAllAssociations, setShowAllAssociations] = useState(true);
+  const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({});
 
   const rawLeaders =
     landingConfig.leadership && landingConfig.leadership.length > 0
@@ -61,11 +62,12 @@ export default function CitizenLeadershipSection({
                 }`}
               >
                 <div className="flex items-start gap-4">
-                  {l.avatar ? (
+                  {l.avatar && !brokenAvatars[l.id] ? (
                     <img
                       src={l.avatar}
                       alt={l.name}
                       className="w-16 h-24 rounded-xl object-cover object-top border border-slate-200 shrink-0 bg-slate-100"
+                      onError={() => setBrokenAvatars((prev) => ({ ...prev, [l.id]: true }))}
                     />
                   ) : (
                     <span

@@ -165,7 +165,7 @@ export default function CitizenHeader({
             variant={isAdmin ? "secondary" : "outline"}
             size="sm"
             onClick={() => onOpenStaff?.()}
-            aria-label={isAdmin ? "Quản trị KP3" : "Cổng dành cho cán bộ"}
+            aria-label={isAdmin ? "Quản trị KP3" : "Cổng cán bộ"}
             className={cn(
               "inline-flex h-9 w-9 sm:w-auto px-0 sm:px-3 items-center justify-center gap-1.5 font-semibold shadow-2xs whitespace-nowrap",
               isAdmin
@@ -182,8 +182,7 @@ export default function CitizenHeader({
             ) : (
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <LockKeyhole size={15} className="text-slate-600 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline 2xl:hidden">Cổng cán bộ</span>
-                <span className="hidden 2xl:inline">Cổng dành cho cán bộ</span>
+                <span className="hidden sm:inline">Cổng cán bộ</span>
               </span>
             )}
           </Button>
@@ -258,16 +257,11 @@ export default function CitizenHeader({
                     href="https://danguy.phuonganphu.gov.vn/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full block"
+                    className="inline-flex w-full h-11 items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 text-xs sm:text-sm font-bold text-red-700 hover:bg-red-100 shadow-2xs transition-colors"
                     title="Mở Không Gian Số Đảng Ủy Phường An Phú"
                   >
-                    <Button
-                      variant="outline"
-                      className="w-full h-10 justify-center gap-2 rounded-lg text-xs sm:text-sm font-bold border-red-200 bg-red-50 text-red-700 hover:bg-red-100 shadow-2xs"
-                    >
-                      <span>🏛️ Không Gian Số Đảng Ủy Phường An Phú</span>
-                      <ExternalLink size={13} className="shrink-0 opacity-80" aria-hidden="true" />
-                    </Button>
+                    <span>🏛️ Không Gian Số Đảng Ủy Phường An Phú</span>
+                    <ExternalLink size={13} className="shrink-0 opacity-80" aria-hidden="true" />
                   </a>
 
                   <SheetClose asChild>

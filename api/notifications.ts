@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
+import { applyApiCors } from "./_cors.js";
 
 const publicActionRateMap = new Map<string, { count: number; resetAt: number }>();
 
@@ -1261,15 +1262,14 @@ function detectNewsCategory(
 }
 
 export default async function notificationsHandler(req: any, res: any) {
-  // Hỗ trợ CORS cho Zalo Mini App WebView (https://h5.zdn.vn) và Cổng Cư dân
-  const origin = String(req.headers?.origin || "*");
-  res.setHeader?.("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader?.("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader?.("Access-Control-Allow-Headers", "Content-Type, Authorization, x-kp3-cron-secret");
-  res.setHeader?.("Vary", "Origin");
-
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
+  res?.setHeader?.("Cache-Control", "no-store, no-cache, must-revalidate");
+  if (
+    applyApiCors(req, res, {
+      methods: "GET, POST, OPTIONS",
+      headers: "Content-Type, Authorization, x-kp3-cron-secret",
+    })
+  ) {
+    return;
   }
 
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(
@@ -1279,11 +1279,20 @@ export default async function notificationsHandler(req: any, res: any) {
   const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
   const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
-  // 1. Hỗ trợ GET xác minh trạng thái Zalo OA Webhook & thông tin OA công khai cho Cổng Cư dân
+  // 1. Hỗ trợ GET xác minh trạng thái Zalo OA Webhook & thông tin OA công khai cho Cổng Cư dân (không trả bất kỳ secret/token nào)
   if (req.method === "GET") {
     return res.status(200).json({
       ok: true,
-      oa: ZALO_OA_KP3_DEFAULTS,
+      oa: {
+        oaId: ZALO_OA_KP3_DEFAULTS.oaId,
+        oaName: ZALO_OA_KP3_DEFAULTS.oaName,
+        oaCategory: ZALO_OA_KP3_DEFAULTS.oaCategory,
+        oaUrl: ZALO_OA_KP3_DEFAULTS.oaUrl,
+        linkedAppId: ZALO_OA_KP3_DEFAULTS.linkedAppId,
+        linkedAppName: ZALO_OA_KP3_DEFAULTS.linkedAppName,
+        headquartersAddress: ZALO_OA_KP3_DEFAULTS.headquartersAddress,
+        verifiedFollowersBaseline: ZALO_OA_KP3_DEFAULTS.verifiedFollowersBaseline,
+      },
       webhookReady: true,
     });
   }
@@ -1292,29 +1301,38 @@ export default async function notificationsHandler(req: any, res: any) {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
-  const body =
-    typeof req.body === "string"
-      ? (() => {
-          try {
-            return JSON.parse(req.body);
-          } catch {
-            return {};
-          }
-        })()
-      : req.body || {};
+  let body: any = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return res.status(400).json({ ok: false, error: "Dữ liệu JSON không hợp lệ." });
+    }
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ ok: false, error: "Dữ liệu yêu cầu không hợp lệ." });
+  }
 
-  // 1.5. Phản hồi siêu tốc (<5ms, HTTP 200 OK) cho gói tin POST kiểm tra Webhook URL từ Zalo Developer Portal
+  // 1.5. Từ chối gói tin POST rỗng hoặc giả mạo không có action/event_name hợp lệ và không có xác thực
   const hasAuthHeader = Boolean(
     req?.headers?.authorization || req?.headers?.Authorization
   );
-  if (
-    !body.action &&
-    !hasAuthHeader &&
-    (!body.event_name ||
-      String(body.event_name).toLowerCase() === "test" ||
-      (!body.oa_id && !body.sender?.id && !body.follower?.id))
-  ) {
-    return res.status(200).json({ ok: true, received: true, webhookReady: true });
+  const hasZaloEvent = Boolean(
+    body.event_name &&
+      String(body.event_name).toLowerCase() !== "test" &&
+      (body.oa_id || body.sender?.id || body.follower?.id)
+  );
+  if (!body.action && !hasZaloEvent) {
+    if (!hasAuthHeader) {
+      return res.status(401).json({
+        ok: false,
+        error: "Yêu cầu xác thực Cán bộ hoặc chữ ký Zalo Webhook hợp lệ.",
+      });
+    }
+    return res.status(400).json({
+      ok: false,
+      error: "Thiếu tham số action hoặc sự kiện webhook hợp lệ.",
+    });
   }
 
   // 2. Xử lý Webhook sự kiện thật gửi từ Zalo Official Account (event_name: follow, user_send_text...)

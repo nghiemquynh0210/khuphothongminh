@@ -1,3 +1,5 @@
+import { applyApiCors } from "./_cors.js";
+
 const DEFAULT_SUPABASE_URL = "https://wjdgaobhipkgzveidtra.supabase.co";
 const BOOTSTRAP_ADMIN_EMAIL = "bdhkhupho3.ap@gmail.com";
 
@@ -595,10 +597,10 @@ async function handlePublicCadreRegister(
   );
 
   if (!upsertProfRes.ok) {
-    const errText = await upsertProfRes.text();
+    console.error("Failed to create staff profile:", upsertProfRes.status);
     return res.status(500).json({
       ok: false,
-      error: `Không thể khởi tạo hồ sơ công tác Cán bộ: ${errText}`,
+      error: "Không thể khởi tạo hồ sơ công tác Cán bộ. Vui lòng thử lại sau.",
     });
   }
 
@@ -709,14 +711,9 @@ async function syncOrphanAuthUsers(
 }
 
 export default async function handler(req: any, res: any) {
-  const origin = String(req.headers?.origin || "*");
-  res.setHeader("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Vary", "Origin");
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
+  res?.setHeader?.("Cache-Control", "no-store, no-cache, must-revalidate");
+  if (applyApiCors(req, res, { methods: "GET, POST, PATCH, OPTIONS" })) {
+    return;
   }
 
   const method = String(req?.method || "GET").toUpperCase();
@@ -751,6 +748,22 @@ export default async function handler(req: any, res: any) {
             ok: false,
             error:
               "Vui lòng nhập chính xác Số CCCD 12 chữ số (hoặc Họ tên + SĐT cán bộ trong danh sách Chi hội KP3) để đối khớp.",
+          });
+        }
+
+        // Chống lạm dụng tra cứu CCCD ẩn danh (CCCD oracle): bắt buộc xác thực Cán bộ đã duyệt
+        const callerCheck = await verifyApprovedCaller(
+          req,
+          supabaseUrl,
+          anonKey,
+          serviceRoleKey
+        );
+        if (!callerCheck.ok) {
+          return res.status(callerCheck.status || 401).json({
+            ok: false,
+            error:
+              callerCheck.error ||
+              "Yêu cầu đăng nhập tài khoản Cán bộ đã duyệt để tra cứu đối khớp CCCD.",
           });
         }
 
@@ -1096,10 +1109,10 @@ export default async function handler(req: any, res: any) {
       );
 
       if (!updateRes.ok) {
-        const errBody = await updateRes.text();
+        console.error("Failed to update staff role/status:", updateRes.status);
         return res.status(500).json({
           ok: false,
-          error: `Lỗi cập nhật trạng thái phân quyền Cán bộ: ${errBody}`,
+          error: "Lỗi cập nhật trạng thái phân quyền Cán bộ. Vui lòng thử lại sau.",
         });
       }
 
@@ -1194,9 +1207,10 @@ export default async function handler(req: any, res: any) {
 
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   } catch (err: any) {
+    console.error("staff-admin error:", err?.name || "UnknownError");
     return res.status(500).json({
       ok: false,
-      error: err?.message || "Lỗi máy chủ khi xử lý tài khoản Cán bộ.",
+      error: "Lỗi máy chủ khi xử lý tài khoản Cán bộ.",
     });
   }
 }

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { KP3_OFFICIAL_BASELINE, Kp3AssistantContext, generateKp3AssistantReply } from "../utils/kp3Utils";
 import { extractBirthYear, getTemporaryResidenceExpiryStatus } from "../utils/householdRecognitionUtils";
-import { compressImageToDataUrl, validateImageFile } from "../utils/imageUpload";
+import { compressImageToDataUrl, getStaffAuthHeaders, validateImageFile } from "../utils/imageUpload";
 import { formatVNNumber } from "../utils/numberFormat";
 import { PageHeader } from "./common/PageHeader";
 import { Button, ConfirmModal, InlineNotice } from "./ui";
@@ -44,6 +44,8 @@ export interface AiAssistantProps {
     fullName?: string;
     role?: "canbo" | "nguoidan";
   } | null;
+  isStaff?: boolean;
+  isAdmin?: boolean;
 }
 
 const CANBO_PROMPTS = [
@@ -60,9 +62,23 @@ const CITIZEN_PROMPTS = [
   "Lịch hỗ trợ kích hoạt định danh điện tử VNeID mức 2 ở đâu?",
 ];
 
-export default function AiAssistant({ context, currentUser }: AiAssistantProps = {}) {
-  const defaultMode: "canbo" | "cudan" = currentUser?.role === "canbo" ? "canbo" : "cudan";
+export default function AiAssistant({
+  context,
+  currentUser,
+  isStaff = false,
+  isAdmin = false,
+}: AiAssistantProps = {}) {
+  const canUseStaffMode = isStaff === true || isAdmin === true;
+  const defaultMode: "canbo" | "cudan" =
+    canUseStaffMode && currentUser?.role === "canbo" ? "canbo" : "cudan";
   const [assistantMode, setAssistantMode] = useState<"canbo" | "cudan">(defaultMode);
+  const effectiveMode: "canbo" | "cudan" = canUseStaffMode ? assistantMode : "cudan";
+
+  useEffect(() => {
+    if (!canUseStaffMode && assistantMode !== "cudan") {
+      setAssistantMode("cudan");
+    }
+  }, [canUseStaffMode, assistantMode]);
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
@@ -184,7 +200,7 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
 
   const pendingReportsCount = liveMetrics.pendingReportsCount;
   const openTasksCount = liveMetrics.openTasksCount;
-  const sampleQuestions = assistantMode === "canbo" ? CANBO_PROMPTS : CITIZEN_PROMPTS;
+  const sampleQuestions = effectiveMode === "canbo" ? CANBO_PROMPTS : CITIZEN_PROMPTS;
 
   useEffect(() => {
     if (chatContainerRef.current) {
@@ -241,31 +257,39 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
     setIsLoading(true);
 
     try {
+      const staffHeaders = effectiveMode === "canbo" ? await getStaffAuthHeaders() : {};
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...staffHeaders },
         body: JSON.stringify({
           messages: updatedMessages.map((m) => ({ role: m.role, content: m.content })),
-          mode: assistantMode,
+          mode: effectiveMode,
           imageBase64: currentAttachment?.dataUrl,
           imageMimeType: currentAttachment?.mimeType,
-          context: {
-            residentsCount: liveMetrics.residentsCount,
-            householdsCount: liveMetrics.householdsCount,
-            permanentCount: liveMetrics.permanentCount,
-            temporaryCount: liveMetrics.temporaryCount,
-            elderlyCount: liveMetrics.elderlyCount,
-            expiringTempCount: liveMetrics.expiringTempCount,
-            expiredTempCount: liveMetrics.expiredTempCount,
-            businessesCount: liveMetrics.businessesCount,
-            hostelsCount: liveMetrics.hostelsCount,
-            pendingReportsCount: liveMetrics.pendingReportsCount,
-            openTasksCount: liveMetrics.openTasksCount,
-            fundBalanceText: liveMetrics.fundBalanceText,
-            openReportTitles: liveMetrics.openReportTitles,
-            openTaskTitles: liveMetrics.openTaskTitles,
-            leadership: safeContext.leadership,
-          },
+          context:
+            effectiveMode === "canbo"
+              ? {
+                  residentsCount: liveMetrics.residentsCount,
+                  householdsCount: liveMetrics.householdsCount,
+                  permanentCount: liveMetrics.permanentCount,
+                  temporaryCount: liveMetrics.temporaryCount,
+                  elderlyCount: liveMetrics.elderlyCount,
+                  expiringTempCount: liveMetrics.expiringTempCount,
+                  expiredTempCount: liveMetrics.expiredTempCount,
+                  businessesCount: liveMetrics.businessesCount,
+                  hostelsCount: liveMetrics.hostelsCount,
+                  pendingReportsCount: liveMetrics.pendingReportsCount,
+                  openTasksCount: liveMetrics.openTasksCount,
+                  fundBalanceText: liveMetrics.fundBalanceText,
+                  openReportTitles: liveMetrics.openReportTitles,
+                  openTaskTitles: liveMetrics.openTaskTitles,
+                  leadership: safeContext.leadership,
+                }
+              : {
+                  residentsCount: liveMetrics.residentsCount,
+                  householdsCount: liveMetrics.householdsCount,
+                  leadership: safeContext.leadership,
+                },
         }),
       });
 
@@ -280,7 +304,7 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
       setOfflineFallbackUsed(false);
       setMessages([...updatedMessages, { role: "assistant", content: data.content, source: "gemini" }]);
     } catch {
-      const fallbackReply = generateKp3AssistantReply(effectivePrompt, safeContext, assistantMode);
+      const fallbackReply = generateKp3AssistantReply(effectivePrompt, safeContext, effectiveMode);
       setOfflineFallbackUsed(true);
       setMessages([
         ...updatedMessages,
@@ -293,14 +317,23 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
 
   const renderFormattedText = (text: string, isUserBubble: boolean) => {
     return text.split("\n").map((line, idx) => {
-      const boldRegex = /\*\*(.*?)\*\*/g;
+      const trimmed = line.trim();
+      if (!trimmed) {
+        return <div key={idx} className="h-1.5" />;
+      }
+
+      const isBullet = /^[-*•]\s+/.test(trimmed);
+      const isNumbered = /^\d+\.\s+/.test(trimmed);
+      const contentLine = isBullet ? trimmed.replace(/^[-*•]\s+/, "") : trimmed;
+
+      const boldRegex = /\*\*(.+?)\*\*/g;
       const parts: React.ReactNode[] = [];
       let lastIndex = 0;
       let match: RegExpExecArray | null;
 
-      while ((match = boldRegex.exec(line)) !== null) {
+      while ((match = boldRegex.exec(contentLine)) !== null) {
         if (match.index > lastIndex) {
-          parts.push(line.substring(lastIndex, match.index));
+          parts.push(contentLine.substring(lastIndex, match.index));
         }
         parts.push(
           <strong
@@ -313,31 +346,28 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
         lastIndex = boldRegex.lastIndex;
       }
 
-      if (lastIndex < line.length) {
-        parts.push(line.substring(lastIndex));
+      if (lastIndex < contentLine.length) {
+        parts.push(contentLine.substring(lastIndex));
       }
 
-      const renderedLine = parts.length > 0 ? parts : line;
+      const renderedLine = parts.length > 0 ? parts : contentLine;
 
-      if (/^\d+\./.test(line.trim())) {
+      if (isNumbered) {
         return (
           <div key={idx} className="pl-3 py-0.5 text-sm leading-relaxed">
             {renderedLine}
           </div>
         );
       }
-      if (line.trim().startsWith("-") || line.trim().startsWith("*")) {
+      if (isBullet) {
         return (
           <div key={idx} className="flex gap-2 pl-4 py-0.5 text-sm leading-relaxed">
-            <span className="text-emerald-700 font-bold" aria-hidden="true">
+            <span className="text-emerald-700 font-bold shrink-0" aria-hidden="true">
               •
             </span>
             <span>{renderedLine}</span>
           </div>
         );
-      }
-      if (!line.trim()) {
-        return <div key={idx} className="h-1.5" />;
       }
       return (
         <p key={idx} className="py-0.5 leading-relaxed text-sm">
@@ -348,47 +378,54 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
   };
 
   return (
-    <div id="ai-assistant-view" className="space-y-5">
+    <div id="ai-assistant-view" className="space-y-5 pb-24 md:pb-6">
       <PageHeader
         badgeIcon={<Sparkles size={14} className="text-emerald-700" />}
         badgeText="TRỢ LÝ ĐIỀU HÀNH & TRA CỨU • KHU PHỐ 3"
         badgeSubtext="CSDL THỰC TẾ"
         title="Trợ Lý Ảo Khu Phố 3"
         actions={
-          <div
-            role="radiogroup"
-            aria-label="Chế độ trả lời của Trợ lý"
-            className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={assistantMode === "canbo"}
-              onClick={() => setAssistantMode("canbo")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                assistantMode === "canbo"
-                  ? "bg-white text-emerald-900 border border-slate-200"
-                  : "text-slate-700 hover:text-slate-900"
-              }`}
+          canUseStaffMode ? (
+            <div
+              role="radiogroup"
+              aria-label="Chế độ trả lời của Trợ lý"
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1"
             >
-              <ShieldCheck size={14} aria-hidden="true" />
-              <span>Nghiệp vụ Cán bộ</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={assistantMode === "cudan"}
-              onClick={() => setAssistantMode("cudan")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                assistantMode === "cudan"
-                  ? "bg-white text-emerald-900 border border-slate-200"
-                  : "text-slate-700 hover:text-slate-900"
-              }`}
-            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={effectiveMode === "canbo"}
+                onClick={() => setAssistantMode("canbo")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  effectiveMode === "canbo"
+                    ? "bg-white text-emerald-900 border border-slate-200"
+                    : "text-slate-700 hover:text-slate-900"
+                }`}
+              >
+                <ShieldCheck size={14} aria-hidden="true" />
+                <span>Nghiệp vụ Cán bộ</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={effectiveMode === "cudan"}
+                onClick={() => setAssistantMode("cudan")}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  effectiveMode === "cudan"
+                    ? "bg-white text-emerald-900 border border-slate-200"
+                    : "text-slate-700 hover:text-slate-900"
+                }`}
+              >
+                <Users size={14} aria-hidden="true" />
+                <span>Hỏi đáp Cư dân</span>
+              </button>
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-semibold">
               <Users size={14} aria-hidden="true" />
               <span>Hỏi đáp Cư dân</span>
-            </button>
-          </div>
+            </span>
+          )
         }
       />
 
@@ -401,7 +438,7 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
       )}
 
       {/* Live Context Strip (2x2 on Mobile) */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3">
+      <div className={`grid gap-2.5 sm:gap-3 ${canUseStaffMode ? "grid-cols-2 xl:grid-cols-4" : "grid-cols-1 sm:grid-cols-3"}`}>
         <div className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3">
           <div className="text-[11px] sm:text-xs font-semibold text-slate-500">Quy mô KP3</div>
           <div className="text-sm sm:text-lg font-bold text-slate-900">
@@ -420,12 +457,14 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
             {formatVNNumber(pendingReportsCount)} hồ sơ
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3">
-          <div className="text-[11px] sm:text-xs font-semibold text-slate-500">Nhiệm vụ đang mở</div>
-          <div className="text-sm sm:text-lg font-bold text-indigo-800">
-            {formatVNNumber(openTasksCount)} đầu việc
+        {canUseStaffMode && (
+          <div className="bg-white border border-slate-200 rounded-xl px-3 py-2.5 sm:px-4 sm:py-3">
+            <div className="text-[11px] sm:text-xs font-semibold text-slate-500">Nhiệm vụ đang mở</div>
+            <div className="text-sm sm:text-lg font-bold text-indigo-800">
+              {formatVNNumber(openTasksCount)} đầu việc
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Main Chat Layout */}
@@ -445,7 +484,7 @@ export default function AiAssistant({ context, currentUser }: AiAssistantProps =
                   Trợ lý Số Khu phố 3
                 </span>
                 <span className="text-xs text-slate-600">
-                  {assistantMode === "canbo" ? "Chế độ Điều hành Cán bộ KP3" : "Chế độ Hướng dẫn Cư dân"}
+                  {effectiveMode === "canbo" ? "Chế độ Điều hành Cán bộ KP3" : "Chế độ Hướng dẫn Cư dân"}
                 </span>
               </div>
             </div>

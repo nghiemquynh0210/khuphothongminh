@@ -106,7 +106,7 @@ export const DEFAULT_LANDING_CONFIG: LandingConfig = {
   contactEmail: PUBLIC_CONTACT_EMAIL,
   contactAddress: "Nhà Văn hóa Khu phố 3, Phường An Phú, TP. Hồ Chí Minh",
   workingHours: "Thứ 2 – Thứ 6 (07:30 – 17:00) • Trực địa bàn 24/7",
-  hotline: "028.3747.xxxx (Ban Điều hành KP3)",
+  hotline: "Liên hệ UBND Phường An Phú / Ban Điều hành KP3",
   footerOperator: "Đơn vị phụ trách nội dung: Ban Điều hành Khu phố 3.",
   logoUrl: "",
   heroCoverUrl: "https://images.unsplash.com/photo-1517048676732-d65bc937f952?w=1200&auto=format&fit=crop&q=80",
@@ -151,9 +151,14 @@ export function mergeLandingConfig(raw?: Partial<LandingConfig> | null): Landing
     Array.isArray(raw.leadership) && raw.leadership.length > 0
       ? raw.leadership
       : DEFAULT_LANDING_CONFIG.leadership || DEFAULT_LEADERSHIP_MEMBERS;
+  const sanitizedHotline =
+    typeof raw.hotline === "string" && raw.hotline.trim() && !/x{3,}/i.test(raw.hotline)
+      ? raw.hotline
+      : DEFAULT_LANDING_CONFIG.hotline;
   return {
     ...DEFAULT_LANDING_CONFIG,
     ...raw,
+    hotline: sanitizedHotline,
     galleryImages: Array.isArray(raw.galleryImages)
       ? raw.galleryImages
       : DEFAULT_LANDING_CONFIG.galleryImages,

@@ -36,6 +36,7 @@ export default function CitizenAboutKP3Section({
 }: CitizenAboutKP3SectionProps) {
   const [showMapZoom, setShowMapZoom] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const merged = mergeLandingConfig(landingConfig);
   const about = merged.about || DEFAULT_LANDING_CONFIG.about!;
@@ -183,11 +184,19 @@ export default function CitizenAboutKP3Section({
                 aria-label="Nhấn để phóng to bản đồ địa giới Khu phố 3"
                 className="group relative w-full block text-left rounded-2xl overflow-hidden border border-slate-200 cursor-pointer aspect-video bg-slate-100"
               >
-                <img 
-                  src={about.mapImageUrl} 
-                  alt="Bản đồ địa giới hành chính Khu phố 3 - Phường An Phú" 
-                  className="w-full h-full object-cover"
-                />
+                {!brokenImages["about-map"] ? (
+                  <img 
+                    src={about.mapImageUrl} 
+                    alt="Bản đồ địa giới hành chính Khu phố 3 - Phường An Phú" 
+                    className="w-full h-full object-cover"
+                    onError={() => setBrokenImages((prev) => ({ ...prev, "about-map": true }))}
+                  />
+                ) : (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-500 p-6 text-center">
+                    <Compass size={32} className="text-gov-blue" aria-hidden="true" />
+                    <span className="text-xs font-bold text-slate-700">Bản đồ địa giới Khu phố 3 – Phường An Phú</span>
+                  </div>
+                )}
                 <div className="absolute bottom-3 right-3 px-3.5 py-2 rounded-xl bg-slate-950 text-white text-xs font-bold inline-flex items-center gap-1.5 border border-white/25">
                   <Maximize2 size={14} aria-hidden="true" /> Phóng to bản đồ chi tiết
                 </div>
@@ -244,12 +253,19 @@ export default function CitizenAboutKP3Section({
                   className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex flex-col"
                 >
                   <div className="aspect-video w-full bg-slate-100 overflow-hidden">
-                    <img
-                      src={img.url}
-                      alt={img.caption}
-                      className="w-full h-full object-cover"
-                      loading="lazy"
-                    />
+                    {!brokenImages[img.id] ? (
+                      <img
+                        src={img.url}
+                        alt={img.caption}
+                        className="w-full h-full object-cover"
+                        loading="lazy"
+                        onError={() => setBrokenImages((prev) => ({ ...prev, [img.id]: true }))}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-slate-400">
+                        <Images size={28} aria-hidden="true" />
+                      </div>
+                    )}
                   </div>
                   <figcaption className="p-3 text-xs font-medium text-slate-700 bg-white border-t border-slate-100">
                     {img.caption}
@@ -302,11 +318,12 @@ export default function CitizenAboutKP3Section({
                       </span>
                     )}
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      {cu.avatar ? (
+                      {cu.avatar && !brokenImages[`leader-${cu.id}`] ? (
                         <img
                           src={cu.avatar}
                           alt={cu.name}
                           className="w-14 h-[84px] rounded-xl object-cover object-top border border-slate-200 bg-slate-100 shrink-0"
+                          onError={() => setBrokenImages((prev) => ({ ...prev, [`leader-${cu.id}`]: true }))}
                         />
                       ) : (
                         <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">

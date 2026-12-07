@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { applyApiCors } from "./_cors.js";
 
 async function verifyApprovedCaller(
   req: any,
@@ -107,16 +108,12 @@ function checkOcrRateLimit(ip: string): boolean {
 }
 
 export default async function ocrDocumentHandler(req: any, res: any) {
-  const origin = String(req.headers?.origin || "*");
-  res.setHeader("Access-Control-Allow-Origin", origin || "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Vary", "Origin");
-  if (req.method === "OPTIONS") {
-    return res.status(200).end();
+  res?.setHeader?.("Cache-Control", "no-store, no-cache, must-revalidate");
+  if (applyApiCors(req, res, { methods: "POST, OPTIONS" })) {
+    return;
   }
   if (req.method !== "POST") {
-    return res.status(405).json({ error: "Method not allowed" });
+    return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
   try {
@@ -129,7 +126,47 @@ export default async function ocrDocumentHandler(req: any, res: any) {
       });
     }
 
-    const { docType, fileBase64, mimeType, fileName } = req.body || {};
+    let parsedBody: any = req.body;
+    if (typeof parsedBody === "string") {
+      try {
+        parsedBody = JSON.parse(parsedBody);
+      } catch {
+        return res.status(400).json({ available: false, reason: "invalid_json" });
+      }
+    }
+    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+      parsedBody = {};
+    }
+
+    const { docType, fileBase64, mimeType, fileName } = parsedBody;
+    const normalizedDocType = String(docType || "land_certificate").trim();
+
+    // Các nghiệp vụ OCR nội bộ Cán bộ yêu cầu xác thực JWT TRƯỚC KHI xử lý payload
+    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+
+    if (STAFF_ONLY_DOC_TYPES.has(normalizedDocType)) {
+      const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
+      if (!authHeader.toLowerCase().startsWith("bearer ") || !authHeader.slice(7).trim()) {
+        return res.status(401).json({
+          available: false,
+          reason: "unauthorized",
+          error: "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
+        });
+      }
+      if (supabaseUrl && serviceRoleKey) {
+        const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
+        if (!callerCheck.ok) {
+          return res.status(callerCheck.status || 401).json({
+            available: false,
+            reason: "unauthorized",
+            error: callerCheck.error || "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
+          });
+        }
+      }
+    }
+
     if (!fileBase64 || typeof fileBase64 !== "string") {
       return res.status(400).json({ available: false, reason: "missing_file" });
     }
@@ -139,24 +176,6 @@ export default async function ocrDocumentHandler(req: any, res: any) {
         reason: "payload_too_large",
         error: "Tệp gửi quét OCR vượt quá 4.2 MB, vui lòng chọn tệp nén nhẹ hơn.",
       });
-    }
-
-    const normalizedDocType = String(docType || "land_certificate").trim();
-
-    // Các nghiệp vụ OCR nội bộ Cán bộ yêu cầu xác thực JWT khi máy chủ đã cấu hình Supabase Service Role
-    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
-    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
-
-    if (STAFF_ONLY_DOC_TYPES.has(normalizedDocType) && supabaseUrl && serviceRoleKey) {
-      const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
-      if (!callerCheck.ok) {
-        return res.status(callerCheck.status || 401).json({
-          available: false,
-          reason: "unauthorized",
-          error: callerCheck.error || "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
-        });
-      }
     }
 
     const apiKey = process.env.GEMINI_API_KEY;

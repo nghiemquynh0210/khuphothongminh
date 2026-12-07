@@ -84,6 +84,9 @@ interface SocialWelfareProps {
   onDeleteRecipient: (id: string) => void;
   residents?: Resident[];
   onRecordFundExpenditure?: (exp: FundExpenditure) => void;
+  isStaff?: boolean;
+  isAdmin?: boolean;
+  readOnly?: boolean;
 }
 
 export default function SocialWelfare({
@@ -93,8 +96,26 @@ export default function SocialWelfare({
   onUpdateRecipient,
   onDeleteRecipient,
   residents = [],
-  onRecordFundExpenditure
+  onRecordFundExpenditure,
+  isStaff = false,
+  isAdmin = false,
+  readOnly: readOnlyProp,
 }: SocialWelfareProps) {
+  const canManage = (isStaff === true || isAdmin === true) && readOnlyProp !== true;
+  const formatDisplayCccd = (raw?: string): string => {
+    const clean = String(raw || "").trim();
+    if (!clean) return "—";
+    if (canManage) return clean;
+    if (clean.length <= 4) return "****";
+    return `${"*".repeat(Math.max(4, clean.length - 4))}${clean.slice(-4)}`;
+  };
+  const formatDisplayPhone = (raw?: string): string => {
+    const clean = String(raw || "").trim();
+    if (!clean) return "Chưa có SĐT";
+    if (canManage) return clean;
+    if (clean.length <= 4) return "******";
+    return `${"*".repeat(Math.max(4, clean.length - 4))}${clean.slice(-4)}`;
+  };
   // Navigation Tabs: 4 comprehensive views
   const [activeTab, setActiveTab] = useState<"recipients" | "submodules" | "campaigns" | "emergency">("recipients");
 
@@ -1376,16 +1397,20 @@ export default function SocialWelfare({
       <MobileSubpageShell
         title="An sinh & Chính sách"
         subtitle={`${kpiData.totalRecs} đối tượng • ${kpiData.totalCampaigns} đợt chăm lo`}
-        primaryActionLabel="Thêm"
-        onPrimaryAction={() => {
-          if (activeTab === "submodules") setShowAddSubCategoryModal(true);
-          else if (activeTab === "campaigns") setShowAddCampaignModal(true);
-          else if (activeTab === "emergency") setShowEmergencyModal(true);
-          else {
-            setShowAddRecipientModal(true);
-            handleCategorySelectChange("Người có công");
-          }
-        }}
+        primaryActionLabel={canManage ? "Thêm" : undefined}
+        onPrimaryAction={
+          canManage
+            ? () => {
+                if (activeTab === "submodules") setShowAddSubCategoryModal(true);
+                else if (activeTab === "campaigns") setShowAddCampaignModal(true);
+                else if (activeTab === "emergency") setShowEmergencyModal(true);
+                else {
+                  setShowAddRecipientModal(true);
+                  handleCategorySelectChange("Người có công");
+                }
+              }
+            : undefined
+        }
         subTabs={[
           { id: "recipients", label: `Đối tượng (${effectiveRecipients.length})` },
           { id: "submodules", label: `Nhóm (${subCategories.length})` },
@@ -1395,24 +1420,28 @@ export default function SocialWelfare({
         activeSubTab={activeTab}
         onSubTabChange={(t) => setActiveTab(t as any)}
         sheetTitle="Công cụ An sinh Xã hội"
-        sheetActions={[
-          {
-            id: "sync_seniors",
-            label: "Đối soát tự động Người cao tuổi từ CSDL Dân cư",
-            description: `${formatVNNumber(residentWelfareStats.seniors60Total)} cụ ≥60t • ${formatVNNumber(residentWelfareStats.longevityMilestoneCount)} cụ mừng thọ`,
-            icon: <RefreshCw size={18} className="text-emerald-700" />,
-            tone: "emerald",
-            onClick: handleSyncResidentsToWelfare,
-          },
-          {
-            id: "emergency_pay",
-            label: "Chi hỗ trợ khẩn cấp đột xuất",
-            description: "Ghi nhận hồ sơ chăm lo trường hợp khó khăn cấp bách",
-            icon: <Zap size={18} className="text-amber-600" />,
-            tone: "amber",
-            onClick: () => setShowEmergencyModal(true),
-          },
-        ]}
+        sheetActions={
+          canManage
+            ? [
+                {
+                  id: "sync_seniors",
+                  label: "Đối soát tự động Người cao tuổi từ CSDL Dân cư",
+                  description: `${formatVNNumber(residentWelfareStats.seniors60Total)} cụ ≥60t • ${formatVNNumber(residentWelfareStats.longevityMilestoneCount)} cụ mừng thọ`,
+                  icon: <RefreshCw size={18} className="text-emerald-700" />,
+                  tone: "emerald",
+                  onClick: handleSyncResidentsToWelfare,
+                },
+                {
+                  id: "emergency_pay",
+                  label: "Chi hỗ trợ khẩn cấp đột xuất",
+                  description: "Ghi nhận hồ sơ chăm lo trường hợp khó khăn cấp bách",
+                  icon: <Zap size={18} className="text-amber-600" />,
+                  tone: "amber",
+                  onClick: () => setShowEmergencyModal(true),
+                },
+              ]
+            : []
+        }
       />
 
       {/* Desktop Minimalist Page Header */}
@@ -1421,6 +1450,7 @@ export default function SocialWelfare({
         title="An sinh Xã hội & Chính sách"
         description="Quản lý đối tượng người có công, bảo trợ xã hội, mừng thọ người cao tuổi và các đợt chăm lo trên địa bàn"
         actions={
+          canManage ? (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               id="btn-sync-senior-policy-residents"
@@ -1504,6 +1534,7 @@ export default function SocialWelfare({
               </button>
             )}
           </div>
+          ) : undefined
         }
       />
       </div>
@@ -1662,44 +1693,48 @@ export default function SocialWelfare({
                   />
                 </div>
 
-                {/* Compact Sign-sheet Export & A4 Print */}
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleExportSignSheetXlsx(filteredRecipients, {
-                      title: "Danh sách ký nhận tiền / quà an sinh Khu phố 3",
-                      filenamePrefix:
-                        selectedCategoryPill === "all"
-                          ? "DS_KyNhan_AnSinh_KP3"
-                          : `DS_KyNhan_${selectedCategoryPill}`
-                    })
-                  }
-                  className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                  title="Xuất danh sách ký nhận tiền/quà ra tệp Excel (.xlsx)"
-                >
-                  <FileSpreadsheet size={13} className="text-emerald-700 shrink-0" />
-                  <span>Xuất ký nhận</span>
-                </button>
+                {/* Compact Sign-sheet Export & A4 Print (Staff only) */}
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleExportSignSheetXlsx(filteredRecipients, {
+                          title: "Danh sách ký nhận tiền / quà an sinh Khu phố 3",
+                          filenamePrefix:
+                            selectedCategoryPill === "all"
+                              ? "DS_KyNhan_AnSinh_KP3"
+                              : `DS_KyNhan_${selectedCategoryPill}`
+                        })
+                      }
+                      className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                      title="Xuất danh sách ký nhận tiền/quà ra tệp Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet size={13} className="text-emerald-700 shrink-0" />
+                      <span>Xuất ký nhận</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    handlePrintSignSheetA4(filteredRecipients, {
-                      title:
-                        selectedCategoryPill === "all"
-                          ? "DANH SÁCH KÝ NHẬN TIỀN / QUÀ HỖ TRỢ AN SINH XÃ HỘI"
-                          : `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${selectedCategoryPill.toUpperCase()}`,
-                      subtitle: `Địa bàn: Khu phố 3, Phường An Phú, TP. Hồ Chí Minh • Phân hệ: ${
-                        selectedCategoryPill === "all" ? "Toàn bộ đối tượng" : selectedCategoryPill
-                      }`
-                    })
-                  }
-                  className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                  title="In danh sách ký nhận tiền/quà khổ A4 chuẩn Quốc hiệu – Tiêu ngữ"
-                >
-                  <Printer size={13} className="text-slate-500 shrink-0" />
-                  <span>In A4</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handlePrintSignSheetA4(filteredRecipients, {
+                          title:
+                            selectedCategoryPill === "all"
+                              ? "DANH SÁCH KÝ NHẬN TIỀN / QUÀ HỖ TRỢ AN SINH XÃ HỘI"
+                              : `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${selectedCategoryPill.toUpperCase()}`,
+                          subtitle: `Địa bàn: Khu phố 3, Phường An Phú, TP. Hồ Chí Minh • Phân hệ: ${
+                            selectedCategoryPill === "all" ? "Toàn bộ đối tượng" : selectedCategoryPill
+                          }`
+                        })
+                      }
+                      className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                      title="In danh sách ký nhận tiền/quà khổ A4 chuẩn Quốc hiệu – Tiêu ngữ"
+                    >
+                      <Printer size={13} className="text-slate-500 shrink-0" />
+                      <span>In A4</span>
+                    </button>
+                  </>
+                )}
 
                 {/* View mode toggle */}
                 <div className="flex items-center border border-slate-200/80 rounded-lg p-0.5 bg-slate-100/80 gap-0.5 shrink-0">
@@ -1776,7 +1811,7 @@ export default function SocialWelfare({
                         Chưa có hồ sơ đối tượng chính sách nào được khởi tạo
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                        {residents.length > 0 && (
+                        {canManage && residents.length > 0 && (
                           <button
                             type="button"
                             onClick={handleSyncResidentsToWelfare}
@@ -1785,16 +1820,18 @@ export default function SocialWelfare({
                             <RefreshCw size={13} /> Đồng bộ từ CSDL Dân cư ({residentWelfareStats.unsyncedCandidates.length})
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowAddRecipientModal(true);
-                            handleCategorySelectChange("Người có công");
-                          }}
-                          className="h-9 inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 px-3.5 rounded-lg font-semibold text-xs cursor-pointer transition-colors"
-                        >
-                          <Plus size={13} /> Thêm đối tượng thủ công
-                        </button>
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAddRecipientModal(true);
+                              handleCategorySelectChange("Người có công");
+                            }}
+                            className="h-9 inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-200 px-3.5 rounded-lg font-semibold text-xs cursor-pointer transition-colors"
+                          >
+                            <Plus size={13} /> Thêm đối tượng thủ công
+                          </button>
+                        )}
                       </div>
                     </>
                   ) : (
@@ -1902,35 +1939,37 @@ export default function SocialWelfare({
                         className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs"
                       >
                         <span className="font-mono text-slate-500 text-xs">
-                          CCCD: {rec.cccd.substring(0, 6)}***
+                          CCCD: {formatDisplayCccd(rec.cccd)}
                         </span>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEmergencyForRecipient(rec)}
-                            className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg cursor-pointer transition-colors"
-                            title="Hỗ trợ khẩn cấp ngay cho đối tượng này"
-                          >
-                            <Zap size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditRecipient(rec)}
-                            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-                            title="Chỉnh sửa hồ sơ"
-                          >
-                            <Edit2 size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRecipientToDelete(rec)}
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
-                            title="Xóa đối tượng"
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        {canManage && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEmergencyForRecipient(rec)}
+                              className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg cursor-pointer transition-colors"
+                              title="Hỗ trợ khẩn cấp ngay cho đối tượng này"
+                            >
+                              <Zap size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditRecipient(rec)}
+                              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+                              title="Chỉnh sửa hồ sơ"
+                            >
+                              <Edit2 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRecipientToDelete(rec)}
+                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
+                              title="Xóa đối tượng"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1993,9 +2032,9 @@ export default function SocialWelfare({
                               </span>
                             </td>
                             <td className="py-2.5 px-3.5">
-                              <div className="font-mono font-semibold text-slate-800">{rec.cccd}</div>
+                              <div className="font-mono font-semibold text-slate-800">{formatDisplayCccd(rec.cccd)}</div>
                               <div className="text-xs text-slate-500 font-mono mt-0.5 flex items-center gap-1">
-                                <Phone size={11} /> {rec.phone || "Chưa có SĐT"}
+                                <Phone size={11} /> {formatDisplayPhone(rec.phone)}
                               </div>
                             </td>
                             <td className="py-2.5 px-3.5 space-y-1">
@@ -2038,30 +2077,34 @@ export default function SocialWelfare({
                                 >
                                   <Eye size={13} />
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditRecipient(rec)}
-                                  className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
-                                  title="Chỉnh sửa thông tin đối tượng"
-                                >
-                                  <Edit2 size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEmergencyForRecipient(rec)}
-                                  className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg cursor-pointer"
-                                  title="Hỗ trợ ngay"
-                                >
-                                  <Zap size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setRecipientToDelete(rec)}
-                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
-                                  title="Xóa đối tượng"
-                                >
-                                  <Trash2 size={13} />
-                                </button>
+                                {canManage && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditRecipient(rec)}
+                                      className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                                      title="Chỉnh sửa thông tin đối tượng"
+                                    >
+                                      <Edit2 size={13} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEmergencyForRecipient(rec)}
+                                      className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg cursor-pointer"
+                                      title="Hỗ trợ ngay"
+                                    >
+                                      <Zap size={13} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setRecipientToDelete(rec)}
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                                      title="Xóa đối tượng"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -2163,32 +2206,34 @@ export default function SocialWelfare({
                     Xem danh sách ({count}) →
                   </span>
 
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex items-center gap-1 shrink-0"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditSubCategory(sub)}
-                      className="px-2 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer flex items-center gap-1 text-xs font-semibold transition-colors"
-                      title="Chỉnh sửa phân hệ & tiêu chuẩn chính sách"
+                  {canManage && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1 shrink-0"
                     >
-                      <Edit2 size={11} />
-                      <span>Sửa</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubCategoryToDelete(sub);
-                        const others = subCategories.filter(s => s.id !== sub.id);
-                        setReassignCategoryTarget(others[0]?.name || "");
-                      }}
-                      className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
-                      title="Xóa phân hệ"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditSubCategory(sub)}
+                        className="px-2 py-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-lg cursor-pointer flex items-center gap-1 text-xs font-semibold transition-colors"
+                        title="Chỉnh sửa phân hệ & tiêu chuẩn chính sách"
+                      >
+                        <Edit2 size={11} />
+                        <span>Sửa</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubCategoryToDelete(sub);
+                          const others = subCategories.filter(s => s.id !== sub.id);
+                          setReassignCategoryTarget(others[0]?.name || "");
+                        }}
+                        className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
+                        title="Xóa phân hệ"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -2325,7 +2370,7 @@ export default function SocialWelfare({
                     className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {cam.status === "Đang đề xuất" && (
+                      {canManage && cam.status === "Đang đề xuất" && (
                         <button
                           type="button"
                           onClick={() => handleUpdateCampaignStatus(cam.id, "Đã duyệt chi")}
@@ -2334,7 +2379,7 @@ export default function SocialWelfare({
                           Phê duyệt chi
                         </button>
                       )}
-                      {cam.status === "Đã duyệt chi" && (
+                      {canManage && cam.status === "Đã duyệt chi" && (
                         <button
                           type="button"
                           onClick={() => handleUpdateCampaignStatus(cam.id, "Đang trao tặng")}
@@ -2343,7 +2388,7 @@ export default function SocialWelfare({
                           Bắt đầu trao tặng
                         </button>
                       )}
-                      {cam.status === "Đang trao tặng" && (
+                      {canManage && cam.status === "Đang trao tặng" && (
                         <button
                           type="button"
                           onClick={() => handleUpdateCampaignStatus(cam.id, "Đã hoàn tất")}
@@ -2364,41 +2409,43 @@ export default function SocialWelfare({
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const camRecs = getCampaignTargetRecipients(cam);
-                          handleExportSignSheetXlsx(camRecs, {
-                            title: cam.title,
-                            amountOverride: `${formatVNNumber(cam.cashAmountPerPerson)} đ${cam.giftDescription ? " + Hiện vật" : ""}`,
-                            filenamePrefix: `DS_KyNhan_${cam.id}`
-                          });
-                        }}
-                        className="h-8 px-2.5 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        title="Xuất DS Ký nhận (.xlsx)"
-                      >
-                        <FileSpreadsheet size={12} className="text-emerald-700" />
-                        <span>.xlsx</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const camRecs = getCampaignTargetRecipients(cam);
-                          handlePrintSignSheetA4(camRecs, {
-                            title: `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${cam.title.toUpperCase()}`,
-                            subtitle: `Thời gian: ${cam.disbursementDate} • Địa điểm: ${cam.location} • Nguồn quỹ: ${cam.fundingSource}`,
-                            amountOverride: `${formatVNNumber(cam.cashAmountPerPerson)} đ${cam.giftDescription ? " + Quà" : ""}`,
-                            totalSummary: `Tổng kinh phí tiền mặt: ${formatVNNumber(camRecs.length * cam.cashAmountPerPerson)} VNĐ.`
-                          });
-                        }}
-                        className="h-8 px-2.5 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        title="In Danh sách Ký nhận A4"
-                      >
-                        <Printer size={12} className="text-slate-500" />
-                        <span>In A4</span>
-                      </button>
-                    </div>
+                    {canManage && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const camRecs = getCampaignTargetRecipients(cam);
+                            handleExportSignSheetXlsx(camRecs, {
+                              title: cam.title,
+                              amountOverride: `${formatVNNumber(cam.cashAmountPerPerson)} đ${cam.giftDescription ? " + Hiện vật" : ""}`,
+                              filenamePrefix: `DS_KyNhan_${cam.id}`
+                            });
+                          }}
+                          className="h-8 px-2.5 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="Xuất DS Ký nhận (.xlsx)"
+                        >
+                          <FileSpreadsheet size={12} className="text-emerald-700" />
+                          <span>.xlsx</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const camRecs = getCampaignTargetRecipients(cam);
+                            handlePrintSignSheetA4(camRecs, {
+                              title: `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${cam.title.toUpperCase()}`,
+                              subtitle: `Thời gian: ${cam.disbursementDate} • Địa điểm: ${cam.location} • Nguồn quỹ: ${cam.fundingSource}`,
+                              amountOverride: `${formatVNNumber(cam.cashAmountPerPerson)} đ${cam.giftDescription ? " + Quà" : ""}`,
+                              totalSummary: `Tổng kinh phí tiền mặt: ${formatVNNumber(camRecs.length * cam.cashAmountPerPerson)} VNĐ.`
+                            });
+                          }}
+                          className="h-8 px-2.5 text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="In Danh sách Ký nhận A4"
+                        >
+                          <Printer size={12} className="text-slate-500" />
+                          <span>In A4</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -2484,7 +2531,7 @@ export default function SocialWelfare({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <h4 className="font-bold text-slate-900 text-xs sm:text-[13px] group-hover:text-emerald-700 transition-colors truncate">{rec.recipientName}</h4>
-                      <span className="text-xs text-slate-500 font-mono">CCCD: {rec.cccd}</span>
+                      <span className="text-xs text-slate-500 font-mono">CCCD: {formatDisplayCccd(rec.cccd)}</span>
                     </div>
                     <span className="text-xs font-bold font-mono text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg shrink-0">
                       {formatVNNumber(rec.amount)}đ
@@ -3262,60 +3309,66 @@ export default function SocialWelfare({
             bodyClassName="p-4 sm:p-5 space-y-3.5 bg-white text-xs"
             footer={
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onUpdateStatus(selectedRecipient.id, "Đang nhận trợ cấp")}
-                    className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 cursor-pointer"
-                  >
-                    Duyệt chi
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onUpdateStatus(selectedRecipient.id, "Đã tạm ngưng")}
-                    className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
-                  >
-                    Tạm ngưng
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleOpenEmergencyForRecipient(selectedRecipient);
-                      setSelectedRecipient(null);
-                    }}
-                    className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer inline-flex items-center gap-1"
-                  >
-                    <Zap size={12} /> Hỗ trợ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="min-h-8 px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Printer size={13} /> In
-                  </button>
-                  {matchedResidentProfile && (
+                {canManage ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onUpdateStatus(selectedRecipient.id, "Đang nhận trợ cấp")}
+                      className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 cursor-pointer"
+                    >
+                      Duyệt chi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateStatus(selectedRecipient.id, "Đã tạm ngưng")}
+                      className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer"
+                    >
+                      Tạm ngưng
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
+                        handleOpenEmergencyForRecipient(selectedRecipient);
                         setSelectedRecipient(null);
-                        navigate(getResidentDetailPath(matchedResidentProfile.id));
                       }}
-                      className="min-h-8 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-8 text-xs font-semibold py-1 px-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 cursor-pointer inline-flex items-center gap-1"
                     >
-                      <ExternalLink size={12} /> Hồ sơ Cư dân
+                      <Zap size={12} /> Hỗ trợ
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="min-h-8 px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer size={13} /> In
+                    </button>
+                    {matchedResidentProfile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedRecipient(null);
+                          navigate(getResidentDetailPath(matchedResidentProfile.id));
+                        }}
+                        className="min-h-8 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink size={12} /> Hồ sơ Cư dân
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div />
+                )}
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setRecipientToDelete(selectedRecipient)}
-                    className="min-h-8 px-2.5 py-1 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 size={13} /> Xóa
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setRecipientToDelete(selectedRecipient)}
+                      className="min-h-8 px-2.5 py-1 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={13} /> Xóa
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedRecipient(null)}
@@ -3323,13 +3376,15 @@ export default function SocialWelfare({
                   >
                     Đóng
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditRecipient(selectedRecipient)}
-                    className="min-h-8 px-3.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Edit2 size={13} /> Chỉnh sửa
-                  </button>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditRecipient(selectedRecipient)}
+                      className="min-h-8 px-3.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit2 size={13} /> Chỉnh sửa
+                    </button>
+                  )}
                 </div>
               </div>
             }
@@ -3344,16 +3399,16 @@ export default function SocialWelfare({
               <DetailGrid hideEmpty compact>
                 <DetailRow
                   label="Số CCCD / Định danh"
-                  value={selectedRecipient.cccd}
+                  value={formatDisplayCccd(selectedRecipient.cccd)}
                   isMono
-                  copyValue={selectedRecipient.cccd}
+                  copyValue={canManage ? selectedRecipient.cccd : undefined}
                 />
                 <DetailRow
                   label="Số điện thoại"
-                  value={selectedRecipient.phone}
+                  value={formatDisplayPhone(selectedRecipient.phone)}
                   isMono
-                  copyValue={selectedRecipient.phone}
-                  href={selectedRecipient.phone ? `tel:${selectedRecipient.phone}` : undefined}
+                  copyValue={canManage ? selectedRecipient.phone : undefined}
+                  href={canManage && selectedRecipient.phone ? `tel:${selectedRecipient.phone}` : undefined}
                 />
                 <DetailRow
                   label="Mức trợ cấp tháng"
@@ -3543,7 +3598,7 @@ export default function SocialWelfare({
                       >
                         <div className="min-w-0 flex-1">
                           <span className="font-bold text-slate-900 group-hover:text-emerald-800 block truncate transition-colors">{r.fullName}</span>
-                          <span className="text-xs text-slate-600 font-mono block truncate">CCCD: {r.cccd} • {r.address}</span>
+                          <span className="text-xs text-slate-600 font-mono block truncate">CCCD: {formatDisplayCccd(r.cccd)} • {r.address}</span>
                         </div>
                         <span className="font-mono text-rose-700 font-bold shrink-0 whitespace-nowrap">
                           {formatVNNumber(selectedCampaign.cashAmountPerPerson)} đ
@@ -3556,35 +3611,39 @@ export default function SocialWelfare({
             </div>
 
             <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleExportSignSheetXlsx(campaignTargetList, {
-                      title: selectedCampaign.title,
-                      amountOverride: `${formatVNNumber(selectedCampaign.cashAmountPerPerson)} đ${selectedCampaign.giftDescription ? " + Hiện vật" : ""}`,
-                      filenamePrefix: `DS_KyNhan_${selectedCampaign.id}`
-                    })
-                  }
-                  className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <FileSpreadsheet size={13} /> Xuất DS Ký nhận (.xlsx)
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    handlePrintSignSheetA4(campaignTargetList, {
-                      title: `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${selectedCampaign.title.toUpperCase()}`,
-                      subtitle: `Thời gian: ${selectedCampaign.disbursementDate} • Địa điểm: ${selectedCampaign.location} • Nguồn quỹ: ${selectedCampaign.fundingSource}`,
-                      amountOverride: `${formatVNNumber(selectedCampaign.cashAmountPerPerson)} đ${selectedCampaign.giftDescription ? " + Quà" : ""}`,
-                      totalSummary: `Tổng kinh phí tiền mặt: ${formatVNNumber(campaignTargetList.length * selectedCampaign.cashAmountPerPerson)} VNĐ.`
-                    })
-                  }
-                  className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Printer size={13} /> In Danh sách Ký nhận A4
-                </button>
-              </div>
+              {canManage ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleExportSignSheetXlsx(campaignTargetList, {
+                        title: selectedCampaign.title,
+                        amountOverride: `${formatVNNumber(selectedCampaign.cashAmountPerPerson)} đ${selectedCampaign.giftDescription ? " + Hiện vật" : ""}`,
+                        filenamePrefix: `DS_KyNhan_${selectedCampaign.id}`
+                      })
+                    }
+                    className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet size={13} /> Xuất DS Ký nhận (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handlePrintSignSheetA4(campaignTargetList, {
+                        title: `DANH SÁCH KÝ NHẬN TIỀN / QUÀ — ${selectedCampaign.title.toUpperCase()}`,
+                        subtitle: `Thời gian: ${selectedCampaign.disbursementDate} • Địa điểm: ${selectedCampaign.location} • Nguồn quỹ: ${selectedCampaign.fundingSource}`,
+                        amountOverride: `${formatVNNumber(selectedCampaign.cashAmountPerPerson)} đ${selectedCampaign.giftDescription ? " + Quà" : ""}`,
+                        totalSummary: `Tổng kinh phí tiền mặt: ${formatVNNumber(campaignTargetList.length * selectedCampaign.cashAmountPerPerson)} VNĐ.`
+                      })
+                    }
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer size={13} /> In Danh sách Ký nhận A4
+                  </button>
+                </div>
+              ) : (
+                <div />
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedCampaign(null)}

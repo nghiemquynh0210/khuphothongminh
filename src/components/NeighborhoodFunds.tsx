@@ -99,6 +99,8 @@ interface NeighborhoodFundsProps {
   onSyncRenamedFund?: (oldNames: string[], newName: string) => void;
   defaultApproverName?: string;
   readOnly?: boolean;
+  isStaff?: boolean;
+  isAdmin?: boolean;
 }
 
 export default function NeighborhoodFunds({
@@ -115,8 +117,12 @@ export default function NeighborhoodFunds({
   onDeleteExpenditure,
   onSyncRenamedFund,
   defaultApproverName,
-  readOnly = false,
+  readOnly: readOnlyProp,
+  isStaff = false,
+  isAdmin = false,
 }: NeighborhoodFundsProps) {
+  const canManage = (isStaff === true || isAdmin === true) && readOnlyProp !== true;
+  const readOnly = !canManage;
   const resolvedApproverName =
     defaultApproverName ||
     extractKeyLeadersSummary(getStoredAssociations()).partySecretary.name;
@@ -432,6 +438,11 @@ export default function NeighborhoodFunds({
 
   // Expenditure Handlers
   const handleSaveThu = (saved: FundContribution) => {
+    if (readOnly) return;
+    if (!Number.isFinite(Number(saved.amount)) || Number(saved.amount) <= 0) {
+      showToast("Số tiền phiếu thu phải lớn hơn 0 VNĐ.");
+      return;
+    }
     if (editingContribution) {
       if (onUpdateContribution) {
         onUpdateContribution(saved);
@@ -447,7 +458,7 @@ export default function NeighborhoodFunds({
   };
 
   const handleConfirmDeleteCont = () => {
-    if (!deleteContTarget) return;
+    if (readOnly || !deleteContTarget) return;
     const code = formatReceiptCode(
       deleteContTarget.id,
       deleteContTarget.receiptCode,
@@ -461,6 +472,11 @@ export default function NeighborhoodFunds({
   };
 
   const handleSaveChi = (newExp: FundExpenditure) => {
+    if (readOnly) return;
+    if (!Number.isFinite(Number(newExp.amount)) || Number(newExp.amount) <= 0) {
+      showToast("Số tiền phiếu chi phải lớn hơn 0 VNĐ.");
+      return;
+    }
     if (editingExpenditure) {
       if (onUpdateExpenditure) {
         onUpdateExpenditure(newExp);
@@ -482,6 +498,7 @@ export default function NeighborhoodFunds({
   };
 
   const handleConfirmDeleteChi = (exp: FundExpenditure) => {
+    if (readOnly) return;
     if (onDeleteExpenditure) {
       onDeleteExpenditure(exp.id);
     } else {
@@ -791,8 +808,8 @@ export default function NeighborhoodFunds({
         activeSubTab={activeSubTab}
         onSubTabChange={(t) => setActiveSubTab(t as any)}
         sheetTitle="Công cụ Tài chính & VietQR"
-        sheetActions={[
-          ...(!readOnly
+        sheetActions={
+          !readOnly
             ? [
                 {
                   id: "batch_vietqr",
@@ -810,19 +827,19 @@ export default function NeighborhoodFunds({
                   tone: "rose" as const,
                   onClick: () => setShowAddChiModal(true),
                 },
+                {
+                  id: "export_funds",
+                  label: "Xuất Báo cáo Tài chính 4 Sheet (.xlsx)",
+                  description: "Sổ thu, Sổ chi, Danh mục quỹ & Tổng hợp tồn quỹ",
+                  icon: <FileSpreadsheet size={18} className="text-blue-600" />,
+                  onClick: () => {
+                    exportFundsWorkbookXlsx({ categories, contributions, expenditures });
+                    showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
+                  },
+                },
               ]
-            : []),
-          {
-            id: "export_funds",
-            label: "Xuất Báo cáo Tài chính 4 Sheet (.xlsx)",
-            description: "Sổ thu, Sổ chi, Danh mục quỹ & Tổng hợp tồn quỹ",
-            icon: <FileSpreadsheet size={18} className="text-blue-600" />,
-            onClick: () => {
-              exportFundsWorkbookXlsx({ categories, contributions, expenditures });
-              showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
-            },
-          },
-        ]}
+            : []
+        }
       />
 
       {/* Desktop Executive Header */}
@@ -840,32 +857,34 @@ export default function NeighborhoodFunds({
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
             {!readOnly && (
-              <Button
-                variant="outline"
-                size="md"
-                className="hover:bg-emerald-50 border-emerald-200 text-emerald-900"
-                leftIcon={<QrCode size={15} className="text-emerald-700" />}
-                onClick={() => setShowBatchVietQrModal(true)}
-              >
-                VietQR theo Hộ
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  size="md"
+                  className="hover:bg-emerald-50 border-emerald-200 text-emerald-900"
+                  leftIcon={<QrCode size={15} className="text-emerald-700" />}
+                  onClick={() => setShowBatchVietQrModal(true)}
+                >
+                  VietQR theo Hộ
+                </Button>
+                <Button
+                  variant="outline"
+                  size="md"
+                  className="hover:bg-slate-100"
+                  leftIcon={<FileSpreadsheet size={15} className="text-emerald-600" />}
+                  onClick={() => {
+                    exportFundsWorkbookXlsx({
+                      categories,
+                      contributions,
+                      expenditures,
+                    });
+                    showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
+                  }}
+                >
+                  Xuất Excel (.xlsx)
+                </Button>
+              </>
             )}
-            <Button
-              variant="outline"
-              size="md"
-              className="hover:bg-slate-100"
-              leftIcon={<FileSpreadsheet size={15} className="text-emerald-600" />}
-              onClick={() => {
-                exportFundsWorkbookXlsx({
-                  categories,
-                  contributions,
-                  expenditures,
-                });
-                showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
-              }}
-            >
-              Xuất Excel (.xlsx)
-            </Button>
 
             {!readOnly && (
               <>
@@ -1954,6 +1973,8 @@ export default function NeighborhoodFunds({
           households={households}
           categories={categories}
           readOnly={readOnly}
+          isStaff={canManage}
+          isAdmin={isAdmin}
           onOpenReceipt={handleOpenReceipt}
           onUpdateContributionStatus={onUpdateContributionStatus}
         />
@@ -2022,14 +2043,16 @@ export default function NeighborhoodFunds({
         onClose={() => setSelectedReceipt(null)}
       />
 
-      <BatchHouseholdVietQrModal
-        isOpen={showBatchVietQrModal}
-        onClose={() => setShowBatchVietQrModal(false)}
-        households={households}
-        categories={categories}
-        existingContributions={contributions}
-        onBatchCreateContributions={onBatchAddContributions}
-      />
+      {!readOnly && (
+        <BatchHouseholdVietQrModal
+          isOpen={showBatchVietQrModal}
+          onClose={() => setShowBatchVietQrModal(false)}
+          households={households}
+          categories={categories}
+          existingContributions={contributions}
+          onBatchCreateContributions={onBatchAddContributions}
+        />
+      )}
 
       {activeVietQrContribution && (
         <VietQrModal
@@ -2039,9 +2062,11 @@ export default function NeighborhoodFunds({
             activeVietQrContribution.fundName
           )}
           readOnly={readOnly}
+          isStaff={canManage}
+          isAdmin={isAdmin}
           onClose={() => setActiveVietQrContribution(null)}
           onConfirmPaid={
-            readOnly
+            readOnly || !canManage
               ? undefined
               : (id) => {
                   const todayStr = new Date().toLocaleDateString("vi-VN");

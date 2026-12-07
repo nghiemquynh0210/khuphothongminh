@@ -49,6 +49,8 @@ interface HouseholdFundLookupProps {
   households: any[];
   categories?: FundCategory[];
   readOnly?: boolean;
+  isStaff?: boolean;
+  isAdmin?: boolean;
   onOpenReceipt: (type: "THU", item: FundContribution) => void;
   onUpdateContributionStatus: (
     id: string,
@@ -61,10 +63,14 @@ export default function HouseholdFundLookup({
   contributions,
   households,
   categories = [],
-  readOnly = false,
+  readOnly: readOnlyProp,
+  isStaff = false,
+  isAdmin = false,
   onOpenReceipt,
   onUpdateContributionStatus,
 }: HouseholdFundLookupProps) {
+  const canManage = isStaff === true || isAdmin === true;
+  const readOnly = readOnlyProp === true || !canManage;
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHouseholdCode, setSelectedHouseholdCode] = useState<string>("HK-301");
   const [activeQrContribution, setActiveQrContribution] =
@@ -603,6 +609,8 @@ export default function HouseholdFundLookup({
             activeQrContribution.fundName
           )}
           readOnly={readOnly}
+          isStaff={canManage}
+          isAdmin={isAdmin}
           onClose={() => setActiveQrContribution(null)}
           isTransferReported={isContributionReported(
             activeQrContribution.id,
@@ -610,7 +618,7 @@ export default function HouseholdFundLookup({
           )}
           onReportTransfer={(cont, memo) => handleReportVietQrTransfer(cont, memo)}
           onConfirmPaid={
-            readOnly
+            readOnly || !canManage
               ? undefined
               : (id) => {
                   const todayStr = new Date().toLocaleDateString("vi-VN");

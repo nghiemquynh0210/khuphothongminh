@@ -91,6 +91,7 @@ const TasksPage = lazyWithChunkRetry(() => import("./page/TasksPage"));
 const ReportsPage = lazyWithChunkRetry(() => import("./page/ReportsPage"));
 const PartyPage = lazyWithChunkRetry(() => import("./page/PartyPage"));
 const CulturalPage = lazyWithChunkRetry(() => import("./page/CulturalPage"));
+const CommunityEvents = lazyWithChunkRetry(() => import("./components/CommunityEvents"));
 const GisMap = lazyWithChunkRetry(() => import("./components/GisMap"));
 const AiAssistant = lazyWithChunkRetry(() => import("./components/AiAssistant"));
 const SocialWelfare = lazyWithChunkRetry(() => import("./components/SocialWelfare"));
@@ -104,7 +105,9 @@ import {
   ROUTES,
   navigate,
   getDashboardExtensionPath,
+  getProtectedStaffTab,
   getTabFromDashboardPath,
+  isProtectedPath,
   Link
 } from "./routes";
 import { supabase, isSupabaseConfigured } from "./lib/supabase";
@@ -333,6 +336,9 @@ export default function App() {
   };
   const [verifiedStaff, setVerifiedStaff] = useState<VerifiedStaffSession | null>(null);
   const verifiedStaffRef = useRef<VerifiedStaffSession | null>(null);
+  const authCheckedRef = useRef<boolean>(!isSupabaseConfigured);
+  const lastFetchedKeyRef = useRef<string | null>(null);
+  const inFlightFetchKeyRef = useRef<string | null>(null);
   const updateVerifiedStaff = (session: VerifiedStaffSession | null) => {
     verifiedStaffRef.current = session;
     setVerifiedStaff(session);
@@ -344,7 +350,9 @@ export default function App() {
   const [households, setHouseholds] = useState<Household[]>(() =>
     isSupabaseConfigured ? [] : initialHouseholds
   );
-  const [businesses, setBusinesses] = useState<Business[]>(initialBusinesses);
+  const [businesses, setBusinesses] = useState<Business[]>(() =>
+    isSupabaseConfigured ? [] : initialBusinesses
+  );
   const [reports, setReports] = useState<FieldReport[]>(() => {
     try {
       const saved = localStorage.getItem(REPORT_STORAGE_KEY);
@@ -358,7 +366,9 @@ export default function App() {
     return initialReports.map((item) => normalizeReport(item));
   });
   const [partyMembers] = useState<PartyMember[]>(initialPartyMembers);
-  const [tasks, setTasks] = useState<TaskItem[]>(loadStoredTasks);
+  const [tasks, setTasks] = useState<TaskItem[]>(() =>
+    isSupabaseConfigured ? [] : loadStoredTasks()
+  );
   const [allSchedules, setAllSchedules] = useState<ScheduleEvent[]>([]);
   const [publicSchedules, setPublicSchedules] = useState<ScheduleEvent[]>([]);
   const [isDataLoading, setIsDataLoading] = useState(false);
@@ -451,8 +461,16 @@ export default function App() {
       }
       const session = await inFlightAuthPromise;
       if (!mounted) return;
-      updateVerifiedStaff(session);
-      setAuthChecked(true);
+      const prev = verifiedStaffRef.current;
+      const identityChanged =
+        prev?.userId !== session?.userId || prev?.role !== session?.role;
+      if (identityChanged || !authCheckedRef.current) {
+        updateVerifiedStaff(session);
+      }
+      if (!authCheckedRef.current) {
+        authCheckedRef.current = true;
+        setAuthChecked(true);
+      }
       if (!session) {
         try {
           localStorage.removeItem("kp3_auth_user");
@@ -474,21 +492,10 @@ export default function App() {
 
   // Đồng bộ route từ URL pathname: /dashboard, /dashboard/("sidebar content"), /login
   useEffect(() => {
-    const readSavedUser = () => {
-      try {
-        const savedUserStr = localStorage.getItem("kp3_auth_user");
-        if (savedUserStr) {
-          const parsed = JSON.parse(savedUserStr);
-          if (parsed && parsed.username) return parsed;
-        }
-      } catch (e) {}
-      return null;
-    };
-
     const handleLocationSync = () => {
       const pathname = window.location.pathname;
       setRoutePath(pathname);
-      const tab = getTabFromDashboardPath(pathname);
+      const protectedTab = getProtectedStaffTab(pathname);
       const activeStaff = verifiedStaffRef.current;
 
       if (pathname === "/login") {
@@ -518,14 +525,15 @@ export default function App() {
             phone: activeStaff.phone,
           };
           setCurrentUser(staffUser);
-          if (tab) {
-            setActiveTab(tab as ActiveTab);
+          if (protectedTab) {
+            setActiveTab(protectedTab as ActiveTab);
             setCitizenSubView(null);
           }
-        } else if (tab) {
-          // Chưa đăng nhập cán bộ trên Supabase Auth -> yêu cầu đăng nhập tại /login
+        } else if (protectedTab || isProtectedPath(pathname)) {
+          // Chưa đăng nhập cán bộ trên Supabase Auth -> yêu cầu đăng nhập tại /login (Fail-Closed)
           setCurrentUser(null);
-          navigate(ROUTES.LOGIN);
+          setCitizenSubView(null);
+          navigate(ROUTES.LOGIN, { replace: true });
         } else {
           setCurrentUser(PUBLIC_CITIZEN_USER);
           if (pathname.startsWith(`${ROUTES.REFLECTION}/`)) {
@@ -538,15 +546,13 @@ export default function App() {
         return;
       }
 
-      // Fallback khi chạy offline không cấu hình Supabase
-      if (tab) {
-        const activeUser = readSavedUser() || CANBO_USER;
-        setCurrentUser(activeUser);
-        setActiveTab(tab as ActiveTab);
+      // Khi chưa cấu hình Supabase (local build không có .env / thiếu env): luôn FAIL-CLOSED cho mọi route bảo vệ
+      if (protectedTab || isProtectedPath(pathname)) {
+        setCurrentUser(null);
         setCitizenSubView(null);
+        navigate(ROUTES.LOGIN, { replace: true });
       } else {
-        const savedUser = readSavedUser();
-        setCurrentUser(savedUser?.role === "canbo" ? savedUser : PUBLIC_CITIZEN_USER);
+        setCurrentUser(PUBLIC_CITIZEN_USER);
         if (pathname.startsWith(`${ROUTES.REFLECTION}/`)) {
           setCitizenSubView("reports");
           setActiveTab("reports");
@@ -577,11 +583,25 @@ export default function App() {
         "kp3_community_schedules",
         "kp3_recurring_reminders",
         "kp3_field_reports_v2",
+        FUND_EXPENDITURES_STORAGE_KEY,
       ];
       for (const k of sensitiveKeys) {
         localStorage.removeItem(k);
       }
     } catch {}
+  };
+
+  const clearSensitiveStaffState = () => {
+    setResidents([]);
+    setHouseholds([]);
+    setBusinesses([]);
+    setWelfareRecipients([]);
+    setFundContributions([]);
+    setFundExpenditures([]);
+    setTasks([]);
+    setAllSchedules(publicSchedules);
+    lastFetchedKeyRef.current = null;
+    inFlightFetchKeyRef.current = null;
   };
 
   useEffect(() => {
@@ -599,11 +619,22 @@ export default function App() {
   // Nạp dữ liệu từ Supabase PostgreSQL (phân quyền Strict RLS cho Khách công khai vs Cán bộ đã xác thực)
   useEffect(() => {
     if (isSupabaseConfigured && !authChecked) return;
+    const isApprovedStaff = Boolean(verifiedStaffRef.current);
+    const fetchKey = isApprovedStaff
+      ? `staff:${verifiedStaffRef.current?.userId || "unknown"}`
+      : "public";
+    if (
+      lastFetchedKeyRef.current === fetchKey ||
+      inFlightFetchKeyRef.current === fetchKey
+    ) {
+      return;
+    }
+
     let cancelled = false;
 
     async function fetchSupabaseData() {
       if (!isSupabaseConfigured || !supabase) return;
-      const isApprovedStaff = Boolean(verifiedStaffRef.current);
+      inFlightFetchKeyRef.current = fetchKey;
       try {
         if (!cancelled) setIsDataLoading(true);
 
@@ -617,8 +648,9 @@ export default function App() {
         if (cancelled) return;
 
         if (Array.isArray(dbSchedules)) {
-          setAllSchedules(dbSchedules);
-          setPublicSchedules(dbSchedules.filter((s) => s.isPublicCitizenVisible === true));
+          const publicOnly = dbSchedules.filter((s) => s.isPublicCitizenVisible === true);
+          setAllSchedules(isApprovedStaff ? dbSchedules : publicOnly);
+          setPublicSchedules(publicOnly);
         }
 
         if (savedLandingCfg && typeof savedLandingCfg === "object") {
@@ -857,13 +889,18 @@ export default function App() {
         } else {
           setHouseholds([]);
           setResidents([]);
+          setBusinesses([]);
           setWelfareRecipients([]);
+          setFundContributions([]);
+          setFundExpenditures([]);
+          setTasks([]);
         }
 
-        // 3–7. Tải song song (Promise.all) Businesses, Field Reports, News, Funds, Tasks & Welfare Records để giảm độ trễ mạng
+        // 3–7. Tải song song (Promise.all): Khách công khai chỉ nạp field_reports (đã ẩn PII) & community_news;
+        // Các bảng nhạy cảm (businesses, neighborhood_funds, tasks, welfare, associations) chỉ tải khi Cán bộ đã xác thực.
         const reportColumns = isApprovedStaff
           ? "*"
-          : "id, title, category, location, description, reporter_name, status, priority, image_urls, response_content, created_at, resolved_at";
+          : "id, title, category, location, description, status, priority, image_urls, response_content, created_at, resolved_at";
 
         const [
           { data: dbBusinesses },
@@ -875,10 +912,12 @@ export default function App() {
           dbAssociations,
           businessExtendedMeta,
         ] = await Promise.all([
-          (supabase as any).from("businesses").select("*"),
+          isApprovedStaff ? (supabase as any).from("businesses").select("*") : Promise.resolve({ data: null }),
           (supabase as any).from("field_reports").select(reportColumns).order("created_at", { ascending: false }),
           (supabase as any).from("community_news").select("*").order("created_at", { ascending: false }),
-          (supabase as any).from("neighborhood_funds").select("*").order("created_at", { ascending: false }),
+          isApprovedStaff
+            ? (supabase as any).from("neighborhood_funds").select("*").order("created_at", { ascending: false })
+            : Promise.resolve({ data: null }),
           isApprovedStaff ? loadTasksFromDb() : Promise.resolve(null),
           isApprovedStaff ? loadWelfareRecord<WelfareRecipient[]>("recipients") : Promise.resolve(null),
           isApprovedStaff ? loadAssociationRecord<Association[]>("associations") : Promise.resolve(null),
@@ -997,7 +1036,7 @@ export default function App() {
                 time: timeFormatted,
                 title: "Tiếp nhận phản ánh",
                 description: rep.description || "Hệ thống tự động ghi nhận phản ánh từ Cổng cư dân số.",
-                actor: rep.reporter_name || "Cư dân"
+                actor: isApprovedStaff ? (rep.reporter_name || "Cư dân") : "Cư dân Khu phố 3"
               }
             ];
             if (meta.note && (!meta.timeline || meta.timeline.length <= 1)) {
@@ -1015,7 +1054,7 @@ export default function App() {
               category: (rep.category as any) || "Trật tự đô thị",
               location: rep.location || "Khu phố 3, Phường An Phú",
               description: rep.description || "",
-              reporterName: rep.reporter_name || "Cư dân ẩn danh",
+              reporterName: isApprovedStaff ? (rep.reporter_name || "Cư dân ẩn danh") : "Cư dân Khu phố 3",
               reporterPhone: isApprovedStaff ? (rep.reporter_phone || "") : "",
               status: (rep.status as any) || "Đã tiếp nhận",
               priority,
@@ -1173,9 +1212,15 @@ export default function App() {
             saveLandingConfigToDb(syncedLanding);
           }
         }
+        if (!cancelled) {
+          lastFetchedKeyRef.current = fetchKey;
+        }
       } catch (e) {
         if (!cancelled) console.warn("Lỗi nạp dữ liệu từ Supabase:", e);
       } finally {
+        if (inFlightFetchKeyRef.current === fetchKey) {
+          inFlightFetchKeyRef.current = null;
+        }
         if (!cancelled) setIsDataLoading(false);
       }
     }
@@ -1183,6 +1228,9 @@ export default function App() {
     fetchSupabaseData();
     return () => {
       cancelled = true;
+      if (inFlightFetchKeyRef.current === fetchKey) {
+        inFlightFetchKeyRef.current = null;
+      }
     };
   }, [authChecked, verifiedStaff?.userId]);
 
@@ -1317,8 +1365,11 @@ export default function App() {
     } catch {}
     saveLandingConfigToDb(finalLanding);
   };
-  const [fundContributions, setFundContributions] = useState<FundContribution[]>(initialFundContributions);
+  const [fundContributions, setFundContributions] = useState<FundContribution[]>(() =>
+    isSupabaseConfigured ? [] : initialFundContributions
+  );
   const [fundExpenditures, setFundExpenditures] = useState<FundExpenditure[]>(() => {
+    if (isSupabaseConfigured) return [];
     try {
       const saved = localStorage.getItem(FUND_EXPENDITURES_STORAGE_KEY);
       if (saved) {
@@ -2358,7 +2409,7 @@ export default function App() {
     .map((p) => p.charAt(0).toUpperCase())
     .join("");
 
-  if (isSupabaseConfigured && !authChecked && Boolean(getTabFromDashboardPath(routePath))) {
+  if (isSupabaseConfigured && !authChecked && Boolean(getProtectedStaffTab(routePath))) {
     return (
       <LoadingFade
         variant="screen"
@@ -2418,11 +2469,47 @@ export default function App() {
     );
   }
 
-  const isDashboardUrl = Boolean(getTabFromDashboardPath(routePath));
+  const isDashboardUrl = Boolean(getProtectedStaffTab(routePath));
+  const isApprovedStaff = Boolean(currentUser.role === "canbo" && verifiedStaff);
+  const isAdmin = Boolean(isApprovedStaff && verifiedStaff?.role === "admin");
+  const CITIZEN_ALLOWED_SUBVIEWS: ReadonlySet<ActiveTab> = new Set([
+    "gis",
+    "ai",
+    "finance",
+    "forms",
+    "reports",
+    "welfare",
+    "plan",
+  ]);
+  const handleCitizenOrStaffTabSelect = (tab: ActiveTab) => {
+    if (isApprovedStaff) {
+      setActiveTab(tab);
+      setCitizenSubView(null);
+      navigate(getDashboardExtensionPath(tab));
+      return;
+    }
+    if (tab === "cultural") {
+      setCitizenSubView(null);
+      navigate(ROUTES.NEWS);
+      return;
+    }
+    if (tab === "party") {
+      setCitizenSubView(null);
+      navigate(ROUTES.LEADERSHIP);
+      return;
+    }
+    if (CITIZEN_ALLOWED_SUBVIEWS.has(tab)) {
+      setCitizenSubView(tab);
+      setActiveTab(tab);
+      return;
+    }
+    setCurrentUser(null);
+    setCitizenSubView(null);
+    navigate(ROUTES.LOGIN);
+  };
 
   // 1. CỔNG NGƯỜI DÂN (LANDING PAGE) LÀ TRANG CHỦ MẶC ĐỊNH (giữ quyền Admin sửa khi Cán bộ đang đăng nhập)
-  if ((currentUser.role === "nguoidan" || !isDashboardUrl) && !citizenSubView) {
-    const isAdminUser = currentUser.role === "canbo";
+  if ((!isApprovedStaff || !isDashboardUrl) && !citizenSubView) {
     return (
       <Suspense
         fallback={
@@ -2434,28 +2521,29 @@ export default function App() {
         }
       >
         <CitizenLandingPage
-          residents={residents}
-          households={households}
-          businesses={businesses}
+          residents={isApprovedStaff ? residents : []}
+          households={isApprovedStaff ? households : []}
+          businesses={isApprovedStaff ? businesses : []}
           reports={reports}
           forms={administrativeForms}
           events={communityEvents}
           publicSchedules={publicSchedules}
           news={newsList}
-          isAdmin={isAdminUser}
-          adminName={isAdminUser ? effectiveStaffName : undefined}
+          isAdmin={isAdmin}
+          {...({ isStaff: isApprovedStaff } as any)}
+          adminName={isApprovedStaff ? effectiveStaffName : undefined}
           landingConfig={landingConfig}
-          onUpdateLandingConfig={handleUpdateLandingConfig}
-          onAddNews={handleAddNews}
-          onUpdateNews={handleUpdateNews}
-          onDeleteNews={handleDeleteNews}
+          onUpdateLandingConfig={isAdmin ? handleUpdateLandingConfig : undefined}
+          onAddNews={isApprovedStaff ? handleAddNews : undefined}
+          onUpdateNews={isApprovedStaff ? handleUpdateNews : undefined}
+          onDeleteNews={isApprovedStaff ? handleDeleteNews : undefined}
           onRefreshNews={handleRefreshNewsList}
-          onAddEvent={handleAddCommunityEvent}
-          onUpdateEvent={handleUpdateCommunityEvent}
-          onDeleteEvent={handleDeleteCommunityEvent}
+          onAddEvent={isApprovedStaff ? handleAddCommunityEvent : undefined}
+          onUpdateEvent={isApprovedStaff ? handleUpdateCommunityEvent : undefined}
+          onDeleteEvent={isApprovedStaff ? handleDeleteCommunityEvent : undefined}
           onAddReport={handleAddReport}
           onOpenStaffLogin={() => {
-            if (isAdminUser) {
+            if (isApprovedStaff) {
               setActiveTab("dashboard");
               setCitizenSubView(null);
               navigate(ROUTES.DASHBOARD);
@@ -2465,12 +2553,18 @@ export default function App() {
             }
           }}
           onOpenDashboard={() => {
+            if (!isApprovedStaff) {
+              setCurrentUser(null);
+              navigate(ROUTES.LOGIN);
+              return;
+            }
             setActiveTab("cultural");
             setCitizenSubView(null);
             navigate(ROUTES.DASHBOARD_CULTURAL);
           }}
           onLogoutAdmin={() => {
             clearSensitiveStaffLocalStorage();
+            clearSensitiveStaffState();
             if (supabase) {
               supabase.auth.signOut().catch(() => {});
             }
@@ -2479,36 +2573,17 @@ export default function App() {
             navigate(ROUTES.HOME);
           }}
           onSwitchToCanBo={() => {
-            if (isAdminUser && (!isSupabaseConfigured || verifiedStaff)) {
+            if (isApprovedStaff) {
               setActiveTab("cultural");
               setCitizenSubView(null);
               navigate(ROUTES.DASHBOARD_CULTURAL);
               return;
             }
-            if (isSupabaseConfigured) {
-              setCurrentUser(null);
-              setCitizenSubView(null);
-              navigate(ROUTES.LOGIN);
-              return;
-            }
-            try {
-              localStorage.setItem("kp3_auth_user", JSON.stringify(CANBO_USER));
-            } catch {}
-            setCurrentUser(CANBO_USER);
-            setActiveTab("cultural");
+            setCurrentUser(null);
             setCitizenSubView(null);
-            navigate(ROUTES.DASHBOARD_CULTURAL);
+            navigate(ROUTES.LOGIN);
           }}
-          onNavigateToTab={(tab) => {
-            if (isAdminUser) {
-              setActiveTab(tab);
-              setCitizenSubView(null);
-              navigate(getDashboardExtensionPath(tab));
-            } else {
-              setCitizenSubView(tab);
-              setActiveTab(tab);
-            }
-          }}
+          onNavigateToTab={handleCitizenOrStaffTabSelect}
         />
         <div
           className="md:hidden"
@@ -2517,14 +2592,15 @@ export default function App() {
         />
         <MobileSuperAppBar
           activeTab={activeTab}
-          isStaff={isAdminUser}
+          isStaff={isApprovedStaff}
+          {...({ isAdmin } as any)}
           isPublicHome={true}
           currentUser={displayCurrentUser || currentUser}
-          residentsCount={residents.length || KP3_OFFICIAL_BASELINE.population}
-          householdsCount={households.length || KP3_OFFICIAL_BASELINE.households}
+          residentsCount={isApprovedStaff ? (residents.length || KP3_OFFICIAL_BASELINE.population) : KP3_OFFICIAL_BASELINE.population}
+          householdsCount={isApprovedStaff ? (households.length || KP3_OFFICIAL_BASELINE.households) : KP3_OFFICIAL_BASELINE.households}
           reports={reports}
-          schedules={allSchedules}
-          tasks={tasks}
+          schedules={isApprovedStaff ? allSchedules : publicSchedules}
+          tasks={isApprovedStaff ? tasks : []}
           associations={associations}
           onAddReport={handleAddReport}
           onNavigateHome={() => {
@@ -2532,33 +2608,17 @@ export default function App() {
             setActiveTab("dashboard");
             navigate(ROUTES.HOME);
           }}
-          onSelectTab={(tab) => {
-            if (isAdminUser) {
-              setActiveTab(tab);
-              setCitizenSubView(null);
-              navigate(getDashboardExtensionPath(tab));
-            } else {
-              setCitizenSubView(tab);
-              setActiveTab(tab);
-            }
-          }}
+          onSelectTab={handleCitizenOrStaffTabSelect}
           onOpenStaffLogin={() => {
-            if (isAdminUser && (!isSupabaseConfigured || verifiedStaff)) {
+            if (isApprovedStaff) {
               setActiveTab("dashboard");
               setCitizenSubView(null);
               navigate(ROUTES.DASHBOARD);
               return;
             }
-            if (isSupabaseConfigured) {
-              setCurrentUser(null);
-              setCitizenSubView(null);
-              navigate(ROUTES.LOGIN);
-              return;
-            }
-            setCurrentUser(CANBO_USER);
-            setActiveTab("dashboard");
+            setCurrentUser(null);
             setCitizenSubView(null);
-            navigate(ROUTES.DASHBOARD);
+            navigate(ROUTES.LOGIN);
           }}
         />
       </Suspense>
@@ -2566,7 +2626,7 @@ export default function App() {
   }
 
   // 2. KHI CƯ DÂN ĐANG XEM TIỆN ÍCH CHI TIẾT (GIS, AI, QUỸ, BIỂU MẪU...)
-  if (currentUser.role === "nguoidan" && citizenSubView) {
+  if (!isApprovedStaff && citizenSubView) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
         {/* Citizen Subview Top Header — ẩn trên Mobile vì các phân hệ đều có Red Native AppBar riêng */}
@@ -2597,16 +2657,15 @@ export default function App() {
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
-                if (isSupabaseConfigured && !verifiedStaff) {
-                  setCurrentUser(null);
+                if (isApprovedStaff) {
+                  setActiveTab("cultural");
                   setCitizenSubView(null);
-                  navigate(ROUTES.LOGIN);
+                  navigate(ROUTES.DASHBOARD_CULTURAL);
                   return;
                 }
-                setCurrentUser(CANBO_USER);
-                setActiveTab("cultural");
+                setCurrentUser(null);
                 setCitizenSubView(null);
-                navigate(ROUTES.DASHBOARD_CULTURAL);
+                navigate(ROUTES.LOGIN);
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#073B72] hover:bg-[#005BAC] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
               title="Vào Cổng dành cho cán bộ quản lý"
@@ -2623,11 +2682,11 @@ export default function App() {
             <Suspense fallback={<LoadingFade variant="inline" title="Đang tải phân hệ..." subtitle="KP3 Smart City" />}>
             {citizenSubView === "gis" && (
               <GisMap
-                households={households}
+                households={[]}
                 onUpdateHouseholds={() => {}}
-                residents={residents}
+                residents={[]}
                 onUpdateResidents={() => {}}
-                businesses={businesses}
+                businesses={[]}
                 onUpdateBusinesses={() => {}}
                 reports={reports}
                 targetGisItem={targetGisItem}
@@ -2638,30 +2697,32 @@ export default function App() {
             )}
             {citizenSubView === "ai" && (
               <AiAssistant
-                currentUser={currentUser}
+                currentUser={PUBLIC_CITIZEN_USER}
+                {...({ isStaff: false, isAdmin: false } as any)}
                 context={{
-                  residents,
-                  households,
-                  businesses,
+                  residents: [],
+                  households: [],
+                  businesses: [],
                   reports,
-                  welfareRecipients,
-                  fundContributions,
-                  fundExpenditures,
+                  welfareRecipients: [],
+                  fundContributions: [],
+                  fundExpenditures: [],
                   communityEvents,
-                  tasks,
+                  tasks: [],
                   leadership: landingConfig.leadership,
                 }}
               />
             )}
             {citizenSubView === "finance" && (
               <NeighborhoodFunds
-                contributions={fundContributions}
-                expenditures={fundExpenditures}
-                onAddContribution={handleAddFundContribution}
+                contributions={[]}
+                expenditures={[]}
+                onAddContribution={() => {}}
                 onUpdateContributionStatus={() => {}}
-                households={households}
+                households={[]}
                 defaultApproverName={keyLeaders.partySecretary.name}
                 readOnly={true}
+                {...({ isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "forms" && (
@@ -2670,15 +2731,15 @@ export default function App() {
                 onAddForm={() => {}}
                 onUpdateForm={() => {}}
                 onDeleteForm={() => {}}
-                currentUser={currentUser}
-                {...({ readOnly: true } as any)}
+                currentUser={PUBLIC_CITIZEN_USER}
+                {...({ readOnly: true, isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "reports" && (
               <ReportsPage
                 reports={reports}
-                residents={residents}
-                households={households}
+                residents={[]}
+                households={[]}
                 isDataLoading={isDataLoading}
                 basePath={ROUTES.REFLECTION}
                 onAddReport={handleAddReport}
@@ -2691,43 +2752,39 @@ export default function App() {
                   setTargetGisItem(item);
                   setCitizenSubView("gis");
                 }}
-                currentUser={currentUser}
+                currentUser={PUBLIC_CITIZEN_USER}
                 readOnly={true}
+                {...({ isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "party" && (
               <PartyPage
-                partyMembers={partyMembers}
-                residents={residents}
+                partyMembers={[]}
+                residents={[]}
                 associations={associations}
                 onAssociationsChange={() => {}}
                 basePath="/citizen/party"
-                {...({ readOnly: true } as any)}
+                {...({ readOnly: true, isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "welfare" && (
               <SocialWelfare
-                recipients={welfareRecipients}
+                recipients={[]}
                 onUpdateStatus={() => {}}
                 onAddRecipient={() => {}}
                 onUpdateRecipient={() => {}}
                 onDeleteRecipient={() => {}}
-                residents={residents}
-                {...({ readOnly: true } as any)}
+                residents={[]}
+                {...({ readOnly: true, isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "cultural" && (
-              <CulturalPage
+              <CommunityEvents
                 events={communityEvents}
                 onAddEvent={() => {}}
                 onUpdateEventStatus={() => {}}
-                onUpdateEvent={() => {}}
-                onDeleteEvent={() => {}}
                 newsList={newsList}
-                onAddNews={() => {}}
-                onUpdateNews={() => {}}
-                onDeleteNews={() => {}}
-                {...({ readOnly: true } as any)}
+                {...({ readOnly: true, isStaff: false, isAdmin: false } as any)}
               />
             )}
             {citizenSubView === "plan" && (
@@ -2744,13 +2801,14 @@ export default function App() {
         <MobileSuperAppBar
           activeTab={citizenSubView}
           isStaff={false}
+          {...({ isAdmin: false } as any)}
           isPublicHome={false}
-          currentUser={displayCurrentUser || currentUser}
-          residentsCount={residents.length || KP3_OFFICIAL_BASELINE.population}
-          householdsCount={households.length || KP3_OFFICIAL_BASELINE.households}
+          currentUser={PUBLIC_CITIZEN_USER}
+          residentsCount={KP3_OFFICIAL_BASELINE.population}
+          householdsCount={KP3_OFFICIAL_BASELINE.households}
           reports={reports}
-          schedules={allSchedules}
-          tasks={tasks}
+          schedules={publicSchedules}
+          tasks={[]}
           associations={associations}
           onAddReport={handleAddReport}
           onNavigateHome={() => {
@@ -2758,28 +2816,58 @@ export default function App() {
             setActiveTab("dashboard");
             navigate(ROUTES.HOME);
           }}
-          onSelectTab={(tab) => {
-            setCitizenSubView(tab);
-            setActiveTab(tab);
-          }}
+          onSelectTab={handleCitizenOrStaffTabSelect}
           onOpenStaffLogin={() => {
-            if (isSupabaseConfigured && !verifiedStaff) {
-              setCurrentUser(null);
+            if (isApprovedStaff) {
+              setActiveTab("dashboard");
               setCitizenSubView(null);
-              navigate(ROUTES.LOGIN);
+              navigate(ROUTES.DASHBOARD);
               return;
             }
-            setCurrentUser(CANBO_USER);
-            setActiveTab("dashboard");
+            setCurrentUser(null);
             setCitizenSubView(null);
-            navigate(ROUTES.DASHBOARD);
+            navigate(ROUTES.LOGIN);
           }}
         />
       </div>
     );
   }
 
-  // 3. CỔNG CÁN BỘ QUẢN LÝ (KHU VỰC NGHIỆP VỤ RIÊNG)
+  // 3. CỔNG CÁN BỘ QUẢN LÝ (KHU VỰC NGHIỆP VỤ RIÊNG — FAIL-CLOSED)
+  if (!isApprovedStaff) {
+    return (
+      <Suspense
+        fallback={
+          <LoadingFade
+            variant="screen"
+            title="Đang tải trang đăng nhập..."
+            subtitle="KP3 Auth"
+          />
+        }
+      >
+        <LoginAndRegister
+          onLoginSuccess={(user) => {
+            if (user.staffSession) {
+              updateVerifiedStaff(user.staffSession);
+            }
+            setCurrentUser(user);
+            setActiveTab("cultural");
+            navigate(ROUTES.DASHBOARD_CULTURAL);
+          }}
+          onRegisterSubmit={(newReg) => {
+            setPendingRegistrations([newReg, ...pendingRegistrations]);
+          }}
+          householdCodes={[]}
+          partySecretaryName={keyLeaders.partySecretary.name}
+          onBackToLanding={() => {
+            setCurrentUser(PUBLIC_CITIZEN_USER);
+            navigate(ROUTES.HOME);
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   const subrouteActionLabel = getSubrouteActionLabel(routePath, activeTab);
 
   return (
@@ -2792,11 +2880,13 @@ export default function App() {
           navigate(getDashboardExtensionPath(tab));
         }}
         currentUser={displayCurrentUser || currentUser}
+        isAdmin={isAdmin}
         staffRoleLabel={staffRoleLabel}
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={toggleSidebarCollapsed}
         onLogout={() => {
           clearSensitiveStaffLocalStorage();
+          clearSensitiveStaffState();
           if (supabase) {
             supabase.auth.signOut().catch(() => {});
           }
@@ -2806,9 +2896,9 @@ export default function App() {
         }}
         onSwitchRole={() => {
           if (currentUser.role === "nguoidan") {
-            setCurrentUser(CANBO_USER);
-            setActiveTab("cultural");
-            navigate(ROUTES.DASHBOARD_CULTURAL);
+            setCurrentUser(null);
+            setCitizenSubView(null);
+            navigate(ROUTES.LOGIN);
           } else {
             // Giữ nguyên kp3_auth_user để Cán bộ Admin có thể chỉnh sửa trực tiếp trên Landing Page
             setCitizenSubView(null);
@@ -2990,18 +3080,14 @@ export default function App() {
                 <button
                   id="header-login-canbo"
                   onClick={() => {
-                    if (isSupabaseConfigured && !verifiedStaff) {
-                      setCurrentUser(null);
-                      setCitizenSubView(null);
-                      navigate(ROUTES.LOGIN);
+                    if (isApprovedStaff) {
+                      setActiveTab("cultural");
+                      navigate(ROUTES.DASHBOARD_CULTURAL);
                       return;
                     }
-                    try {
-                      localStorage.setItem("kp3_auth_user", JSON.stringify(CANBO_USER));
-                    } catch (e) {}
-                    setCurrentUser(CANBO_USER);
-                    setActiveTab("cultural");
-                    navigate(ROUTES.DASHBOARD_CULTURAL);
+                    setCurrentUser(null);
+                    setCitizenSubView(null);
+                    navigate(ROUTES.LOGIN);
                   }}
                   className="inline-flex h-10 items-center gap-1 sm:gap-1.5 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
                   title="Chuyển sang Bàn làm việc Cán bộ quản lý"
@@ -3192,6 +3278,7 @@ export default function App() {
           {activeTab === "ai" && (
             <AiAssistant
               currentUser={currentUser}
+              {...({ isStaff: isApprovedStaff, isAdmin } as any)}
               context={{
                 residents,
                 households,
@@ -3225,14 +3312,16 @@ export default function App() {
               onNavigateToGis={handleNavigateToGis}
               onCreateTaskFromReport={handleCreateTaskFromReport}
               currentUser={currentUser}
-              readOnly={currentUser?.role !== "canbo"}
+              readOnly={!isApprovedStaff}
+              {...({ isStaff: isApprovedStaff, isAdmin } as any)}
             />
           )}
 
           {activeTab === "forms" && (
-            currentUser?.role === "canbo" ? (
+            isAdmin ? (
               <SettingsAndPermissions
                 defaultSubTab="forms"
+                isAdmin={isAdmin}
                 pendingRegistrations={pendingRegistrations}
                 onApproveRegistration={handleApproveRegistration}
                 onRejectRegistration={handleRejectRegistration}
@@ -3295,6 +3384,7 @@ export default function App() {
               onDeleteRecipient={handleDeleteWelfareRecipient}
               residents={residents}
               onRecordFundExpenditure={handleAddFundExpenditure}
+              {...({ isStaff: isApprovedStaff, isAdmin } as any)}
             />
           )}
 
@@ -3310,6 +3400,7 @@ export default function App() {
               onUpdateNews={handleUpdateNews}
               onDeleteNews={handleDeleteNews}
               onRefreshNews={handleRefreshNewsList}
+              {...({ isStaff: isApprovedStaff, isAdmin } as any)}
             />
           )}
 
@@ -3329,6 +3420,7 @@ export default function App() {
               households={households}
               defaultApproverName={keyLeaders.partySecretary.name}
               readOnly={false}
+              {...({ isStaff: isApprovedStaff, isAdmin } as any)}
             />
           )}
 
@@ -3339,6 +3431,7 @@ export default function App() {
           {activeTab === "settings" && (
             <SettingsAndPermissions
               defaultSubTab="approvals"
+              isAdmin={isAdmin}
               onNavigate={(tab) => {
                 setActiveTab(tab);
                 navigate(getDashboardExtensionPath(tab));
@@ -3375,6 +3468,7 @@ export default function App() {
         <MobileSuperAppBar
           activeTab={activeTab}
           isStaff={true}
+          {...({ isAdmin } as any)}
           isPublicHome={false}
           currentUser={displayCurrentUser || currentUser}
           residentsCount={residents.length || KP3_OFFICIAL_BASELINE.population}
@@ -3393,8 +3487,9 @@ export default function App() {
             navigate(getDashboardExtensionPath(tab));
           }}
           onOpenStaffLogin={() => {
-            setActiveTab("settings");
-            navigate(getDashboardExtensionPath("settings"));
+            const targetTab = isAdmin ? "settings" : "dashboard";
+            setActiveTab(targetTab);
+            navigate(getDashboardExtensionPath(targetTab));
           }}
         />
       </div>

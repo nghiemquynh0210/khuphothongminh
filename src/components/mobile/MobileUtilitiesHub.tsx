@@ -29,6 +29,7 @@ import {
 import { ActiveTab } from "../../types";
 import { canAccessSpecialSupervision } from "../../utils/specialSupervisionUtils";
 import { triggerLightHaptic } from "../../utils/mobileHaptics";
+import { ROUTES, navigate } from "../../routes";
 
 export interface MobileUtilityAction {
   id: string;
@@ -43,6 +44,7 @@ export interface MobileUtilityAction {
 
 interface MobileUtilitiesHubProps {
   isStaff: boolean;
+  isAdmin?: boolean;
   currentUser?: {
     username?: string;
     fullName?: string;
@@ -58,6 +60,7 @@ interface MobileUtilitiesHubProps {
 
 export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
   isStaff,
+  isAdmin = false,
   currentUser,
   residentsCount,
   householdsCount,
@@ -91,35 +94,45 @@ export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
       label: "Phản ánh 1022",
       icon: <Megaphone size={22} />,
       gradient: "from-red-500 to-red-700",
-      tab: "reports",
+      ...(isStaff
+        ? { tab: "reports" as ActiveTab }
+        : { onCustomAction: () => navigate(ROUTES.REFLECTION) }),
     },
     {
       id: "forms",
       label: "Biểu mẫu Cư trú",
       icon: <FileText size={22} />,
       gradient: "from-blue-500 to-blue-700",
-      tab: "forms",
+      ...(isStaff
+        ? { tab: "forms" as ActiveTab }
+        : { onCustomAction: () => navigate(ROUTES.FORMS) }),
     },
     {
       id: "qr_hostel",
-      label: "Khai báo QR Trọ",
+      label: isStaff ? "Khai báo QR Trọ" : "Thủ tục Tạm trú",
       icon: <QrCode size={22} />,
       gradient: "from-emerald-500 to-emerald-700",
-      tab: isStaff ? "businesses" : "reports",
+      ...(isStaff
+        ? { tab: "businesses" as ActiveTab }
+        : { onCustomAction: () => navigate(ROUTES.FORMS) }),
     },
     {
       id: "leaders",
       label: "Danh bạ Cán bộ",
       icon: <Users size={22} />,
       gradient: "from-amber-500 to-amber-700",
-      tab: isStaff ? "party" : "cultural",
+      ...(isStaff
+        ? { tab: "party" as ActiveTab }
+        : { onCustomAction: () => navigate(ROUTES.LEADERSHIP) }),
     },
     {
       id: "schedule",
       label: "Lịch tiếp dân",
       icon: <Calendar size={22} />,
       gradient: "from-sky-500 to-sky-700",
-      tab: isStaff ? "tasks" : "cultural",
+      ...(isStaff
+        ? { tab: "tasks" as ActiveTab }
+        : { onCustomAction: () => navigate(ROUTES.SCHEDULE) }),
     },
     {
       id: "funds",
@@ -250,20 +263,24 @@ export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
       tab: "residents",
       lockedBadge: true,
     },
-    {
-      id: "zalo_zbs",
-      label: "Zalo OA & ZBS",
-      icon: <MessageCircle size={22} />,
-      gradient: "from-blue-500 to-blue-700",
-      tab: "settings",
-    },
-    {
-      id: "settings",
-      label: "Duyệt & Cấu hình",
-      icon: <Settings size={22} />,
-      gradient: "from-slate-600 to-slate-900",
-      tab: "settings",
-    },
+    ...(isAdmin
+      ? [
+          {
+            id: "zalo_zbs",
+            label: "Zalo OA & ZBS",
+            icon: <MessageCircle size={22} />,
+            gradient: "from-blue-500 to-blue-700",
+            tab: "settings" as ActiveTab,
+          },
+          {
+            id: "settings",
+            label: "Duyệt & Cấu hình",
+            icon: <Settings size={22} />,
+            gradient: "from-slate-600 to-slate-900",
+            tab: "settings" as ActiveTab,
+          },
+        ]
+      : []),
   ];
 
   const renderGrid = (items: MobileUtilityAction[]) => (

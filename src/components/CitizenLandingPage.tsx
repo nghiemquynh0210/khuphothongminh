@@ -73,11 +73,12 @@ export interface CitizenLandingPageProps {
   residents?: any[];
   households?: any[];
   businesses?: any[];
-  onAddReport: (newReport: FieldReport) => void;
+  onAddReport: (newReport: FieldReport) => void | Promise<boolean | void>;
   onOpenStaffLogin?: () => void;
   onSwitchToCanBo?: () => void;
   onNavigateToTab: (tab: any) => void;
   isAdmin?: boolean;
+  isStaff?: boolean;
   adminName?: string;
   landingConfig?: LandingConfig;
   onUpdateLandingConfig?: (next: LandingConfig) => void;
@@ -92,6 +93,29 @@ export interface CitizenLandingPageProps {
   onLogoutAdmin?: () => void;
 }
 
+function resolveDynamicEventStatus(ev: CommunityEvent): CommunityEvent["status"] {
+  const raw = String(ev.dateTime || "").trim();
+  let parsedDate: Date | null = null;
+  const dmy = raw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmy) {
+    parsedDate = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
+  } else {
+    const ymd = raw.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (ymd) {
+      parsedDate = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
+    }
+  }
+  if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+    return ev.status;
+  }
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (parsedDate.getTime() < startOfToday.getTime()) {
+    return "Đã kết thúc";
+  }
+  return ev.status;
+}
+
 export default function CitizenLandingPage({
   reports,
   forms,
@@ -103,6 +127,7 @@ export default function CitizenLandingPage({
   onSwitchToCanBo,
   onNavigateToTab,
   isAdmin = false,
+  isStaff = false,
   adminName,
   landingConfig = DEFAULT_LANDING_CONFIG,
   onAddNews,
@@ -115,8 +140,11 @@ export default function CitizenLandingPage({
   onOpenDashboard,
   onLogoutAdmin,
 }: CitizenLandingPageProps) {
+  const canManage = isStaff === true || isAdmin === true;
+  const [zaloBannerQrError, setZaloBannerQrError] = useState(false);
+
   const handleOpenStaff = () => {
-    if (isAdmin && onOpenDashboard) {
+    if (canManage && onOpenDashboard) {
       onOpenDashboard();
       return;
     }
@@ -165,8 +193,8 @@ export default function CitizenLandingPage({
     if (!currentPath.startsWith("/news/detail/")) {
       prevPathBeforeNewsRef.current = currentPath || ROUTES.HOME;
     }
-    setNewsDetailState(item);
-    navigate(`/news/detail/${encodeURIComponent(item.id)}`, { scrollToTop: false });
+    setNewsDetailState(null);
+    navigate(`/news/detail/${encodeURIComponent(item.id)}`, { scrollToTop: true });
   };
 
   const [fetchedPublicSchedules, setFetchedPublicSchedules] = useState<ScheduleEvent[]>([]);
@@ -223,9 +251,21 @@ export default function CitizenLandingPage({
     [activeRoute]
   );
 
-  const upcomingEvents = useMemo(
-    () => events.filter((e) => e.status === "Sắp diễn ra" || e.status === "Đang diễn ra"),
+  const normalizedEvents = useMemo(
+    () =>
+      events.map((ev) => ({
+        ...ev,
+        status: resolveDynamicEventStatus(ev),
+      })),
     [events]
+  );
+
+  const upcomingEvents = useMemo(
+    () =>
+      normalizedEvents.filter(
+        (e) => e.status === "Sắp diễn ra" || e.status === "Đang diễn ra"
+      ),
+    [normalizedEvents]
   );
 
   const displayNews = useMemo(() => {
@@ -235,20 +275,11 @@ export default function CitizenLandingPage({
     return [];
   }, [news]);
 
-  const prevMatchedPathRef = useRef<string | null>(null);
   useEffect(() => {
-    const match = currentPath.match(/^\/news\/detail\/([^/?#]+)/);
-    const targetId = match ? decodeURIComponent(match[1]) : null;
-    if (targetId && targetId !== prevMatchedPathRef.current) {
-      prevMatchedPathRef.current = targetId;
-      const matchedArticle = (news || []).find((n) => String(n.id) === targetId);
-      if (matchedArticle) {
-        setNewsDetailState(matchedArticle);
-      }
-    } else if (!targetId && prevMatchedPathRef.current !== null) {
-      prevMatchedPathRef.current = null;
+    if (currentPath.startsWith("/news/detail/")) {
+      setNewsDetailState(null);
     }
-  }, [currentPath, news]);
+  }, [currentPath]);
 
   const searchResults = useMemo(() => {
     const q = normalizeSearchVietnamese(portalSearch);
@@ -338,7 +369,7 @@ export default function CitizenLandingPage({
   const isAboutOrLeadership = activeRoute === "about" || activeRoute === "leadership";
 
   return (
-    <div className="min-h-screen bg-gov-light text-gov-text font-sans antialiased">
+    <div className="min-h-screen overflow-x-clip bg-gov-light text-gov-text font-sans antialiased">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg focus:border focus:border-slate-300"
@@ -351,12 +382,12 @@ export default function CitizenLandingPage({
         activeRoute={activeRoute}
         onOpenStaff={handleOpenStaff}
         goTo={goTo}
-        isAdmin={isAdmin}
+        isAdmin={canManage}
         landingConfig={landingConfig}
       />
 
       {/* Thanh trạng thái Cán bộ gọn nhẹ (không lặp nút Đăng tin / Tạo sự kiện gây rối ở bên dưới) */}
-      {isAdmin && (
+      {canManage && (
         <div className="border-b border-emerald-200/80 bg-emerald-50/90 text-emerald-950">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-semibold">
@@ -490,6 +521,14 @@ export default function CitizenLandingPage({
                   <Users size={13} className="text-slate-600" />
                   <span>Danh bạ Cán bộ KP3</span>
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => onNavigateToTab("gis")}
+                  className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <MapPin size={13} className="text-teal-700" aria-hidden="true" />
+                  <span>Bản đồ số GIS</span>
+                </button>
               </div>
 
               {/* Ô Tra cứu nhanh toàn cổng (Placeholder gọn, không bao giờ bị cắt cụt) */}
@@ -614,16 +653,26 @@ export default function CitizenLandingPage({
             </div>
 
             {/* Banner Zalo Mini App Chính Thức */}
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4 border border-blue-600/40">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src="/zalo_mini_app_v2_qr_code.png"
-                  alt="QR Code Zalo Mini App KP3"
-                  className="w-16 h-16 sm:w-20 sm:h-20 bg-white p-1 rounded-xl shadow shrink-0 object-contain"
-                />
-                <div>
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span className="bg-emerald-400 text-slate-900 text-[10px] font-black uppercase px-2 py-0.5 rounded-full">
+            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-blue-600/40">
+              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                {!zaloBannerQrError ? (
+                  <img
+                    src="/zalo_mini_app_v2_qr_code.png"
+                    alt="QR Code Zalo Mini App KP3"
+                    className="w-16 h-16 sm:w-20 sm:h-20 bg-white p-1 rounded-xl shadow shrink-0 object-contain"
+                    onError={() => setZaloBannerQrError(true)}
+                  />
+                ) : (
+                  <div
+                    className="w-16 h-16 sm:w-20 sm:h-20 bg-white/15 border border-white/25 rounded-xl flex items-center justify-center shrink-0"
+                    aria-hidden="true"
+                  >
+                    <MessageCircle size={28} className="text-white" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="bg-emerald-400 text-slate-900 text-[10px] font-black uppercase px-2 py-0.5 rounded-full whitespace-nowrap">
                       Mới • Zalo Mini App
                     </span>
                     <span className="text-xs text-blue-200 font-medium">Phiên bản v6 • Có Cổng Cán bộ</span>
@@ -642,29 +691,29 @@ export default function CitizenLandingPage({
                   href="https://zalo.me/s/30172911027069915/"
                   target="_blank"
                   rel="noreferrer"
-                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-800 font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all"
+                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-800 font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all whitespace-nowrap"
                 >
-                  <MessageCircle size={15} className="text-blue-600" />
+                  <MessageCircle size={15} className="text-blue-600 shrink-0" />
                   <span>Mở trên Zalo</span>
-                  <ExternalLink size={13} className="text-blue-400" />
+                  <ExternalLink size={13} className="text-blue-400 shrink-0" />
                 </a>
                 {!(typeof window !== 'undefined' && (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) && (
                   <a
                     href="https://github.com/nghiemquynh0210/khuphothongminh/releases/latest/download/KP3-AnPhu.apk"
                     target="_blank"
                     rel="noreferrer"
-                    className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-all"
+                    className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap"
                   >
-                    <Smartphone size={15} />
+                    <Smartphone size={15} className="shrink-0" />
                     <span>Tải App Android (.APK)</span>
-                    <Download size={13} />
+                    <Download size={13} className="shrink-0" />
                   </a>
                 )}
                 <a
                   href="https://zalo.me/bdhkhupho3"
                   target="_blank"
                   rel="noreferrer"
-                  className="px-3.5 py-2.5 rounded-xl bg-blue-900/60 hover:bg-blue-900 text-white font-bold text-xs inline-flex items-center gap-1.5 border border-white/20 transition-all"
+                  className="px-3.5 py-2.5 rounded-xl bg-blue-900/60 hover:bg-blue-900 text-white font-bold text-xs inline-flex items-center gap-1.5 border border-white/20 transition-all whitespace-nowrap"
                 >
                   <span>Quan tâm Zalo OA</span>
                 </a>
@@ -689,7 +738,7 @@ export default function CitizenLandingPage({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {isAdmin && (
+                  {canManage && (
                     <Button
                       type="button"
                       size="sm"
@@ -717,9 +766,9 @@ export default function CitizenLandingPage({
               <NewsNewspaperFeed
                 newsList={displayNews}
                 onSelectNews={(item) => openNewsArticle(item)}
-                onEditNews={isAdmin ? (item) => setNewsEditorState({ open: true, item }) : undefined}
+                onEditNews={canManage ? (item) => setNewsEditorState({ open: true, item }) : undefined}
                 onDeleteNews={
-                  isAdmin
+                  canManage
                     ? (item) => setDeleteTarget({ kind: "news", id: item.id, title: item.title })
                     : undefined
                 }
@@ -747,7 +796,7 @@ export default function CitizenLandingPage({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {isAdmin && (
+                  {canManage && (
                     <Button
                       type="button"
                       size="sm"
@@ -773,7 +822,7 @@ export default function CitizenLandingPage({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {events.slice(0, 3).map((ev) => (
+                {normalizedEvents.slice(0, 3).map((ev) => (
                   <Card
                     key={ev.id}
                     variant="interactive"
@@ -822,7 +871,7 @@ export default function CitizenLandingPage({
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
                       <span className="truncate text-slate-500 font-medium">{ev.organizer}</span>
                       <div className="flex items-center gap-1 shrink-0">
-                        {isAdmin && (
+                        {canManage && (
                           <>
                             <Button
                               size="icon"
@@ -906,10 +955,14 @@ export default function CitizenLandingPage({
                 onSelectEvent={(ev) => setEventDetail(ev)}
                 onNavigateToTab={onNavigateToTab}
                 isAdmin={isAdmin}
-                onAddNews={() => setNewsEditorState({ open: true, item: null })}
-                onEditNews={(item) => setNewsEditorState({ open: true, item })}
-                onDeleteNews={(item) =>
-                  setDeleteTarget({ kind: "news", id: item.id, title: item.title })
+                isStaff={canManage}
+                onAddNews={canManage ? () => setNewsEditorState({ open: true, item: null }) : undefined}
+                onEditNews={canManage ? (item) => setNewsEditorState({ open: true, item }) : undefined}
+                onDeleteNews={
+                  canManage
+                    ? (item) =>
+                        setDeleteTarget({ kind: "news", id: item.id, title: item.title })
+                    : undefined
                 }
                 onRefreshNews={onRefreshNews}
               />
@@ -922,14 +975,19 @@ export default function CitizenLandingPage({
             {activeRoute === "schedule" && (
               <CitizenScheduleSection
                 upcomingEvents={upcomingEvents}
+                allEvents={normalizedEvents}
                 publicSchedules={effectivePublicSchedules}
                 setEventDetail={setEventDetail}
                 onNavigateToTab={onNavigateToTab}
                 isAdmin={isAdmin}
-                onAddEvent={() => setEventEditorState({ open: true, item: null })}
-                onEditEvent={(ev) => setEventEditorState({ open: true, item: ev })}
-                onDeleteEvent={(ev) =>
-                  setDeleteTarget({ kind: "event", id: ev.id, title: ev.title })
+                isStaff={canManage}
+                onAddEvent={canManage ? () => setEventEditorState({ open: true, item: null }) : undefined}
+                onEditEvent={canManage ? (ev) => setEventEditorState({ open: true, item: ev }) : undefined}
+                onDeleteEvent={
+                  canManage
+                    ? (ev) =>
+                        setDeleteTarget({ kind: "event", id: ev.id, title: ev.title })
+                    : undefined
                 }
               />
             )}
@@ -941,6 +999,7 @@ export default function CitizenLandingPage({
       <CitizenFooter
         onOpenStaff={handleOpenStaff}
         isAdmin={isAdmin}
+        isStaff={canManage}
         landingConfig={landingConfig}
       />
 
@@ -951,13 +1010,13 @@ export default function CitizenLandingPage({
         allForms={forms}
         eventDetail={eventDetail}
         setEventDetail={setEventDetail}
-        allEvents={events}
-        newsDetail={newsDetail}
+        allEvents={normalizedEvents}
+        newsDetail={currentPath.startsWith("/news/detail/") ? null : newsDetail}
         setNewsDetail={setNewsDetail}
         allNews={displayNews}
         toast={toast}
         handleDownloadForm={handleDownloadForm}
-        isAdmin={isAdmin}
+        isAdmin={canManage}
         newsEditorState={newsEditorState}
         onCloseNewsEditor={() => setNewsEditorState({ open: false, item: null })}
         onSaveNews={(saved, isEdit) => {

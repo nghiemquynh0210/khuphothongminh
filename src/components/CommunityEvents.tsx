@@ -101,6 +101,8 @@ export interface CommunityEventsProps {
   onActiveSubTabChange?: (tab: "news" | "events") => void;
   onRefreshNews?: () => void;
   readOnly?: boolean;
+  isStaff?: boolean;
+  isAdmin?: boolean;
 }
 
 export default function CommunityEvents({ 
@@ -123,8 +125,12 @@ export default function CommunityEvents({
   onOpenDetailEvent,
   activeSubTab: activeSubTabProp,
   onActiveSubTabChange,
-  readOnly = false,
+  readOnly: readOnlyProp,
+  isStaff = false,
+  isAdmin = false,
 }: CommunityEventsProps) {
+  const canManage = (isStaff === true || isAdmin === true) && readOnlyProp !== true;
+  const readOnly = !canManage;
   const [internalSubTab, setInternalSubTab] = useState<"news" | "events">("news");
   const activeSubTab = activeSubTabProp ?? internalSubTab;
   const setActiveSubTab = (tab: "news" | "events") => {
@@ -369,43 +375,45 @@ export default function CommunityEvents({
       <PageHeader
         title="Tin tức & Sự kiện Khu phố"
         actions={
-          <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
-            {activeSubTab === "news" ? (
-              <>
+          !readOnly ? (
+            <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+              {activeSubTab === "news" ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowZaloSyncModal(true)}
+                    title="Đồng bộ bài viết từ Zalo OA Ban Điều Hành KP3"
+                    className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
+                  >
+                    <MessageCircle size={13} className="text-blue-600" /> Đồng bộ Zalo OA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetToSampleNews}
+                    title="Đồng bộ danh sách bản tin mẫu"
+                    className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-600 rounded-lg font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
+                  >
+                    <RotateCcw size={13} /> Dữ liệu mẫu
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateNews}
+                    className="h-9 flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
+                  >
+                    <Plus size={14} /> Đăng bản tin
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setShowZaloSyncModal(true)}
-                  title="Đồng bộ bài viết từ Zalo OA Ban Điều Hành KP3"
-                  className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-700 rounded-lg font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-                >
-                  <MessageCircle size={13} className="text-blue-600" /> Đồng bộ Zalo OA
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetToSampleNews}
-                  title="Đồng bộ danh sách bản tin mẫu"
-                  className="h-9 px-3 bg-white hover:bg-slate-50 text-slate-600 rounded-lg font-semibold text-xs transition-colors flex items-center gap-1.5 cursor-pointer border border-slate-200"
-                >
-                  <RotateCcw size={13} /> Dữ liệu mẫu
-                </button>
-                <button
-                  type="button"
-                  onClick={handleCreateNews}
+                  onClick={() => handleCreateEvent()}
                   className="h-9 flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
                 >
-                  <Plus size={14} /> Đăng bản tin
+                  <Plus size={14} /> Đặt lịch hội trường
                 </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleCreateEvent()}
-                className="h-9 flex items-center justify-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 rounded-lg font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
-              >
-                <Plus size={14} /> Đặt lịch hội trường
-              </button>
-            )}
-          </div>
+              )}
+            </div>
+          ) : undefined
         }
       />
       </div>
@@ -491,8 +499,8 @@ export default function CommunityEvents({
         <NewsNewspaperFeed
           newsList={activeNewsList}
           onSelectNews={handleSelectNews}
-          onEditNews={handleEditNews}
-          onDeleteNews={(item) => handleDeleteNewsItem(item.id, item.title)}
+          onEditNews={!readOnly ? handleEditNews : undefined}
+          onDeleteNews={!readOnly ? (item) => handleDeleteNewsItem(item.id, item.title) : undefined}
           onRefreshNews={onRefreshNews}
           showMasthead={false}
           itemsPerPage={6}
@@ -552,13 +560,15 @@ export default function CommunityEvents({
                           : "Trống lịch — Sẵn sàng đặt chỗ"}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCreateEvent(venue)}
-                      className="w-full h-8 px-2.5 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center"
-                    >
-                      + Đặt phòng này
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleCreateEvent(venue)}
+                        className="w-full h-8 px-2.5 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold transition-colors cursor-pointer text-center"
+                      >
+                        + Đặt phòng này
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -706,40 +716,42 @@ export default function CommunityEvents({
                           {rsvpInfo.registered ? "Đã đăng ký tham dự (Bấm để hủy)" : "Đăng ký tham dự (RSVP)"}
                         </button>
                       )}
-                      <div className="flex gap-2">
-                        {ev.status === "Sắp diễn ra" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateEventStatus(ev.id, "Đang diễn ra")}
-                              className="flex-1 text-xs font-bold py-1.5 px-2 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-lg transition-colors cursor-pointer text-center"
-                            >
-                              Bắt đầu ngay
-                            </button>
+                      {!readOnly && (
+                        <div className="flex gap-2">
+                          {ev.status === "Sắp diễn ra" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onUpdateEventStatus(ev.id, "Đang diễn ra")}
+                                className="flex-1 text-xs font-bold py-1.5 px-2 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 rounded-lg transition-colors cursor-pointer text-center"
+                              >
+                                Bắt đầu ngay
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onUpdateEventStatus(ev.id, "Đã kết thúc")}
+                                className="flex-1 text-xs font-bold py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 rounded-lg transition-colors cursor-pointer text-center"
+                              >
+                                Hoàn tất sớm
+                              </button>
+                            </>
+                          )}
+                          {ev.status === "Đang diễn ra" && (
                             <button
                               type="button"
                               onClick={() => onUpdateEventStatus(ev.id, "Đã kết thúc")}
-                              className="flex-1 text-xs font-bold py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 rounded-lg transition-colors cursor-pointer text-center"
+                              className="w-full text-xs font-bold py-1.5 px-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors cursor-pointer text-center"
                             >
-                              Hoàn tất sớm
+                              Xác nhận Đã tổ chức xong
                             </button>
-                          </>
-                        )}
-                        {ev.status === "Đang diễn ra" && (
-                          <button
-                            type="button"
-                            onClick={() => onUpdateEventStatus(ev.id, "Đã kết thúc")}
-                            className="w-full text-xs font-bold py-1.5 px-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg transition-colors cursor-pointer text-center"
-                          >
-                            Xác nhận Đã tổ chức xong
-                          </button>
-                        )}
-                        {ev.status === "Đã kết thúc" && (
-                          <div className="w-full text-xs text-slate-600 text-center font-semibold py-1">
-                            ✓ Đã lưu trữ hồ sơ hoạt động
-                          </div>
-                        )}
-                      </div>
+                          )}
+                          {ev.status === "Đã kết thúc" && (
+                            <div className="w-full text-xs text-slate-600 text-center font-semibold py-1">
+                              ✓ Đã lưu trữ hồ sơ hoạt động
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200/80">
                         <button
                           type="button"
@@ -748,30 +760,32 @@ export default function CommunityEvents({
                         >
                           <Eye size={13} /> Chi tiết
                         </button>
-                        <div className="flex items-center gap-1">
-                          {onUpdateEvent && (
-                            <button
-                              type="button"
-                              onClick={() => handleEditEvent(ev)}
-                              className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
-                              title="Chỉnh sửa sự kiện"
-                              aria-label={`Chỉnh sửa sự kiện ${ev.title}`}
-                            >
-                              <Edit3 size={13} />
-                            </button>
-                          )}
-                          {onDeleteEvent && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteEventTarget({ id: ev.id, title: ev.title })}
-                              className="p-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg cursor-pointer"
-                              title="Xóa sự kiện"
-                              aria-label={`Xóa sự kiện ${ev.title}`}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          )}
-                        </div>
+                        {!readOnly && (
+                          <div className="flex items-center gap-1">
+                            {onUpdateEvent && (
+                              <button
+                                type="button"
+                                onClick={() => handleEditEvent(ev)}
+                                className="p-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg cursor-pointer"
+                                title="Chỉnh sửa sự kiện"
+                                aria-label={`Chỉnh sửa sự kiện ${ev.title}`}
+                              >
+                                <Edit3 size={13} />
+                              </button>
+                            )}
+                            {onDeleteEvent && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteEventTarget({ id: ev.id, title: ev.title })}
+                                className="p-1.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 rounded-lg cursor-pointer"
+                                title="Xóa sự kiện"
+                                aria-label={`Xóa sự kiện ${ev.title}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

@@ -4,10 +4,12 @@ import { ActiveTab, Association, FieldReport, ScheduleEvent, TaskItem } from "..
 import { MobileUtilitiesHub } from "./MobileUtilitiesHub";
 import { MobileMessagesHub } from "./MobileMessagesHub";
 import { triggerLightHaptic } from "../../utils/mobileHaptics";
+import { ROUTES, navigate, useCurrentPath } from "../../routes";
 
 interface MobileSuperAppBarProps {
   activeTab: ActiveTab;
   isStaff: boolean;
+  isAdmin?: boolean;
   isPublicHome?: boolean;
   currentUser?: {
     username?: string;
@@ -30,6 +32,7 @@ interface MobileSuperAppBarProps {
 export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
   activeTab,
   isStaff,
+  isAdmin = false,
   isPublicHome = false,
   currentUser,
   residentsCount,
@@ -46,6 +49,10 @@ export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
   const [utilitiesOpen, setUtilitiesOpen] = useState(false);
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const currentPath = useCurrentPath();
+  const isOnPublicNews = !isStaff && isPublicHome && currentPath.startsWith(ROUTES.NEWS);
+  const isOnPublicReflection =
+    !isStaff && isPublicHome && currentPath.startsWith(ROUTES.REFLECTION);
 
   const navItems: Array<{
     id: "home" | "news" | "reports" | "messages" | "utilities";
@@ -59,7 +66,11 @@ export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
       id: "home",
       label: "Trang chủ",
       icon: <Home size={20} />,
-      active: !utilitiesOpen && !messagesOpen && (isPublicHome || activeTab === "dashboard"),
+      active:
+        !utilitiesOpen &&
+        !messagesOpen &&
+        ((isPublicHome && !isOnPublicNews && !isOnPublicReflection) ||
+          (!isPublicHome && activeTab === "dashboard")),
       onClick: () => {
         setUtilitiesOpen(false);
         setMessagesOpen(false);
@@ -70,22 +81,36 @@ export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
       id: "news",
       label: "Tin tức",
       icon: <Newspaper size={20} />,
-      active: !utilitiesOpen && !messagesOpen && !isPublicHome && activeTab === "cultural",
+      active:
+        !utilitiesOpen &&
+        !messagesOpen &&
+        (isOnPublicNews || (!isPublicHome && activeTab === "cultural")),
       onClick: () => {
         setUtilitiesOpen(false);
         setMessagesOpen(false);
-        onSelectTab("cultural");
+        if (isStaff) {
+          onSelectTab("cultural");
+        } else {
+          navigate(ROUTES.NEWS);
+        }
       },
     },
     {
       id: "reports",
       label: "Phản ánh",
       icon: <Megaphone size={20} />,
-      active: !utilitiesOpen && !messagesOpen && !isPublicHome && activeTab === "reports",
+      active:
+        !utilitiesOpen &&
+        !messagesOpen &&
+        (isOnPublicReflection || (!isPublicHome && activeTab === "reports")),
       onClick: () => {
         setUtilitiesOpen(false);
         setMessagesOpen(false);
-        onSelectTab("reports");
+        if (isStaff) {
+          onSelectTab("reports");
+        } else {
+          navigate(ROUTES.REFLECTION);
+        }
       },
     },
     {
@@ -116,6 +141,7 @@ export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
       {utilitiesOpen && (
         <MobileUtilitiesHub
           isStaff={isStaff}
+          isAdmin={isAdmin}
           currentUser={currentUser}
           residentsCount={residentsCount}
           householdsCount={householdsCount}
@@ -128,6 +154,7 @@ export const MobileSuperAppBar: React.FC<MobileSuperAppBarProps> = ({
       {messagesOpen && (
         <MobileMessagesHub
           isStaff={isStaff}
+          isAdmin={isAdmin}
           currentUser={currentUser}
           reports={reports}
           schedules={schedules}

@@ -44,6 +44,7 @@ export interface CitizenNewsSectionProps {
   onSelectEvent?: (ev: CommunityEvent) => void;
   onNavigateToTab: (tab: string) => void;
   isAdmin?: boolean;
+  isStaff?: boolean;
   onAddNews?: () => void;
   onEditNews?: (news: LocalNews) => void;
   onDeleteNews?: (news: LocalNews) => void;
@@ -66,11 +67,13 @@ export default function CitizenNewsSection({
   onSelectEvent,
   onNavigateToTab,
   isAdmin = false,
+  isStaff = false,
   onAddNews,
   onEditNews,
   onDeleteNews,
   onRefreshNews,
 }: CitizenNewsSectionProps) {
+  const canManage = isStaff === true || isAdmin === true;
   const currentPath = useCurrentPath();
   const [selectedNewsId, setSelectedNewsId] = useState<string | null>(null);
   const [showZaloSyncModal, setShowZaloSyncModal] = useState(false);
@@ -191,9 +194,9 @@ export default function CitizenNewsSection({
             setSelectedNewsId(nextNews.id);
             navigate(`/news/detail/${encodeURIComponent(nextNews.id)}`);
           }}
-          onEdit={isAdmin ? onEditNews : undefined}
+          onEdit={canManage ? onEditNews : undefined}
           onDelete={
-            isAdmin && onDeleteNews
+            canManage && onDeleteNews
               ? (id) => {
                   const target = displayNews.find((n) => n.id === id);
                   if (target) onDeleteNews(target);
@@ -262,7 +265,7 @@ export default function CitizenNewsSection({
               )}
             </div>
 
-            {isAdmin && onAddNews && (
+            {canManage && onAddNews && (
               <Button
                 type="button"
                 size="sm"
@@ -274,7 +277,7 @@ export default function CitizenNewsSection({
                 Đăng bài mới
               </Button>
             )}
-            {isAdmin && (
+            {canManage && (
               <Button
                 type="button"
                 size="sm"
@@ -286,7 +289,7 @@ export default function CitizenNewsSection({
                 Đồng bộ Zalo OA
               </Button>
             )}
-            {isAdmin && (
+            {canManage && (
               <Button
                 type="button"
                 size="sm"
@@ -499,7 +502,7 @@ export default function CitizenNewsSection({
                           className="flex items-center gap-1.5 shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {isAdmin && onEditNews && (
+                          {canManage && onEditNews && (
                             <button
                               type="button"
                               onClick={() => onEditNews(article)}
@@ -508,7 +511,7 @@ export default function CitizenNewsSection({
                               <Edit3 size={11} /> Sửa
                             </button>
                           )}
-                          {isAdmin && onDeleteNews && (
+                          {canManage && onDeleteNews && (
                             <button
                               type="button"
                               onClick={() => onDeleteNews(article)}
@@ -648,7 +651,7 @@ export default function CitizenNewsSection({
         </aside>
       </div>
 
-      {isAdmin && (
+      {canManage && (
         <ZaloArticleSyncModal
           isOpen={showZaloSyncModal}
           onClose={() => setShowZaloSyncModal(false)}

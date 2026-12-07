@@ -186,6 +186,102 @@ export function getTabFromDashboardPath(pathname: string): string | null {
   return null;
 }
 
+/**
+ * Xác định các đường dẫn quản trị / thao tác nội bộ yêu cầu phiên Cán bộ đã xác thực (Fail-Closed).
+ * Bao gồm /dashboard/*, các route thao tác trực tiếp (/add_resident, /edit_resident/*, /add_household...)
+ * và các đường dẫn tạo/sửa/xử lý bản tin, sự kiện, phản ánh.
+ */
+export function getProtectedStaffTab(pathname: string): string | null {
+  if (!pathname) return null;
+  const directTab = getTabFromDashboardPath(pathname);
+  if (directTab) return directTab;
+
+  const clean = pathname.replace(/^\/+|\/+$/g, "");
+  if (!clean) return null;
+
+  if (
+    clean === "add_resident" ||
+    clean === "add_foreigner" ||
+    clean === "import_residents" ||
+    clean === "edit_resident" ||
+    clean.startsWith("edit_resident/") ||
+    clean === "resident_detail" ||
+    clean.startsWith("resident_detail/") ||
+    clean.startsWith("residents/")
+  ) {
+    return "residents";
+  }
+
+  if (clean === "add_household" || clean.startsWith("households/")) {
+    return "households";
+  }
+
+  if (
+    clean === "addshow" ||
+    clean === "edit_business" ||
+    clean.startsWith("edit_business/") ||
+    clean === "edit_bussiness" ||
+    clean.startsWith("edit_bussiness/") ||
+    clean.startsWith("businesses/")
+  ) {
+    return "businesses";
+  }
+
+  if (
+    clean === "enterprise_detail" ||
+    clean.startsWith("enterprise_detail/") ||
+    clean.startsWith("enterprises/")
+  ) {
+    return "enterprises";
+  }
+
+  if (clean === "add_association" || clean.startsWith("party/")) {
+    return "party";
+  }
+
+  if (clean.startsWith("tasks/")) return "tasks";
+  if (clean.startsWith("settings/")) return "settings";
+  if (clean.startsWith("welfare/")) return "welfare";
+  if (clean.startsWith("finance/")) return "finance";
+  if (clean.startsWith("gis/")) return "gis";
+
+  if (
+    clean === "news/new" ||
+    clean === "news/edit" ||
+    clean.startsWith("news/edit/") ||
+    clean === "schedule/new" ||
+    clean === "schedule/edit" ||
+    clean.startsWith("schedule/edit/") ||
+    clean === "citizen/cultural/news/new" ||
+    clean === "citizen/cultural/news/edit" ||
+    clean.startsWith("citizen/cultural/news/edit/") ||
+    clean === "citizen/cultural/events/new" ||
+    clean === "citizen/cultural/events/edit" ||
+    clean.startsWith("citizen/cultural/events/edit/")
+  ) {
+    return "cultural";
+  }
+
+  if (
+    clean === "reports/edit" ||
+    clean.startsWith("reports/edit/") ||
+    clean === "reports/resolve" ||
+    clean.startsWith("reports/resolve/") ||
+    clean === "reflection/edit" ||
+    clean.startsWith("reflection/edit/") ||
+    clean === "reflection/resolve" ||
+    clean.startsWith("reflection/resolve/")
+  ) {
+    return "reports";
+  }
+
+  return null;
+}
+
+export function isProtectedPath(pathname: string): boolean {
+  return getProtectedStaffTab(pathname) !== null;
+}
+
 export type ResidentFormRouteMatch =
   | { mode: "create"; isForeigner: boolean }
   | { mode: "edit"; residentId: string }

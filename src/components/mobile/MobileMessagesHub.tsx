@@ -15,6 +15,7 @@ const AiAssistant = lazyWithChunkRetry(() => import("../AiAssistant"));
 
 export interface MobileMessagesHubProps {
   isStaff: boolean;
+  isAdmin?: boolean;
   currentUser?: {
     username?: string;
     fullName?: string;
@@ -34,6 +35,7 @@ type MessageChannelTab = "zalo_inbox" | "broadcast" | "ai";
 
 export const MobileMessagesHub: React.FC<MobileMessagesHubProps> = ({
   isStaff,
+  isAdmin = false,
   currentUser,
   reports,
   schedules,
@@ -168,7 +170,12 @@ export const MobileMessagesHub: React.FC<MobileMessagesHubProps> = ({
             />
           )}
 
-          {(!isStaff || channel === "ai") && <AiAssistant />}
+          {(!isStaff || channel === "ai") && (
+            <AiAssistant
+              currentUser={currentUser as any}
+              {...({ isStaff, isAdmin } as any)}
+            />
+          )}
         </Suspense>
       </div>
     </div>

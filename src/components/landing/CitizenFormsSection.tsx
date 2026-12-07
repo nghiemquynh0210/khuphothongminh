@@ -99,20 +99,14 @@ export default function CitizenFormsSection({
             {filteredForms.map(f => (
               <li
                 key={f.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Xem hướng dẫn biểu mẫu ${f.title}`}
-                onClick={() => setPreviewForm(f)}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setPreviewForm(f);
-                  }
-                }}
-                className="p-4 rounded-2xl border border-slate-200 hover:border-gov-blue hover:shadow-sm transition-all flex flex-col justify-between gap-3 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gov-blue bg-white"
+                className="p-4 rounded-2xl border border-slate-200 hover:border-gov-blue hover:shadow-sm transition-all flex flex-col justify-between gap-3 group bg-white"
               >
-                <div className="space-y-2">
+                <button
+                  type="button"
+                  aria-label={`Xem hướng dẫn biểu mẫu ${f.title}`}
+                  onClick={() => setPreviewForm(f)}
+                  className="space-y-2 text-left w-full cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gov-blue"
+                >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-mono font-bold text-gov-navy bg-blue-100 px-2 py-0.5 rounded">
                       {f.code}
@@ -126,15 +120,12 @@ export default function CitizenFormsSection({
                   <p className="text-xs text-slate-500">
                     Nơi tiếp nhận: <span className="text-gov-text">{f.issuingBody}</span>
                   </p>
-                </div>
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="flex gap-2 pt-2 border-t border-slate-100"
-                >
-                  <button onClick={() => setPreviewForm(f)} className={`${btnGhost} flex-1 whitespace-nowrap`}>
+                </button>
+                <div className="flex gap-2 pt-2 border-t border-slate-100">
+                  <button type="button" onClick={() => setPreviewForm(f)} className={`${btnGhost} flex-1 whitespace-nowrap`}>
                     <Eye size={16} aria-hidden="true" /> Hướng dẫn
                   </button>
-                  <button onClick={() => handleDownloadForm(f)} className={`${btnPrimary} flex-1 whitespace-nowrap`}>
+                  <button type="button" onClick={() => handleDownloadForm(f)} className={`${btnPrimary} flex-1 whitespace-nowrap`}>
                     <Download size={16} aria-hidden="true" /> Tải về
                   </button>
                 </div>

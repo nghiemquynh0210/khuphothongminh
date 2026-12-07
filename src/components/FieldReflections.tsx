@@ -86,6 +86,8 @@ export interface FieldReflectionsProps {
     title?: string;
   } | null;
   readOnly?: boolean;
+  isStaff?: boolean;
+  isAdmin?: boolean;
   residents?: Resident[];
 }
 
@@ -101,21 +103,42 @@ export default function FieldReflections({
   onViewModeChange,
   currentUser,
   readOnly: readOnlyProp,
+  isStaff = false,
+  isAdmin = false,
 }: FieldReflectionsProps) {
-  const readOnly =
-    typeof readOnlyProp === "boolean"
-      ? readOnlyProp
-      : currentUser?.role !== "canbo";
+  const canManage = (isStaff === true || isAdmin === true) && readOnlyProp !== true;
+  const readOnly = !canManage;
 
   const actorName =
     currentUser?.fullName || (readOnly ? "Cư dân Khu phố 3" : "Cán bộ Ban Điều hành KP3");
   const actorTitle =
     currentUser?.title || (readOnly ? "Cư dân" : "Ban Điều hành KP3");
 
-  // Normalize all incoming reports safely
+  // Normalize all incoming reports safely (null-safe timeline/reportedAt + mask reporterPhone when !isStaff)
   const normalizedReports = useMemo(
-    () => reports.map((r) => normalizeReport(r)),
-    [reports]
+    () =>
+      (reports || []).map((r) => {
+        const base = normalizeReport(r);
+        const rawPhoneDigits = String(base.reporterPhone || "").replace(/\D/g, "");
+        const maskedPhone =
+          rawPhoneDigits.length >= 4
+            ? `******${rawPhoneDigits.slice(-4)}`
+            : rawPhoneDigits
+            ? "******"
+            : "";
+        return {
+          ...base,
+          reportedAt: base.reportedAt || base.createdAt || "Đang cập nhật",
+          timeline: Array.isArray(base.timeline) ? base.timeline : [],
+          reporterPhone: readOnly ? maskedPhone : base.reporterPhone,
+          messages: Array.isArray(base.messages)
+            ? readOnly
+              ? base.messages.filter((m) => !m.isInternal)
+              : base.messages
+            : [],
+        };
+      }),
+    [reports, readOnly]
   );
 
   // Filters & view state
@@ -185,12 +208,12 @@ export default function FieldReflections({
     return normalizedReports.filter((r) => {
       const matchQuery =
         !q ||
-        r.id.toLowerCase().includes(q) ||
-        r.title.toLowerCase().includes(q) ||
-        r.location.toLowerCase().includes(q) ||
-        r.description.toLowerCase().includes(q) ||
-        r.reporterName.toLowerCase().includes(q) ||
-        (r.assignedUnit || "").toLowerCase().includes(q);
+        String(r.id || "").toLowerCase().includes(q) ||
+        String(r.title || "").toLowerCase().includes(q) ||
+        String(r.location || "").toLowerCase().includes(q) ||
+        String(r.description || "").toLowerCase().includes(q) ||
+        String(r.reporterName || "").toLowerCase().includes(q) ||
+        String(r.assignedUnit || "").toLowerCase().includes(q);
       const matchCat = categoryFilter === "Tất cả" || r.category === categoryFilter;
       const matchStatus = statusFilter === "Tất cả" || r.status === statusFilter;
       const matchPrio =
@@ -226,6 +249,7 @@ export default function FieldReflections({
   };
 
   const handleStartProcess = (report: FieldReport) => {
+    if (readOnly) return;
     onUpdateReportStatus(
       report.id,
       "Đang xử lý",
@@ -243,6 +267,7 @@ export default function FieldReflections({
   }, [filteredReports, safeCurrentPage]);
 
   const handleExport1022Excel = () => {
+    if (readOnly) return;
     const rows = filteredReports.map((r) => {
       const sla = getSlaStatus(r);
       return {

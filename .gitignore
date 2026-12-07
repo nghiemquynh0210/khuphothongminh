@@ -27,3 +27,13 @@ keystore.properties
 
 # Local promo video workspace & heavy media outputs
 video-promo/
+
+# Debug / audit PII screenshots
+public/*_debug*.png
+public/*_modal_*.png
+public/auto_hostel*.png
+public/business_*_view*.png
+public/business_hostel_*.png
+public/business_accommodation_*.png
+*.pyo
+.venv/

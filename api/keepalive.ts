@@ -1,3 +1,5 @@
+import { applyApiCors } from "./_cors.js";
+
 const DEFAULT_SUPABASE_URL = "https://wjdgaobhipkgzveidtra.supabase.co";
 
 const BUILTIN_CADRE_ZALO_ALIASES: Record<string, { zaloUserId: string; fullName: string }> = {
@@ -810,12 +812,21 @@ async function checkAndDispatchDueRecurringReports(
 }
 
 export default async function handler(req: any, res: any) {
-  res.setHeader(
+  res?.setHeader?.(
     "Cache-Control",
     "no-store, no-cache, must-revalidate, proxy-revalidate"
   );
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
+  res?.setHeader?.("Pragma", "no-cache");
+  res?.setHeader?.("Expires", "0");
+
+  if (
+    applyApiCors(req, res, {
+      methods: "GET, HEAD, OPTIONS",
+      headers: "Content-Type, Authorization, x-kp3-cron-secret",
+    })
+  ) {
+    return;
+  }
 
   const method = String(req?.method || "GET").toUpperCase();
   if (method !== "GET" && method !== "HEAD") {
