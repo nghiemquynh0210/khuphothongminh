@@ -28,6 +28,8 @@ import {
   ExternalLink,
   Bookmark,
   Pin,
+  Play,
+  PlayCircle,
   Layers,
   LayoutGrid,
   List,
@@ -45,6 +47,8 @@ import { StatCard } from "./common/StatCard";
 import { PageHeader } from "./common/PageHeader";
 import { MobileSubpageShell } from "./mobile/MobileSubpageShell";
 import { ConfirmModal, InlineNotice } from "./ui/ConfirmModal";
+import { Modal } from "./ui/Modal";
+import { YouTubeVideoPlayer } from "./common/YouTubeVideoPlayer";
 import { formatVNNumber } from "../utils/numberFormat";
 import { loadPortalSetting, savePortalSetting } from "../utils/supabaseSync";
 import { initialNewsList } from "../mockData";
@@ -53,10 +57,12 @@ import {
   doesEventMatchVenue,
   findVenueScheduleConflicts,
   getCategoryTheme,
+  getEventImage,
   getNewsImage,
   getNewsReadTime,
   getNewsSummary,
   getNewsViews,
+  hasYouTubeVideo,
   normalizeNewsItem,
 } from "./news/newsHelpers";
 import { NewsNewspaperFeed } from "./news/NewsNewspaperFeed";
@@ -149,6 +155,7 @@ export default function CommunityEvents({
   const [confirmResetNews, setConfirmResetNews] = useState(false);
   const [deleteNewsTarget, setDeleteNewsTarget] = useState<{ id: string; title: string } | null>(null);
   const [deleteEventTarget, setDeleteEventTarget] = useState<{ id: string; title: string } | null>(null);
+  const [videoPreviewEvent, setVideoPreviewEvent] = useState<CommunityEvent | null>(null);
   const [eventFilter, setEventFilter] = useState<"Tất cả" | "Sắp diễn ra" | "Đang diễn ra" | "Đã kết thúc">("Tất cả");
   const [eventSearchQuery, setEventSearchQuery] = useState("");
 
@@ -625,9 +632,8 @@ export default function CommunityEvents({
 
                 const conf = statusConfigs[ev.status];
                 const StatusIcon = conf.icon;
-                const eventImg = (ev.imageUrl && !ev.imageUrl.includes("1555696958"))
-                  ? ev.imageUrl
-                  : (ev.id === "EV001" ? COVER_PRESETS[6].url : ev.id === "EV002" ? COVER_PRESETS[4].url : COVER_PRESETS[5].url);
+                const eventImg = getEventImage(ev);
+                const hasVideo = hasYouTubeVideo(ev);
                 const rsvpInfo = eventRsvpMap[ev.id] || { registered: false, extraCount: 0 };
                 const totalAttendees = (ev.expectedAttendees || 0) + (rsvpInfo.extraCount || 0);
 
@@ -656,10 +662,25 @@ export default function CommunityEvents({
                           alt={ev.title}
                           className="w-full h-full object-cover"
                         />
-                        <div className="absolute top-2.5 left-2.5">
+                        {hasVideo && (
+                          <div
+                            className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition-colors flex items-center justify-center pointer-events-none"
+                            aria-hidden="true"
+                          >
+                            <span className="w-11 h-11 rounded-full bg-rose-600/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform">
+                              <Play size={19} className="fill-current ml-0.5" />
+                            </span>
+                          </div>
+                        )}
+                        <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
                           <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border bg-white/95 flex items-center gap-1 ${conf.color}`}>
                             <StatusIcon size={11} /> {conf.text}
                           </span>
+                          {hasVideo && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white shadow-2xs flex items-center gap-1">
+                              <PlayCircle size={10} aria-hidden="true" /> Video tuyên truyền
+                            </span>
+                          )}
                         </div>
                         <span className="absolute bottom-2 right-2 text-[11px] text-slate-900 font-mono font-bold bg-white/95 border border-slate-200 px-2 py-0.5 rounded-md">
                           {ev.id}
@@ -753,13 +774,24 @@ export default function CommunityEvents({
                         </div>
                       )}
                       <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-200/80">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectEvent(ev)}
-                          className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Eye size={13} /> Chi tiết
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectEvent(ev)}
+                            className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye size={13} /> Chi tiết
+                          </button>
+                          {hasVideo && (
+                            <button
+                              type="button"
+                              onClick={() => setVideoPreviewEvent(ev)}
+                              className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <PlayCircle size={13} aria-hidden="true" /> Phát video
+                            </button>
+                          )}
+                        </div>
                         {!readOnly && (
                           <div className="flex items-center gap-1">
                             {onUpdateEvent && (
@@ -841,6 +873,59 @@ export default function CommunityEvents({
         onClose={() => setShowZaloSyncModal(false)}
         onSyncSuccess={onRefreshNews}
       />
+
+      {/* Quick-play Event Propaganda Video Modal */}
+      <Modal
+        isOpen={Boolean(videoPreviewEvent)}
+        onClose={() => setVideoPreviewEvent(null)}
+        title={videoPreviewEvent?.title || "Video tuyên truyền sự kiện"}
+        description={
+          videoPreviewEvent
+            ? `${videoPreviewEvent.dateTime} • ${videoPreviewEvent.location}`
+            : undefined
+        }
+        size="2xl"
+        footer={
+          videoPreviewEvent ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setVideoPreviewEvent(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = videoPreviewEvent;
+                  setVideoPreviewEvent(null);
+                  handleSelectEvent(target);
+                }}
+                className="px-3.5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <Eye size={13} /> Xem chi tiết sự kiện
+              </button>
+            </>
+          ) : null
+        }
+      >
+        {videoPreviewEvent && (
+          <div className="space-y-4">
+            <YouTubeVideoPlayer
+              url={videoPreviewEvent.youtubeUrl}
+              title={videoPreviewEvent.title}
+              caption="Video tuyên truyền sự kiện Khu phố 3"
+              compact
+            />
+            {videoPreviewEvent.description && (
+              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                {videoPreviewEvent.description}
+              </p>
+            )}
+          </div>
+        )}
+      </Modal>
 
     </div>
   );

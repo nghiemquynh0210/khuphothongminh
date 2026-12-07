@@ -111,16 +111,17 @@ import {
   BUSINESS_EXTENDED_META_KEY,
   DEFAULT_LANDING_CONFIG_KEY,
   RESIDENT_EXTENDED_META_KEY,
+  SyncErrorRecord,
   VerifiedStaffSession,
   applyBusinessExtendedMeta,
-  applyResidentExtendedMeta,
   deleteAdministrativeFormFromDb,
   deleteCommunityEventFromDb,
   deleteResidentFromDb,
   getVerifiedStaffSession,
   hydrateHouseholdFromDbRow,
+  hydrateResidentFromDbRow,
   loadAdministrativeFormsFromDb,
-  loadAssociationRecord,
+  loadAssociationRecordDetailed,
   loadCommunityEventsFromDb,
   loadPortalSetting,
   loadSchedulesFromDb,
@@ -699,6 +700,19 @@ export default function App() {
     inFlightFetchKeyRef.current = null;
   };
 
+  const [syncErrorBanner, setSyncErrorBanner] = useState<SyncErrorRecord | null>(null);
+
+  useEffect(() => {
+    const onSyncError = (event: Event) => {
+      const custom = event as CustomEvent<SyncErrorRecord>;
+      if (custom.detail?.message) {
+        setSyncErrorBanner(custom.detail);
+      }
+    };
+    window.addEventListener("kp3-sync-error", onSyncError);
+    return () => window.removeEventListener("kp3-sync-error", onSyncError);
+  }, []);
+
   useEffect(() => {
     const onSchedulesUpdated = (event: Event) => {
       const custom = event as CustomEvent<ScheduleEvent[]>;
@@ -892,36 +906,9 @@ export default function App() {
           if (cancelled) return;
 
           if (allResidents.length > 0) {
-            mappedResidents = allResidents.map((r: any) => {
-              const baseRes: Resident = {
-                id: r.id,
-                fullName: r.full_name,
-                gender: (r.gender as "Nam" | "Nữ") || "Nam",
-                birthDate: r.birth_date ? r.birth_date.split("-").reverse().join("/") : "Chưa cập nhật",
-                cccd: r.cccd,
-                phone: r.phone || "",
-                status: (r.status as "Thường trú" | "Tạm trú" | "Tạm vắng") || "Thường trú",
-                occupation: r.occupation || "",
-                address: r.address || r.current_address || r.permanent_address || "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh",
-                permanentAddress: r.permanent_address || undefined,
-                temporaryAddress: r.current_address || r.address || undefined,
-                currentAddress: r.current_address || r.address || undefined,
-                fatherName: r.father_name || undefined,
-                motherName: r.mother_name || undefined,
-                temporaryRegDate: r.temporary_reg_date || undefined,
-                temporaryExpDate: r.temporary_exp_date || undefined,
-                managementStatus: r.management_status || undefined,
-                nationality: r.nationality || undefined,
-                householdId: r.household_code || (r.status === "Tạm trú" ? "Tạm trú" : "Chưa cập nhật"),
-                relationToOwner: r.relation_to_owner || "Thành viên",
-                ownerName: r.owner_name || undefined,
-                workplace: r.workplace || undefined,
-                avatar: r.gender === "Nữ"
-                  ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
-                  : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150"
-              };
-              return applyResidentExtendedMeta(baseRes, residentExtendedMeta);
-            });
+            mappedResidents = allResidents.map((r: any) =>
+              hydrateResidentFromDbRow(r, residentExtendedMeta)
+            );
 
             let baseEnrichedHouseholds: Household[] = loadedHouseholds;
             if (loadedHouseholds.length > 0) {
@@ -1004,7 +991,7 @@ export default function App() {
           { data: dbFunds },
           dbTasks,
           dbRecipients,
-          dbAssociations,
+          dbAssociationsRes,
           businessExtendedMeta,
         ] = await Promise.all([
           isApprovedStaff ? (supabase as any).from("businesses").select("*") : Promise.resolve({ data: null }),
@@ -1015,7 +1002,9 @@ export default function App() {
             : Promise.resolve({ data: null }),
           isApprovedStaff ? loadTasksFromDb() : Promise.resolve(null),
           isApprovedStaff ? loadWelfareRecord<WelfareRecipient[]>("recipients") : Promise.resolve(null),
-          isApprovedStaff ? loadAssociationRecord<Association[]>("associations") : Promise.resolve(null),
+          isApprovedStaff
+            ? loadAssociationRecordDetailed<Association[]>("associations")
+            : Promise.resolve({ ok: false, exists: false, value: null }),
           isApprovedStaff
             ? loadPortalSetting<Record<string, any>>(BUSINESS_EXTENDED_META_KEY)
             : Promise.resolve(null),
@@ -1247,6 +1236,7 @@ export default function App() {
 
         // Đồng bộ 2 chiều Chi bộ/Đoàn thể <-> Cổng Cư dân (Bí thư Chi bộ luôn đứng đầu KP3)
         if (isApprovedStaff) {
+          const dbAssociations = dbAssociationsRes?.ok ? dbAssociationsRes.value : null;
           const mergedLandingBase = mergeLandingConfig(savedLandingCfg || undefined);
           const baseAssocs =
             Array.isArray(dbAssociations) && dbAssociations.length > 0
@@ -1299,13 +1289,18 @@ export default function App() {
             }
           }
 
+          // Chỉ ghi đè associations lên DB khi đọc thành công (không bao giờ ghi đè DB bằng seed tĩnh khi mất kết nối)
+          if (dbAssociationsRes?.ok && (reconciled || !dbAssociationsRes.exists)) {
+            void saveAssociationRecord("associations", canonicalAssocs);
+          }
+          // landing_config là khóa admin-only: chỉ Quản trị viên mới tự đồng bộ lên portal_settings
           if (
-            reconciled ||
-            !mergedLandingBase.leadershipSyncedV1 ||
-            !mergedLandingBase.associationLeaders?.length
+            verifiedStaffRef.current?.role === "admin" &&
+            (reconciled ||
+              !mergedLandingBase.leadershipSyncedV1 ||
+              !mergedLandingBase.associationLeaders?.length)
           ) {
-            saveAssociationRecord("associations", canonicalAssocs);
-            saveLandingConfigToDb(syncedLanding);
+            void saveLandingConfigToDb(syncedLanding);
           }
         }
         if (!cancelled) {
@@ -1366,7 +1361,9 @@ export default function App() {
       try {
         localStorage.setItem(LANDING_CONFIG_STORAGE_KEY, JSON.stringify(syncedLanding));
       } catch {}
-      saveLandingConfigToDb(syncedLanding);
+      if (verifiedStaffRef.current?.role === "admin") {
+        void saveLandingConfigToDb(syncedLanding);
+      }
       return syncedLanding;
     });
 
@@ -1407,7 +1404,9 @@ export default function App() {
     try {
       localStorage.setItem(LANDING_CONFIG_STORAGE_KEY, JSON.stringify(syncedLanding));
     } catch {}
-    saveLandingConfigToDb(syncedLanding);
+    if (verifiedStaffRef.current?.role === "admin") {
+      void saveLandingConfigToDb(syncedLanding);
+    }
   };
 
   const handleUpdateLandingConfig = (next: LandingConfig) => {
@@ -1688,7 +1687,9 @@ export default function App() {
       ? newResident
       : { ...newResident, id: `R-${Date.now()}` };
 
-    setResidents((prev) => [resWithId, ...prev]);
+    const nextResidents = [resWithId, ...residentsRef.current];
+    residentsRef.current = nextResidents;
+    setResidents(nextResidents);
     if (verifiedStaffRef.current || currentUser?.role === "canbo") {
       void upsertResidentToDb(resWithId);
     }
@@ -3245,6 +3246,28 @@ export default function App() {
 
         {/* Dynamic view routing based on tab state */}
         <main className="flex-1 p-3.5 pb-[calc(80px+env(safe-area-inset-bottom,0px))] sm:p-5 sm:pb-[calc(80px+env(safe-area-inset-bottom,0px))] md:pb-6 lg:p-6 overflow-y-auto max-w-7xl w-full mx-auto min-w-0">
+          {syncErrorBanner && (
+            <div
+              role="alert"
+              className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-900 shadow-xs flex items-start justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-wide text-rose-700">
+                  Cảnh báo đồng bộ CSDL chưa thành công ({syncErrorBanner.operation})
+                </p>
+                <p className="text-sm text-rose-800 mt-0.5 break-words">
+                  {syncErrorBanner.message} — Vui lòng kiểm tra kết nối mạng hoặc đăng nhập lại trước khi tải lại trang.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncErrorBanner(null)}
+                className="shrink-0 rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
           {isDataLoading && activeTab === "dashboard" && (
             <LoadingFade
               variant="inline"

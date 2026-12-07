@@ -7,6 +7,7 @@ import {
   Users,
 } from "lucide-react";
 import { CommunityEvent, LocalNews } from "../../types";
+import { getYouTubeThumbnailUrl, isValidYouTubeUrl } from "../../utils/youtubeUtils";
 
 export interface NewsCoverPreset {
   id: string;
@@ -68,6 +69,23 @@ export const COVER_PRESETS: NewsCoverPreset[] = [
   },
 ];
 
+export function hasYouTubeVideo(item?: { youtubeUrl?: string } | null): boolean {
+  return isValidYouTubeUrl(item?.youtubeUrl);
+}
+
+export function getEventImage(ev: CommunityEvent): string {
+  if (ev.imageUrl && ev.imageUrl.trim() && !ev.imageUrl.includes("1555696958")) {
+    return ev.imageUrl;
+  }
+  const youtubeThumb = getYouTubeThumbnailUrl(ev.youtubeUrl);
+  if (youtubeThumb) {
+    return youtubeThumb;
+  }
+  if (ev.id === "EV001") return COVER_PRESETS[6].url;
+  if (ev.id === "EV002") return COVER_PRESETS[4].url;
+  return COVER_PRESETS[5].url;
+}
+
 export function getNewsImage(news: LocalNews): string {
   // Prioritize uploaded Data URLs or explicitly chosen images
   if (news.imageUrl && news.imageUrl.startsWith("data:image/")) {
@@ -76,6 +94,13 @@ export function getNewsImage(news: LocalNews): string {
   const t = news.title.toLowerCase();
   if (news.imageUrl && !news.imageUrl.includes("1450133064473")) {
     return news.imageUrl;
+  }
+  if (news.image && !news.image.includes("1450133064473")) {
+    return news.image;
+  }
+  const youtubeThumb = getYouTubeThumbnailUrl(news.youtubeUrl);
+  if (youtubeThumb) {
+    return youtubeThumb;
   }
   if (t.includes("sốt xuất huyết") || t.includes("phun thuốc") || t.includes("muỗi") || t.includes("dịch") || t.includes("y tế")) {
     return COVER_PRESETS[0].url;
@@ -98,7 +123,6 @@ export function getNewsImage(news: LocalNews): string {
   if (t.includes("môi trường") || t.includes("chủ nhật xanh") || t.includes("rác") || t.includes("vệ sinh")) {
     return COVER_PRESETS[6].url;
   }
-  if (news.image && !news.image.includes("1450133064473")) return news.image;
 
   switch (news.category) {
     case "Thông báo khẩn":

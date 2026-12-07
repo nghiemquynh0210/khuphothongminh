@@ -23,8 +23,15 @@ import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { ConfirmModal } from "../ui/ConfirmModal";
 import { DetailGrid, DetailRow } from "../common/DetailRow";
-import { COVER_PRESETS, getNewsImage } from "../news/newsHelpers";
+import { COVER_PRESETS, getEventImage, getNewsImage } from "../news/newsHelpers";
 import { NewsMediaAndLinksFields } from "../news/NewsMediaAndLinksFields";
+import { YouTubeLinkField, YouTubeVideoPlayer } from "../common/YouTubeVideoPlayer";
+import {
+  getYouTubeThumbnailUrl,
+  getYouTubeValidationError,
+  isValidYouTubeUrl,
+  normalizeYouTubeUrl,
+} from "../../utils/youtubeUtils";
 
 export interface CitizenModalsProps {
   previewForm: AdministrativeForm | null;
@@ -129,7 +136,8 @@ export default function CitizenModals({
   const [newsSummary, setNewsSummary] = useState("");
   const [newsPinned, setNewsPinned] = useState(false);
   const [newsContent, setNewsContent] = useState("");
-  const [newsImageUrl, setNewsImageUrl] = useState(COVER_PRESETS[1].url);
+  const [newsImageUrl, setNewsImageUrl] = useState("");
+  const [newsYoutubeUrl, setNewsYoutubeUrl] = useState("");
   const [newsImageGallery, setNewsImageGallery] = useState<string[]>([]);
   const [newsLinks, setNewsLinks] = useState<NewsLinkAttachment[]>([]);
   const [newsError, setNewsError] = useState("");
@@ -151,7 +159,13 @@ export default function CitizenModals({
         setNewsSummary(item.summary || "");
         setNewsPinned(Boolean(item.isPinned));
         setNewsContent(item.content);
-        setNewsImageUrl(getNewsImage(item));
+        setNewsImageUrl(
+          item.imageUrl ||
+            item.image ||
+            getYouTubeThumbnailUrl(item.youtubeUrl) ||
+            ""
+        );
+        setNewsYoutubeUrl(item.youtubeUrl || "");
         setNewsImageGallery(item.imageGallery || []);
         setNewsLinks(item.links || []);
       } else {
@@ -162,7 +176,8 @@ export default function CitizenModals({
         setNewsSummary("");
         setNewsPinned(false);
         setNewsContent("");
-        setNewsImageUrl(COVER_PRESETS[1].url);
+        setNewsImageUrl("");
+        setNewsYoutubeUrl("");
         setNewsImageGallery([]);
         setNewsLinks([]);
       }
@@ -179,6 +194,8 @@ export default function CitizenModals({
     useState<CommunityEvent["status"]>("Sắp diễn ra");
   const [evAttendees, setEvAttendees] = useState("60");
   const [evDescription, setEvDescription] = useState("");
+  const [evImageUrl, setEvImageUrl] = useState("");
+  const [evYoutubeUrl, setEvYoutubeUrl] = useState("");
   const [evError, setEvError] = useState("");
 
   const [prevEventSession, setPrevEventSession] = useState<string | null>(null);
@@ -198,6 +215,8 @@ export default function CitizenModals({
         setEvStatus(item.status);
         setEvAttendees(String(item.expectedAttendees || 50));
         setEvDescription(item.description);
+        setEvImageUrl(item.imageUrl || "");
+        setEvYoutubeUrl(item.youtubeUrl || "");
       } else {
         setEvTitle("");
         setEvDateTime("08:00 - 11:00, Chủ Nhật tuần này");
@@ -206,6 +225,8 @@ export default function CitizenModals({
         setEvStatus("Sắp diễn ra");
         setEvAttendees("60");
         setEvDescription("");
+        setEvImageUrl("");
+        setEvYoutubeUrl("");
       }
       setEvError("");
     }
@@ -217,7 +238,18 @@ export default function CitizenModals({
       setNewsError("Vui lòng nhập đầy đủ tiêu đề và nội dung bản tin.");
       return;
     }
+    const ytError = getYouTubeValidationError(newsYoutubeUrl);
+    if (ytError) {
+      setNewsError(ytError);
+      return;
+    }
     const existing = newsEditorState?.item;
+    const normalizedYoutube = normalizeYouTubeUrl(newsYoutubeUrl) || undefined;
+    const resolvedCover =
+      newsImageUrl.trim() ||
+      (normalizedYoutube ? getYouTubeThumbnailUrl(normalizedYoutube) || "" : "") ||
+      existing?.imageUrl ||
+      COVER_PRESETS[1].url;
     const saved: LocalNews = {
       id: existing?.id || `NEWS-${Date.now().toString().slice(-6)}`,
       title: newsTitle.trim(),
@@ -227,8 +259,9 @@ export default function CitizenModals({
       summary: newsSummary.trim() || existing?.summary,
       isPinned: newsPinned,
       content: newsContent.trim(),
-      imageUrl: newsImageUrl.trim() || existing?.imageUrl,
-      image: newsImageUrl.trim() || existing?.image,
+      imageUrl: resolvedCover,
+      image: resolvedCover,
+      youtubeUrl: normalizedYoutube,
       imageGallery: newsImageGallery,
       links: newsLinks,
       attachedFile: existing?.attachedFile,
@@ -245,7 +278,17 @@ export default function CitizenModals({
       setEvError("Vui lòng nhập tên sự kiện, thời gian và địa điểm tổ chức.");
       return;
     }
+    const ytError = getYouTubeValidationError(evYoutubeUrl);
+    if (ytError) {
+      setEvError(ytError);
+      return;
+    }
     const existing = eventEditorState?.item;
+    const normalizedYoutube = normalizeYouTubeUrl(evYoutubeUrl) || undefined;
+    const resolvedImage =
+      evImageUrl.trim() ||
+      (normalizedYoutube ? getYouTubeThumbnailUrl(normalizedYoutube) || "" : "") ||
+      existing?.imageUrl;
     const saved: CommunityEvent = {
       id: existing?.id || `EV-${Date.now().toString().slice(-6)}`,
       title: evTitle.trim(),
@@ -256,7 +299,8 @@ export default function CitizenModals({
       expectedAttendees: Math.max(1, Number(evAttendees) || 50),
       description:
         evDescription.trim() || "Sự kiện cộng đồng Khu phố 3, Phường An Phú.",
-      imageUrl: existing?.imageUrl,
+      imageUrl: resolvedImage || undefined,
+      youtubeUrl: normalizedYoutube,
     };
     onSaveEvent?.(saved, Boolean(existing));
     onCloseEventEditor?.();
@@ -375,6 +419,22 @@ export default function CitizenModals({
       >
         {eventDetail && (
           <div className="space-y-4">
+            {isValidYouTubeUrl(eventDetail.youtubeUrl) ? (
+              <YouTubeVideoPlayer
+                url={eventDetail.youtubeUrl}
+                title={eventDetail.title}
+                caption="Video tuyên truyền sự kiện Khu phố 3"
+                compact
+              />
+            ) : eventDetail.imageUrl ? (
+              <div className="rounded-xl overflow-hidden border border-slate-200 max-h-56 bg-slate-100">
+                <img
+                  src={getEventImage(eventDetail)}
+                  alt={eventDetail.title}
+                  className="w-full h-56 object-cover"
+                />
+              </div>
+            ) : null}
             <DetailGrid>
               <DetailRow label="Thời gian" value={eventDetail.dateTime} isMono />
               <DetailRow label="Trạng thái" value={eventDetail.status} />
@@ -439,15 +499,37 @@ export default function CitizenModals({
           ) : null
         }
       >
-        {newsDetail && (
+        {newsDetail && (() => {
+          const hasNewsVideo = isValidYouTubeUrl(newsDetail.youtubeUrl);
+          const resolvedNewsImg = getNewsImage(newsDetail);
+          const ytThumb = getYouTubeThumbnailUrl(newsDetail.youtubeUrl);
+          const isSameAsYtThumb = Boolean(hasNewsVideo && ytThumb && resolvedNewsImg === ytThumb);
+          return (
           <div className="space-y-4">
-            <div className="rounded-xl overflow-hidden border border-slate-200 max-h-64 bg-slate-100">
-              <img
-                src={getNewsImage(newsDetail)}
-                alt={newsDetail.title}
-                className="w-full h-64 object-cover"
+            {hasNewsVideo && isSameAsYtThumb ? (
+              <YouTubeVideoPlayer
+                url={newsDetail.youtubeUrl}
+                title={newsDetail.title}
+                caption="Video tuyên truyền Khu phố 3"
+                compact
               />
-            </div>
+            ) : (
+              <div className="rounded-xl overflow-hidden border border-slate-200 max-h-64 bg-slate-100">
+                <img
+                  src={resolvedNewsImg}
+                  alt={newsDetail.title}
+                  className="w-full h-64 object-cover"
+                />
+              </div>
+            )}
+            {hasNewsVideo && !isSameAsYtThumb && (
+              <YouTubeVideoPlayer
+                url={newsDetail.youtubeUrl}
+                title={newsDetail.title}
+                caption="Video tuyên truyền đính kèm bản tin"
+                compact
+              />
+            )}
             <DetailGrid>
               <DetailRow label="Chuyên mục" value={newsDetail.category} />
               <DetailRow label="Ngày công bố" value={newsDetail.date} isMono />
@@ -549,7 +631,8 @@ export default function CitizenModals({
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* 4. Admin Modal: Thêm / Sửa Tin tức */}
@@ -668,6 +751,11 @@ export default function CitizenModals({
             onChangeImageGallery={setNewsImageGallery}
             links={newsLinks}
             onChangeLinks={setNewsLinks}
+            youtubeUrl={newsYoutubeUrl}
+            onChangeYoutubeUrl={(val) => {
+              setNewsYoutubeUrl(val);
+              if (newsError) setNewsError("");
+            }}
           />
 
           <label className="flex items-center gap-2 text-sm font-medium text-slate-800 cursor-pointer pt-1">
@@ -781,7 +869,7 @@ export default function CitizenModals({
 
           <div className="space-y-1.5">
             <label htmlFor="landing-ev-desc" className="block text-sm font-medium text-slate-700">
-              Nội dung & thành phần tham dự
+              Nội dung &amp; thành phần tham dự
             </label>
             <textarea
               id="landing-ev-desc"
@@ -792,6 +880,26 @@ export default function CitizenModals({
               className="w-full px-3.5 py-2.5 bg-white text-slate-900 text-sm rounded-lg border border-slate-300 focus:outline-none focus:border-emerald-600"
             />
           </div>
+
+          <YouTubeLinkField
+            id="landing-ev-youtube"
+            value={evYoutubeUrl}
+            onChange={(nextUrl) => {
+              const prevYtThumb = getYouTubeThumbnailUrl(evYoutubeUrl);
+              setEvYoutubeUrl(nextUrl);
+              if (evError) setEvError("");
+              const ytThumb = getYouTubeThumbnailUrl(nextUrl);
+              if (
+                ytThumb &&
+                (!evImageUrl.trim() ||
+                  (prevYtThumb && evImageUrl.trim() === prevYtThumb))
+              ) {
+                setEvImageUrl(ytThumb);
+              }
+            }}
+            currentCoverUrl={evImageUrl}
+            onUseThumbnailAsCover={(thumb) => setEvImageUrl(thumb)}
+          />
         </form>
       </Modal>
 

@@ -4438,7 +4438,7 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
           cadreKey: key,
           fullName: nm,
           role: prev?.role || `${m?.role || "Cán bộ"} (${assoc.name || "KP3"})`,
-          phone: String(m?.phone || prev?.phone || "").trim(),
+          phone: String(mapped?.phone || m?.phone || prev?.phone || "").trim(),
           email: prev?.email || "",
           org: assoc.name || "Đoàn thể KP3",
           zaloUserId: linkedUid,
@@ -4472,7 +4472,7 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
         cadreKey: key,
         fullName: prev?.fullName || p.full_name,
         role: prev?.role || p.position || "Cán bộ KP3",
-        phone: String(p.phone || prev?.phone || "").trim(),
+        phone: String(mapped?.phone || p.phone || prev?.phone || "").trim(),
         email: String(p.email || prev?.email || "").trim(),
         org: prev?.org || "Tài khoản Cán bộ",
         zaloUserId: linkedUid,
@@ -4591,6 +4591,10 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
           if (mKey === cadreKey) {
             m.zaloUserId = zaloUserId;
             m.zaloDisplayName = entry.zaloDisplayName;
+            m.isLinkedZalo = true;
+            if (entry.phone && entry.phone !== "N/A") {
+              m.phone = entry.phone;
+            }
             updatedAssocs = true;
           }
         }

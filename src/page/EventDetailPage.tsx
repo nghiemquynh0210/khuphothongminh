@@ -8,13 +8,16 @@ import {
   ChevronRight,
   Edit3,
   MapPin,
+  PlayCircle,
   Printer,
   Share2,
   Trash2,
   Users,
 } from "lucide-react";
 import { CommunityEvent } from "../types";
-import { COVER_PRESETS } from "../components/news/newsHelpers";
+import { getEventImage } from "../components/news/newsHelpers";
+import { YouTubeVideoPlayer } from "../components/common/YouTubeVideoPlayer";
+import { getYouTubeThumbnailUrl, isValidYouTubeUrl } from "../utils/youtubeUtils";
 import { DetailGrid, DetailRow } from "../components/common/DetailRow";
 import { LoadingFade } from "../components/common/LoadingFade";
 import { PageHeader } from "../components/common/PageHeader";
@@ -241,10 +244,12 @@ export default function EventDetailPage({
   const shortEvId = formatShortRecordId(event.id, "EV");
   const rsvpInfo = eventRsvpMap[event.id] || { registered: false, extraCount: 0 };
   const totalAttendees = (event.expectedAttendees || 0) + (rsvpInfo.extraCount || 0);
-  const eventImg =
-    event.imageUrl && !event.imageUrl.includes("1555696958")
-      ? event.imageUrl
-      : COVER_PRESETS[6]?.url || "https://images.unsplash.com/photo-1511578314322-379afb476865?w=1200&auto=format&fit=crop&q=80";
+  const eventImg = getEventImage(event);
+  const hasVideo = isValidYouTubeUrl(event.youtubeUrl);
+  const youtubeThumb = getYouTubeThumbnailUrl(event.youtubeUrl);
+  const isBannerSameAsYoutubeThumb = Boolean(
+    hasVideo && youtubeThumb && eventImg === youtubeThumb
+  );
 
   return (
     <RecordDetailShell
@@ -311,6 +316,12 @@ export default function EventDetailPage({
           >
             {event.status}
           </span>
+          {hasVideo && (
+            <span className="px-2.5 py-0.5 rounded-full font-semibold border bg-rose-50 text-rose-700 border-rose-200 inline-flex items-center gap-1">
+              <PlayCircle size={12} aria-hidden="true" />
+              <span>Video tuyên truyền</span>
+            </span>
+          )}
         </>
       }
       title={event.title}
@@ -372,14 +383,22 @@ export default function EventDetailPage({
       }
       bodyClassName="p-5 sm:p-6 space-y-5"
     >
-      {/* Banner Cover Image (Clean, without duplicate title overlay) */}
-      <div className="relative rounded-xl overflow-hidden border border-slate-200/90 aspect-[21/9] sm:aspect-[24/9] bg-slate-100">
-        <img
-          src={eventImg}
-          alt={event.title}
-          className="w-full h-full object-cover"
+      {/* Banner Cover Image or YouTube Player */}
+      {hasVideo && isBannerSameAsYoutubeThumb ? (
+        <YouTubeVideoPlayer
+          url={event.youtubeUrl}
+          title={event.title}
+          caption="Video tuyên truyền sự kiện Khu phố 3"
         />
-      </div>
+      ) : (
+        <div className="relative rounded-xl overflow-hidden border border-slate-200/90 aspect-[21/9] sm:aspect-[24/9] bg-slate-100">
+          <img
+            src={eventImg}
+            alt={event.title}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
 
       {/* Key-Value Details */}
       <div className="space-y-2.5">
@@ -403,6 +422,17 @@ export default function EventDetailPage({
           <DetailRow label="Trạng thái" value={event.status} />
         </DetailGrid>
       </div>
+
+      {/* Embedded Propaganda Video when event also has a custom cover banner */}
+      {hasVideo && !isBannerSameAsYoutubeThumb && (
+        <div className="space-y-2.5 pt-3 border-t border-slate-100">
+          <YouTubeVideoPlayer
+            url={event.youtubeUrl}
+            title={event.title}
+            caption="Video tuyên truyền sự kiện Khu phố 3"
+          />
+        </div>
+      )}
 
       {/* Content Description */}
       <div className="space-y-2.5 pt-3 border-t border-slate-100">

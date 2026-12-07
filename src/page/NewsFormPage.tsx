@@ -12,10 +12,14 @@ import {
 import { LocalNews, NewsLinkAttachment } from "../types";
 import {
   COVER_PRESETS,
-  getNewsImage,
   normalizeNewsAuthor,
 } from "../components/news/newsHelpers";
 import { NewsMediaAndLinksFields } from "../components/news/NewsMediaAndLinksFields";
+import {
+  getYouTubeThumbnailUrl,
+  getYouTubeValidationError,
+  normalizeYouTubeUrl,
+} from "../utils/youtubeUtils";
 import { PageHeader } from "../components/common/PageHeader";
 import { ReportSelect } from "../components/reports/ReportSelect";
 import { LoadingFade } from "../components/common/LoadingFade";
@@ -62,6 +66,7 @@ export default function NewsFormPage({
   const [summary, setSummary] = useState("");
   const [content, setContent] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [youtubeUrl, setYoutubeUrl] = useState("");
   const [imageGallery, setImageGallery] = useState<string[]>([]);
   const [links, setLinks] = useState<NewsLinkAttachment[]>([]);
   const [fileName, setFileName] = useState("");
@@ -80,7 +85,13 @@ export default function NewsFormPage({
       setAuthor(normalizeNewsAuthor(existingNews.author));
       setSummary(existingNews.summary || "");
       setContent(existingNews.content || "");
-      setImageUrl(getNewsImage(existingNews));
+      setImageUrl(
+        existingNews.imageUrl ||
+          existingNews.image ||
+          getYouTubeThumbnailUrl(existingNews.youtubeUrl) ||
+          ""
+      );
+      setYoutubeUrl(existingNews.youtubeUrl || "");
       setImageGallery(existingNews.imageGallery || []);
       setLinks(existingNews.links || []);
       setFileName(existingNews.attachedFile?.name || "");
@@ -91,7 +102,8 @@ export default function NewsFormPage({
       setAuthor("Ban Điều hành Khu phố 3");
       setSummary("");
       setContent("");
-      setImageUrl(COVER_PRESETS[1]?.url || "");
+      setImageUrl("");
+      setYoutubeUrl("");
       setImageGallery([]);
       setLinks([]);
       setFileName("");
@@ -128,6 +140,20 @@ export default function NewsFormPage({
       return;
     }
 
+    const ytError = getYouTubeValidationError(youtubeUrl);
+    if (ytError) {
+      setNotice({
+        type: "error",
+        message: ytError,
+      });
+      return;
+    }
+
+    const normalizedYoutube = normalizeYouTubeUrl(youtubeUrl) || undefined;
+    const resolvedImageUrl =
+      imageUrl.trim() ||
+      (normalizedYoutube ? getYouTubeThumbnailUrl(normalizedYoutube) || "" : "");
+
     setIsSubmitting(true);
 
     try {
@@ -139,8 +165,9 @@ export default function NewsFormPage({
           summary: summary.trim(),
           content: content.trim(),
           author: author.trim() || "Ban Điều hành Khu phố 3",
-          imageUrl: imageUrl.trim(),
-          image: imageUrl.trim(),
+          imageUrl: resolvedImageUrl || undefined,
+          image: resolvedImageUrl || undefined,
+          youtubeUrl: normalizedYoutube,
           imageGallery,
           links,
           isPinned,
@@ -181,8 +208,9 @@ export default function NewsFormPage({
           summary: summary.trim(),
           content: content.trim(),
           isPinned,
-          imageUrl: imageUrl.trim(),
-          image: imageUrl.trim(),
+          imageUrl: resolvedImageUrl || COVER_PRESETS[1]?.url || "",
+          image: resolvedImageUrl || COVER_PRESETS[1]?.url || "",
+          youtubeUrl: normalizedYoutube,
           imageGallery,
           links,
           readTime: "3 phút đọc",
@@ -401,6 +429,8 @@ export default function NewsFormPage({
           onChangeImageGallery={setImageGallery}
           links={links}
           onChangeLinks={setLinks}
+          youtubeUrl={youtubeUrl}
+          onChangeYoutubeUrl={setYoutubeUrl}
         />
 
         {/* Attached Document & Pin */}

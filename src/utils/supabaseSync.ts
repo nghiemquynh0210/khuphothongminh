@@ -128,19 +128,113 @@ export async function getVerifiedStaffSession(): Promise<VerifiedStaffSession | 
 // 1. PORTAL SETTINGS (KV JSONB): landing_config, gis_config, area_scopes, fund_categories
 // ============================================================================
 
-export async function loadPortalSetting<T>(key: string): Promise<T | null> {
-  if (!isSupabaseConfigured || !supabase) return null;
+export interface PortalSettingReadResult<T> {
+  ok: boolean;
+  exists: boolean;
+  value: T | null;
+  error?: string;
+}
+
+const portalKeyWriteQueues = new Map<string, Promise<unknown>>();
+
+function serializePortalKeyWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = portalKeyWriteQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  const tracked = next.finally(() => {
+    if (portalKeyWriteQueues.get(key) === tracked) {
+      portalKeyWriteQueues.delete(key);
+    }
+  });
+  portalKeyWriteQueues.set(key, tracked);
+  return next;
+}
+
+export async function loadPortalSettingDetailed<T>(
+  key: string
+): Promise<PortalSettingReadResult<T>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, exists: false, value: null, error: "Supabase not configured" };
+  }
   try {
     const { data, error } = await (supabase as any)
       .from("portal_settings")
       .select("value")
       .eq("key", key)
       .maybeSingle();
-    if (!error && data && data.value !== undefined) {
-      return data.value as T;
+    if (error) {
+      return {
+        ok: false,
+        exists: false,
+        value: null,
+        error: error.message || String(error),
+      };
     }
-  } catch {}
-  return null;
+    if (data && data.value !== undefined && data.value !== null) {
+      return { ok: true, exists: true, value: data.value as T };
+    }
+    return { ok: true, exists: false, value: null };
+  } catch (err: any) {
+    return {
+      ok: false,
+      exists: false,
+      value: null,
+      error: err?.message || String(err),
+    };
+  }
+}
+
+export async function loadPortalSetting<T>(key: string): Promise<T | null> {
+  const res = await loadPortalSettingDetailed<T>(key);
+  return res.ok ? res.value : null;
+}
+
+export async function mergePortalSettingMap(
+  key: string,
+  patch: Record<string, any>,
+  removeKeys: string[] = [],
+  isPublic: boolean = false
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  return serializePortalKeyWrite(key, async () => {
+    const readRes = await loadPortalSettingDetailed<Record<string, any>>(key);
+    if (!readRes.ok) {
+      reportSyncError(
+        `mergePortalSettingMap(${key}).read`,
+        readRes.error || "Không thể đọc dữ liệu metadata hiện có (hủy ghi để tránh mất dữ liệu)."
+      );
+      return false;
+    }
+
+    const baseMap: Record<string, any> =
+      readRes.value && typeof readRes.value === "object" && !Array.isArray(readRes.value)
+        ? { ...readRes.value }
+        : {};
+
+    let mutated = false;
+    for (const rmKey of removeKeys) {
+      if (rmKey && Object.prototype.hasOwnProperty.call(baseMap, rmKey)) {
+        delete baseMap[rmKey];
+        mutated = true;
+      }
+    }
+    for (const [k, v] of Object.entries(patch)) {
+      if (!k) continue;
+      if (v === null || v === undefined) {
+        if (Object.prototype.hasOwnProperty.call(baseMap, k)) {
+          delete baseMap[k];
+          mutated = true;
+        }
+      } else {
+        baseMap[k] = v;
+        mutated = true;
+      }
+    }
+
+    if (!mutated && readRes.exists) {
+      return true;
+    }
+    return savePortalSetting(key, baseMap, isPublic);
+  });
 }
 
 export async function savePortalSetting<T>(
@@ -265,6 +359,7 @@ export function mapDbNewsToLocal(n: any): LocalNews {
         ? meta.imageGallery
         : undefined,
     links,
+    youtubeUrl: n.youtube_url || meta.youtube_url || meta.youtubeUrl || undefined,
     attachedFile: meta.attachedFile || undefined,
     readTime: meta.readTime || undefined,
     views: typeof meta.views === "number" ? meta.views : undefined,
@@ -288,6 +383,7 @@ export function serializeLocalNewsToDb(news: LocalNews) {
     attachments: news.imageGallery || [],
     metadata: {
       links: news.links || [],
+      youtube_url: news.youtubeUrl?.trim() || null,
       attachedFile: news.attachedFile || null,
       readTime: news.readTime || null,
       views: news.views ?? 0,
@@ -303,6 +399,8 @@ export function serializeLocalNewsToDb(news: LocalNews) {
 // 3. COMMUNITY EVENTS & ADMINISTRATIVE FORMS
 // ============================================================================
 
+const KP3_EVENT_MEDIA_META_REGEX = /^<!--KP3_EVENT_MEDIA:(.*?)-->\n?/;
+
 export async function loadCommunityEventsFromDb(): Promise<CommunityEvent[] | null> {
   if (!isSupabaseConfigured || !supabase) return null;
   try {
@@ -311,17 +409,32 @@ export async function loadCommunityEventsFromDb(): Promise<CommunityEvent[] | nu
       .select("*")
       .order("created_at", { ascending: false });
     if (error || !Array.isArray(data) || data.length === 0) return null;
-    return data.map((row: any) => ({
-      id: row.id,
-      title: row.title,
-      organizer: row.organizer,
-      dateTime: row.date_time,
-      location: row.location,
-      status: row.status || "Sắp diễn ra",
-      expectedAttendees: Number(row.expected_attendees) || 0,
-      description: row.description || "",
-      imageUrl: row.image_url || undefined,
-    }));
+    return data.map((row: any) => {
+      let rawDescription = String(row.description || "");
+      let parsedYoutubeUrl: string | undefined;
+      const metaMatch = rawDescription.match(KP3_EVENT_MEDIA_META_REGEX);
+      if (metaMatch) {
+        try {
+          const parsed = JSON.parse(metaMatch[1]);
+          if (parsed && typeof parsed.youtubeUrl === "string" && parsed.youtubeUrl.trim()) {
+            parsedYoutubeUrl = parsed.youtubeUrl.trim();
+          }
+        } catch {}
+        rawDescription = rawDescription.replace(KP3_EVENT_MEDIA_META_REGEX, "");
+      }
+      return {
+        id: row.id,
+        title: row.title,
+        organizer: row.organizer,
+        dateTime: row.date_time,
+        location: row.location,
+        status: row.status || "Sắp diễn ra",
+        expectedAttendees: Number(row.expected_attendees) || 0,
+        description: rawDescription,
+        imageUrl: row.image_url || undefined,
+        youtubeUrl: row.youtube_url || parsedYoutubeUrl || undefined,
+      };
+    });
   } catch {
     return null;
   }
@@ -330,6 +443,11 @@ export async function loadCommunityEventsFromDb(): Promise<CommunityEvent[] | nu
 export async function upsertCommunityEventToDb(ev: CommunityEvent): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
+    const cleanDescription = String(ev.description || "").replace(KP3_EVENT_MEDIA_META_REGEX, "");
+    const trimmedYoutubeUrl = ev.youtubeUrl?.trim() || "";
+    const encodedDescription = trimmedYoutubeUrl
+      ? `<!--KP3_EVENT_MEDIA:${JSON.stringify({ youtubeUrl: trimmedYoutubeUrl })}-->\n${cleanDescription}`
+      : cleanDescription;
     const { error } = await (supabase as any).from("community_events").upsert({
       id: ev.id,
       title: ev.title,
@@ -338,7 +456,7 @@ export async function upsertCommunityEventToDb(ev: CommunityEvent): Promise<void
       location: ev.location,
       status: ev.status,
       expected_attendees: ev.expectedAttendees || 0,
-      description: ev.description || "",
+      description: encodedDescription,
       image_url: ev.imageUrl || null,
       updated_at: new Date().toISOString(),
     });
@@ -747,16 +865,21 @@ export async function loadWelfareRecord<T>(key: "recipients" | "subcategories" |
 export async function saveWelfareRecord<T>(
   key: "recipients" | "subcategories" | "campaigns" | "emergency",
   payload: T
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
   try {
     const { error } = await (supabase as any).from("welfare_records").upsert(
       { key, payload, updated_at: new Date().toISOString() },
       { onConflict: "key" }
     );
-    if (error) reportSyncError(`saveWelfareRecord(${key})`, error);
+    if (error) {
+      reportSyncError(`saveWelfareRecord(${key})`, error);
+      return false;
+    }
+    return true;
   } catch (err) {
     reportSyncError(`saveWelfareRecord(${key})`, err);
+    return false;
   }
 }
 
@@ -767,32 +890,65 @@ export type WelfareBundle = {
   emergency?: EmergencySupportRecord[];
 };
 
-export async function loadAssociationRecord<T>(key: "associations" | "party_resolutions" | "association_roles"): Promise<T | null> {
-  if (!isSupabaseConfigured || !supabase) return null;
+export async function loadAssociationRecordDetailed<T>(
+  key: "associations" | "party_resolutions" | "association_roles"
+): Promise<PortalSettingReadResult<T>> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, exists: false, value: null, error: "Supabase not configured" };
+  }
   try {
     const { data, error } = await (supabase as any)
       .from("associations_records")
       .select("payload")
       .eq("key", key)
       .maybeSingle();
-    if (!error && data?.payload !== undefined) return data.payload as T;
-  } catch {}
-  return null;
+    if (error) {
+      return {
+        ok: false,
+        exists: false,
+        value: null,
+        error: error.message || String(error),
+      };
+    }
+    if (data && data.payload !== undefined && data.payload !== null) {
+      return { ok: true, exists: true, value: data.payload as T };
+    }
+    return { ok: true, exists: false, value: null };
+  } catch (err: any) {
+    return {
+      ok: false,
+      exists: false,
+      value: null,
+      error: err?.message || String(err),
+    };
+  }
+}
+
+export async function loadAssociationRecord<T>(
+  key: "associations" | "party_resolutions" | "association_roles"
+): Promise<T | null> {
+  const res = await loadAssociationRecordDetailed<T>(key);
+  return res.ok ? res.value : null;
 }
 
 export async function saveAssociationRecord<T>(
   key: "associations" | "party_resolutions" | "association_roles",
   payload: T
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
   try {
     const { error } = await (supabase as any).from("associations_records").upsert(
       { key, payload, updated_at: new Date().toISOString() },
       { onConflict: "key" }
     );
-    if (error) reportSyncError(`saveAssociationRecord(${key})`, error);
+    if (error) {
+      reportSyncError(`saveAssociationRecord(${key})`, error);
+      return false;
+    }
+    return true;
   } catch (err) {
     reportSyncError(`saveAssociationRecord(${key})`, err);
+    return false;
   }
 }
 
@@ -842,9 +998,110 @@ export async function savePublicKp3StatsToDb(stats: PublicKp3Stats): Promise<voi
 // 6A. RESIDENTS 2-WAY CLOUD CRUD SYNC + EXTENDED DEMOGRAPHIC/FOREIGNER META
 // ============================================================================
 
+const DEFAULT_PLACEHOLDER_AVATARS = new Set<string>([
+  "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150",
+  "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150",
+  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150",
+]);
+
+function isPlaceholderAvatarUrl(url?: string | null): boolean {
+  if (!url) return true;
+  return DEFAULT_PLACEHOLDER_AVATARS.has(String(url).trim());
+}
+
+function isBlankOrPlaceholder(val: unknown): boolean {
+  if (val === undefined || val === null) return true;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    return !trimmed || trimmed === "Chưa cập nhật" || trimmed === "N/A";
+  }
+  return false;
+}
+
+const RESIDENT_DB_COLUMN_BACKED_EXT_KEYS = new Set<string>([
+  "phone",
+  "occupation",
+  "workplace",
+  "nationality",
+  "permanentAddress",
+  "temporaryAddress",
+  "currentAddress",
+  "fatherName",
+  "motherName",
+  "temporaryRegDate",
+  "temporaryExpDate",
+  "managementStatus",
+  "ownerName",
+]);
+
+const OPTIONAL_RESIDENT_DB_COLUMNS = new Set<string>([
+  "extended_meta",
+  "owner_name",
+  "permanent_address",
+  "current_address",
+  "father_name",
+  "mother_name",
+  "temporary_reg_date",
+  "temporary_exp_date",
+  "management_status",
+  "workplace",
+  "occupation",
+  "nationality",
+  "household_code",
+  "relation_to_owner",
+  "is_elderly",
+  "is_party_member",
+  "is_policy_household",
+  "is_poor_household",
+  "updated_at",
+]);
+
+const knownMissingResidentColumns = new Set<string>();
+
+export function resetMissingResidentColumnsCacheForTests(): void {
+  knownMissingResidentColumns.clear();
+}
+
+function extractMissingColumnName(error: any): string | null {
+  const msg = String(error?.message || error?.details || error?.hint || error || "");
+  const pgrstMatch = msg.match(/Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i);
+  if (pgrstMatch) return pgrstMatch[1];
+  const pgMatch = msg.match(
+    /column\s+(?:[a-zA-Z0-9_]+\.)?["']?([a-zA-Z0-9_]+)["']?\s+(?:of relation\s+["']?[a-zA-Z0-9_]+["']?\s+)?does not exist/i
+  );
+  if (pgMatch) return pgMatch[1];
+  return null;
+}
+
+function sanitizePhoneForDbColumn(raw?: string | null): string | null {
+  const s = String(raw || "").trim();
+  if (!s || s === "N/A" || s === "Chưa cập nhật") return null;
+  // residents.phone is VARCHAR(20) in base schema.sql; clamp column value safely while full contact stays in extended meta
+  if (s.length <= 20) return s;
+  const compact = s.replace(/\s+/g, "");
+  return compact.length <= 20 ? compact : compact.slice(0, 20);
+}
+
 export function extractResidentExtendedMeta(r: Resident): Record<string, any> {
   const ext: Record<string, any> = {};
   const keys: (keyof Resident)[] = [
+    "phone",
+    "email",
+    "zaloUserId",
+    "anttTags",
+    "occupation",
+    "workplace",
+    "nationality",
+    "permanentAddress",
+    "temporaryAddress",
+    "currentAddress",
+    "fatherName",
+    "motherName",
+    "temporaryRegDate",
+    "temporaryExpDate",
+    "managementStatus",
+    "ownerName",
+    "joinDate",
     "avatar",
     "ethnicity",
     "religion",
@@ -874,21 +1131,186 @@ export function extractResidentExtendedMeta(r: Resident): Record<string, any> {
   ];
   for (const k of keys) {
     const val = r[k];
-    if (val !== undefined && val !== "" && val !== "Chưa cập nhật") {
+    if (k === "avatar") {
+      if (typeof val === "string" && val.trim() && !isPlaceholderAvatarUrl(val)) {
+        ext.avatar = val.trim();
+      }
+      continue;
+    }
+    if (typeof val === "boolean") {
+      if (val) ext[k] = true;
+      continue;
+    }
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed && trimmed !== "Chưa cập nhật" && trimmed !== "N/A") {
+        ext[k] = trimmed;
+      }
+      continue;
+    }
+    if (val !== undefined && val !== null) {
       ext[k] = val;
     }
   }
   return ext;
 }
 
+function stripInternalMetaFields(meta: Record<string, any>): Record<string, any> {
+  const cleaned: Record<string, any> = {};
+  for (const [k, v] of Object.entries(meta)) {
+    if (k.startsWith("__")) continue;
+    cleaned[k] = v;
+  }
+  return cleaned;
+}
+
+function resolveBestResidentExtendedMeta(
+  base: Resident,
+  registry?: Record<string, Record<string, any>> | null,
+  rowExtendedMeta?: Record<string, any> | null
+): Record<string, any> | null {
+  type Candidate = { data: Record<string, any>; ts: number; priority: number };
+  const candidates: Candidate[] = [];
+
+  const pushCandidate = (raw: unknown, priority: number) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    const obj = raw as Record<string, any>;
+    const parsedTs = typeof obj.__updatedAt === "string" ? Date.parse(obj.__updatedAt) : NaN;
+    candidates.push({
+      data: obj,
+      ts: Number.isFinite(parsedTs) ? parsedTs : 0,
+      priority,
+    });
+  };
+
+  if (registry && typeof registry === "object") {
+    if (base.id) pushCandidate(registry[base.id], 1);
+    if (base.cccd) pushCandidate(registry[base.cccd.trim()], 2);
+  }
+  pushCandidate(rowExtendedMeta, 3);
+
+  if (candidates.length === 0) return null;
+
+  // If any candidate carries a v2 __updatedAt snapshot timestamp, pick the newest snapshot
+  // (preferring cccd/rowMeta on tie) so stale legacy id-keyed entries never resurrect cleared fields.
+  const hasTimestamped = candidates.some((c) => c.ts > 0);
+  if (hasTimestamped) {
+    candidates.sort((a, b) => (a.ts !== b.ts ? b.ts - a.ts : b.priority - a.priority));
+    const winner = candidates[0].data;
+    if (winner.__cleared) return {};
+    return stripInternalMetaFields(winner);
+  }
+
+  // Legacy entries without timestamps: merge in priority order (id < cccd < rowExtendedMeta)
+  candidates.sort((a, b) => a.priority - b.priority);
+  const merged: Record<string, any> = {};
+  for (const c of candidates) {
+    Object.assign(merged, stripInternalMetaFields(c.data));
+  }
+  return merged;
+}
+
 export function applyResidentExtendedMeta(
   base: Resident,
-  registry?: Record<string, Record<string, any>> | null
+  registry?: Record<string, Record<string, any>> | null,
+  rowExtendedMeta?: Record<string, any> | null
 ): Resident {
-  if (!registry) return base;
-  const meta = registry[base.id] || (base.cccd ? registry[base.cccd] : undefined);
-  if (!meta || typeof meta !== "object") return base;
-  return { ...base, ...meta };
+  const meta = resolveBestResidentExtendedMeta(base, registry, rowExtendedMeta);
+  if (!meta || Object.keys(meta).length === 0) return base;
+
+  const result: Record<string, any> = { ...base };
+  for (const [k, v] of Object.entries(meta)) {
+    if (v === undefined || v === null || v === "") continue;
+    if (k === "avatar" && isPlaceholderAvatarUrl(String(v))) continue;
+
+    if (RESIDENT_DB_COLUMN_BACKED_EXT_KEYS.has(k)) {
+      const currentVal = result[k];
+      if (isBlankOrPlaceholder(currentVal)) {
+        result[k] = v;
+      } else if (
+        k === "phone" &&
+        typeof v === "string" &&
+        typeof currentVal === "string" &&
+        v.length > currentVal.length &&
+        v.replace(/\s+/g, "").startsWith(currentVal.replace(/\s+/g, ""))
+      ) {
+        // Restore full un-truncated phone string if DB VARCHAR(20) truncated it
+        result[k] = v;
+      }
+      continue;
+    }
+
+    result[k] = v;
+  }
+
+  return result as Resident;
+}
+
+export function hydrateResidentFromDbRow(
+  r: any,
+  extendedMetaRegistry?: Record<string, Record<string, any>> | null
+): Resident {
+  const gender: "Nam" | "Nữ" = r.gender === "Nữ" ? "Nữ" : "Nam";
+  const defaultAvatar =
+    gender === "Nữ"
+      ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
+      : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+
+  const derivedPolicyTokens: string[] = [];
+  if (r.is_party_member) derivedPolicyTokens.push("Đảng viên");
+  if (r.is_policy_household) derivedPolicyTokens.push("Gia đình chính sách");
+  if (r.is_poor_household) derivedPolicyTokens.push("Hộ nghèo / Cận nghèo");
+
+  const baseRes: Resident = {
+    id: r.id,
+    fullName: r.full_name || "",
+    gender,
+    birthDate: r.birth_date
+      ? String(r.birth_date).slice(0, 10).split("-").reverse().join("/")
+      : "Chưa cập nhật",
+    cccd: r.cccd || "",
+    phone: r.phone || "",
+    status: (r.status as "Thường trú" | "Tạm trú" | "Tạm vắng") || "Thường trú",
+    occupation: r.occupation || "",
+    address:
+      r.address ||
+      r.current_address ||
+      r.permanent_address ||
+      "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh",
+    permanentAddress: r.permanent_address || undefined,
+    temporaryAddress: r.current_address || undefined,
+    currentAddress: r.current_address || undefined,
+    fatherName: r.father_name || undefined,
+    motherName: r.mother_name || undefined,
+    temporaryRegDate: r.temporary_reg_date || undefined,
+    temporaryExpDate: r.temporary_exp_date || undefined,
+    managementStatus: r.management_status || undefined,
+    nationality: r.nationality || undefined,
+    householdId:
+      r.household_code || (r.status === "Tạm trú" ? "Tạm trú" : "Chưa cập nhật"),
+    relationToOwner: r.relation_to_owner || "Thành viên",
+    ownerName: r.owner_name || undefined,
+    workplace: r.workplace || undefined,
+    policyGroup:
+      derivedPolicyTokens.length > 0 ? derivedPolicyTokens.join(", ") : undefined,
+    avatar: defaultAvatar,
+  };
+
+  const hydrated = applyResidentExtendedMeta(
+    baseRes,
+    extendedMetaRegistry,
+    r.extended_meta && typeof r.extended_meta === "object" ? r.extended_meta : null
+  );
+
+  // Fallback temporaryAddress/currentAddress to address if neither column nor meta provided a distinct value
+  if (!hydrated.temporaryAddress && (hydrated.currentAddress || r.address)) {
+    hydrated.temporaryAddress = hydrated.currentAddress || r.address;
+  }
+  if (!hydrated.currentAddress && (hydrated.temporaryAddress || r.address)) {
+    hydrated.currentAddress = hydrated.temporaryAddress || r.address;
+  }
+
+  return hydrated;
 }
 
 function toIsoBirthDateOrNull(raw?: string | null): string | null {
@@ -923,72 +1345,158 @@ function toIsoBirthDateOrNull(raw?: string | null): string | null {
   return null;
 }
 
-function buildResidentDbRow(r: Resident): Record<string, any> {
+function buildResidentDbRow(r: Resident, extWithTimestamp?: Record<string, any>): Record<string, any> {
   const birthYearMatch = String(r.birthDate || "").match(/(\d{4})/);
   const birthYear = birthYearMatch ? Number(birthYearMatch[1]) : 0;
   const age = birthYear > 1900 ? new Date().getFullYear() - birthYear : 0;
   const pgLower = String(r.policyGroup || "").toLowerCase();
 
   const row: Record<string, any> = {
-    household_code: r.householdId || null,
-    full_name: r.fullName,
-    cccd: r.cccd,
+    household_code:
+      r.householdId && r.householdId !== "Chưa cập nhật" ? r.householdId.trim() : null,
+    full_name: String(r.fullName || "").trim(),
+    cccd: String(r.cccd || "").trim(),
     gender: r.gender || "Nam",
     birth_date: toIsoBirthDateOrNull(r.birthDate),
-    phone: r.phone && r.phone !== "N/A" ? r.phone : null,
-    address: r.address || r.currentAddress || r.permanentAddress || "",
+    phone: sanitizePhoneForDbColumn(r.phone),
+    address: r.address || r.currentAddress || r.temporaryAddress || r.permanentAddress || "",
     relation_to_owner: r.relationToOwner || "Thành viên",
-    owner_name: r.ownerName || null,
+    owner_name: !isBlankOrPlaceholder(r.ownerName) ? String(r.ownerName).trim() : null,
     status: r.status || "Thường trú",
-    occupation: r.occupation && r.occupation !== "Chưa cập nhật" ? r.occupation : null,
-    workplace: r.workplace && r.workplace !== "Chưa cập nhật" ? r.workplace : null,
-    nationality: r.nationality || "Việt Nam",
-    permanent_address: r.permanentAddress || null,
-    current_address: r.currentAddress || r.temporaryAddress || r.address || null,
-    father_name: r.fatherName && r.fatherName !== "Chưa cập nhật" ? r.fatherName : null,
-    mother_name: r.motherName && r.motherName !== "Chưa cập nhật" ? r.motherName : null,
-    temporary_reg_date: r.temporaryRegDate || null,
-    temporary_exp_date: r.temporaryExpDate || null,
-    management_status: r.managementStatus || "Bình thường",
+    occupation: !isBlankOrPlaceholder(r.occupation) ? String(r.occupation).trim() : null,
+    workplace: !isBlankOrPlaceholder(r.workplace) ? String(r.workplace).trim() : null,
+    nationality: !isBlankOrPlaceholder(r.nationality) ? String(r.nationality).trim() : "Việt Nam",
+    permanent_address: !isBlankOrPlaceholder(r.permanentAddress)
+      ? String(r.permanentAddress).trim()
+      : null,
+    current_address: !isBlankOrPlaceholder(r.currentAddress || r.temporaryAddress || r.address)
+      ? String(r.currentAddress || r.temporaryAddress || r.address).trim()
+      : null,
+    father_name: !isBlankOrPlaceholder(r.fatherName) ? String(r.fatherName).trim() : null,
+    mother_name: !isBlankOrPlaceholder(r.motherName) ? String(r.motherName).trim() : null,
+    temporary_reg_date: !isBlankOrPlaceholder(r.temporaryRegDate)
+      ? String(r.temporaryRegDate).trim()
+      : null,
+    temporary_exp_date: !isBlankOrPlaceholder(r.temporaryExpDate)
+      ? String(r.temporaryExpDate).trim()
+      : null,
+    management_status: !isBlankOrPlaceholder(r.managementStatus)
+      ? String(r.managementStatus).trim()
+      : "Bình thường",
     is_elderly: age >= 60 || pgLower.includes("cao tuổi"),
     is_party_member: pgLower.includes("đảng viên"),
-    is_policy_household: pgLower.includes("chính sách") || pgLower.includes("thương binh") || pgLower.includes("người có công"),
+    is_policy_household:
+      pgLower.includes("chính sách") ||
+      pgLower.includes("thương binh") ||
+      pgLower.includes("người có công"),
     is_poor_household: pgLower.includes("hộ nghèo") || pgLower.includes("cận nghèo"),
+    extended_meta: extWithTimestamp ?? extractResidentExtendedMeta(r),
     updated_at: new Date().toISOString(),
   };
 
   if (UUID_REGEX.test(r.id)) {
     row.id = r.id;
   }
+
+  for (const missingCol of knownMissingResidentColumns) {
+    delete row[missingCol];
+  }
   return row;
 }
 
-export async function upsertResidentToDb(r: Resident): Promise<boolean> {
-  if (!isSupabaseConfigured || !supabase) return false;
-  try {
-    const row = buildResidentDbRow(r);
-    const conflictTarget = UUID_REGEX.test(r.id) ? "id" : "cccd";
+async function upsertResidentsWithColumnFallback(
+  rows: Record<string, any>[],
+  onConflict: "id" | "cccd",
+  operationLabel: string
+): Promise<boolean> {
+  if (rows.length === 0) return true;
+
+  let currentRows = rows.map((row) => {
+    const copy = { ...row };
+    for (const col of knownMissingResidentColumns) {
+      delete copy[col];
+    }
+    return copy;
+  });
+
+  const maxRetries = OPTIONAL_RESIDENT_DB_COLUMNS.size + 1;
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
     const { error } = await (supabase as any)
       .from("residents")
-      .upsert(row, { onConflict: conflictTarget });
+      .upsert(currentRows.length === 1 ? currentRows[0] : currentRows, {
+        onConflict,
+      });
 
-    if (error) {
-      reportSyncError("upsertResidentToDb", error);
+    if (!error) return true;
+
+    const missingCol = extractMissingColumnName(error);
+    if (
+      missingCol &&
+      OPTIONAL_RESIDENT_DB_COLUMNS.has(missingCol) &&
+      !knownMissingResidentColumns.has(missingCol)
+    ) {
+      knownMissingResidentColumns.add(missingCol);
+      currentRows = currentRows.map((row) => {
+        const copy = { ...row };
+        delete copy[missingCol];
+        return copy;
+      });
+      continue;
+    }
+
+    reportSyncError(operationLabel, error);
+    return false;
+  }
+
+  reportSyncError(operationLabel, "Exceeded schema fallback retries for residents upsert");
+  return false;
+}
+
+export async function upsertResidentToDb(
+  r: Resident,
+  options?: { previousCccd?: string }
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  try {
+    const nowIso = new Date().toISOString();
+    const rawExt = extractResidentExtendedMeta(r);
+    const hasExt = Object.keys(rawExt).length > 0;
+    const extPayload = hasExt
+      ? { ...rawExt, __metaVersion: 2, __updatedAt: nowIso }
+      : { __cleared: true, __metaVersion: 2, __updatedAt: nowIso };
+
+    const row = buildResidentDbRow(r, hasExt ? extPayload : {});
+    const conflictTarget = UUID_REGEX.test(r.id) ? "id" : "cccd";
+    const rowOk = await upsertResidentsWithColumnFallback(
+      [row],
+      conflictTarget,
+      "upsertResidentToDb"
+    );
+    if (!rowOk) {
       return false;
     }
 
-    const ext = extractResidentExtendedMeta(r);
-    if (Object.keys(ext).length > 0) {
-      const existing =
-        (await loadPortalSetting<Record<string, any>>(RESIDENT_EXTENDED_META_KEY)) || {};
-      const key = r.cccd || r.id;
-      await savePortalSetting(
-        RESIDENT_EXTENDED_META_KEY,
-        { ...existing, [key]: ext },
-        false
-      );
+    const canonicalKey = String(r.cccd || r.id || "").trim();
+    const removeKeys: string[] = [];
+    if (r.id && r.id !== canonicalKey) {
+      removeKeys.push(r.id);
     }
-    return true;
+    if (options?.previousCccd && options.previousCccd.trim() !== canonicalKey) {
+      removeKeys.push(options.previousCccd.trim());
+    }
+
+    const patch: Record<string, any> = {};
+    if (canonicalKey) {
+      patch[canonicalKey] = hasExt ? extPayload : null;
+    }
+
+    const metaOk = await mergePortalSettingMap(
+      RESIDENT_EXTENDED_META_KEY,
+      patch,
+      removeKeys,
+      false
+    );
+    return metaOk;
   } catch (err) {
     reportSyncError("upsertResidentToDb", err);
     return false;
@@ -998,17 +1506,23 @@ export async function upsertResidentToDb(r: Resident): Promise<boolean> {
 export async function deleteResidentFromDb(id: string, cccd?: string): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) return false;
   try {
+    let deleted = false;
     if (UUID_REGEX.test(id)) {
       const { error } = await (supabase as any).from("residents").delete().eq("id", id);
       if (error) reportSyncError("deleteResidentFromDb.id", error);
-      return !error;
-    }
-    if (cccd) {
+      deleted = !error;
+    } else if (cccd) {
       const { error } = await (supabase as any).from("residents").delete().eq("cccd", cccd);
       if (error) reportSyncError("deleteResidentFromDb.cccd", error);
-      return !error;
+      deleted = !error;
     }
-    return false;
+    if (deleted) {
+      const keysToClean = [id, cccd?.trim() || ""].filter(Boolean);
+      if (keysToClean.length > 0) {
+        await mergePortalSettingMap(RESIDENT_EXTENDED_META_KEY, {}, keysToClean, false);
+      }
+    }
+    return deleted;
   } catch (err) {
     reportSyncError("deleteResidentFromDb", err);
     return false;
@@ -1022,14 +1536,16 @@ export async function deleteResidentFromDb(id: string, cccd?: string): Promise<b
 export async function syncResidentsDiffToDb(
   prevList: Resident[],
   nextList: Resident[]
-): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) return;
-  if (prevList === nextList) return;
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase) return false;
+  if (prevList === nextList) return true;
   try {
+    let allOk = true;
     const nextIds = new Set(nextList.map((r) => r.id));
     for (const old of prevList) {
       if (!nextIds.has(old.id)) {
-        await deleteResidentFromDb(old.id, old.cccd);
+        const delOk = await deleteResidentFromDb(old.id, old.cccd);
+        if (!delOk) allOk = false;
       }
     }
 
@@ -1039,48 +1555,74 @@ export async function syncResidentsDiffToDb(
       return !old || old !== item;
     });
 
-    if (changed.length === 0) return;
+    if (changed.length === 0) return allOk;
 
-    const batchWithUuid = changed.filter((r) => UUID_REGEX.test(r.id)).map(buildResidentDbRow);
+    const nowIso = new Date().toISOString();
+    const extPatch: Record<string, any> = {};
+    const removeKeys: string[] = [];
+    const batchWithUuid: Record<string, any>[] = [];
     const byCccdMap = new Map<string, Record<string, any>>();
+
     for (const r of changed) {
-      if (!UUID_REGEX.test(r.id) && r.cccd) {
-        byCccdMap.set(r.cccd.trim(), buildResidentDbRow(r));
+      const rawExt = extractResidentExtendedMeta(r);
+      const hasExt = Object.keys(rawExt).length > 0;
+      const extPayload = hasExt
+        ? { ...rawExt, __metaVersion: 2, __updatedAt: nowIso }
+        : { __cleared: true, __metaVersion: 2, __updatedAt: nowIso };
+      const dbRow = buildResidentDbRow(r, hasExt ? extPayload : {});
+
+      if (UUID_REGEX.test(r.id)) {
+        batchWithUuid.push(dbRow);
+      } else if (r.cccd?.trim()) {
+        byCccdMap.set(r.cccd.trim(), dbRow);
+      }
+
+      const canonicalKey = String(r.cccd || r.id || "").trim();
+      if (canonicalKey) {
+        extPatch[canonicalKey] = hasExt ? extPayload : null;
+      }
+      if (r.id && r.id !== canonicalKey) {
+        removeKeys.push(r.id);
+      }
+      const old = prevMap.get(r.id);
+      if (old?.cccd && old.cccd.trim() !== canonicalKey) {
+        removeKeys.push(old.cccd.trim());
       }
     }
+
     const batchByCccd = Array.from(byCccdMap.values());
 
     for (const chunk of chunkArray(batchWithUuid)) {
-      const { error } = await (supabase as any)
-        .from("residents")
-        .upsert(chunk, { onConflict: "id" });
-      if (error) reportSyncError("syncResidentsDiffToDb.upsertById", error);
+      const ok = await upsertResidentsWithColumnFallback(
+        chunk,
+        "id",
+        "syncResidentsDiffToDb.upsertById"
+      );
+      if (!ok) allOk = false;
     }
     for (const chunk of chunkArray(batchByCccd)) {
-      const { error } = await (supabase as any)
-        .from("residents")
-        .upsert(chunk, { onConflict: "cccd" });
-      if (error) reportSyncError("syncResidentsDiffToDb.upsertByCccd", error);
+      const ok = await upsertResidentsWithColumnFallback(
+        chunk,
+        "cccd",
+        "syncResidentsDiffToDb.upsertByCccd"
+      );
+      if (!ok) allOk = false;
     }
 
-    const extPatch: Record<string, any> = {};
-    for (const r of changed) {
-      const ext = extractResidentExtendedMeta(r);
-      if (Object.keys(ext).length > 0) {
-        extPatch[r.cccd || r.id] = ext;
-      }
-    }
-    if (Object.keys(extPatch).length > 0) {
-      const existing =
-        (await loadPortalSetting<Record<string, any>>(RESIDENT_EXTENDED_META_KEY)) || {};
-      await savePortalSetting(
+    if (Object.keys(extPatch).length > 0 || removeKeys.length > 0) {
+      const metaOk = await mergePortalSettingMap(
         RESIDENT_EXTENDED_META_KEY,
-        { ...existing, ...extPatch },
+        extPatch,
+        removeKeys,
         false
       );
+      if (!metaOk) allOk = false;
     }
+
+    return allOk;
   } catch (err) {
     reportSyncError("syncResidentsDiffToDb", err);
+    return false;
   }
 }
 
@@ -1206,6 +1748,10 @@ export async function syncHouseholdsDiffToDb(
 
     const prevMap = new Map(prevList.map((h) => [h.id || h.code, h]));
     const changed = nextList.filter((h) => {
+      // Skip auto-synthesized temporary CT08 clusters (HH-TT-*) unless they already have a real DB UUID
+      if (typeof h.id === "string" && h.id.startsWith("HH-TT-") && !UUID_REGEX.test(h.id)) {
+        return false;
+      }
       const old = prevMap.get(h.id || h.code);
       return !old || old !== h;
     });
@@ -1460,22 +2006,36 @@ export async function syncBusinessesDiffToDb(
     }
 
     if (Object.keys(fallbackPatch).length > 0 || newlyDeletedIdentifiers.length > 0) {
-      const existing =
-        (await loadPortalSetting<Record<string, any>>(BUSINESS_EXTENDED_META_KEY)) || {};
-      const prevDeleted: string[] = Array.isArray(existing.__deleted_ids__)
-        ? existing.__deleted_ids__
-        : [];
-      const mergedDeleted = Array.from(new Set([...prevDeleted, ...newlyDeletedIdentifiers]));
+      await serializePortalKeyWrite(BUSINESS_EXTENDED_META_KEY, async () => {
+        const readRes = await loadPortalSettingDetailed<Record<string, any>>(
+          BUSINESS_EXTENDED_META_KEY
+        );
+        if (!readRes.ok) {
+          reportSyncError(
+            "syncBusinessesDiffToDb.readExtendedMeta",
+            readRes.error || "Không thể đọc business_extended_meta hiện có (hủy ghi để tránh ghi đè)."
+          );
+          return false;
+        }
+        const existing =
+          readRes.value && typeof readRes.value === "object" ? readRes.value : {};
+        const prevDeleted: string[] = Array.isArray(existing.__deleted_ids__)
+          ? existing.__deleted_ids__
+          : [];
+        const mergedDeleted = Array.from(
+          new Set([...prevDeleted, ...newlyDeletedIdentifiers])
+        );
 
-      await savePortalSetting(
-        BUSINESS_EXTENDED_META_KEY,
-        {
-          ...existing,
-          ...fallbackPatch,
-          __deleted_ids__: mergedDeleted,
-        },
-        false
-      );
+        return savePortalSetting(
+          BUSINESS_EXTENDED_META_KEY,
+          {
+            ...existing,
+            ...fallbackPatch,
+            __deleted_ids__: mergedDeleted,
+          },
+          false
+        );
+      });
     }
   } catch (err) {
     reportSyncError("syncBusinessesDiffToDb", err);

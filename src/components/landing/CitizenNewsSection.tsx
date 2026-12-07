@@ -15,6 +15,8 @@ import {
   MessageSquare,
   Newspaper,
   Pin,
+  Play,
+  PlayCircle,
   Plus,
   Search,
   Trash2,
@@ -31,6 +33,7 @@ import {
   getNewsReadTime,
   getNewsSummary,
   getNewsViews,
+  hasYouTubeVideo,
   normalizeNewsAuthor,
 } from "../news/newsHelpers";
 import { Button } from "../ui/Button";
@@ -376,6 +379,11 @@ export default function CitizenNewsSection({
                     <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-white/95 text-slate-800 border border-slate-200">
                       {leadStory.category}
                     </span>
+                    {hasYouTubeVideo(leadStory) && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-600 text-white shadow-xs inline-flex items-center gap-1">
+                        <PlayCircle size={12} aria-hidden="true" /> Video tuyên truyền
+                      </span>
+                    )}
                     {(leadStory.isFromZalo || leadStory.zaloArticleId) && (
                       <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-600 text-white shadow-xs inline-flex items-center gap-1">
                         <MessageCircle size={11} className="fill-current" /> Zalo OA
@@ -386,6 +394,16 @@ export default function CitizenNewsSection({
                     {leadStory.date}
                   </span>
                 </div>
+                {hasYouTubeVideo(leadStory) && (
+                  <div
+                    className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition-colors flex items-center justify-center pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    <span className="w-14 h-14 rounded-full bg-rose-600/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform">
+                      <Play size={24} className="fill-current ml-0.5" />
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="p-5 sm:p-6 space-y-3">
@@ -410,7 +428,17 @@ export default function CitizenNewsSection({
                     </span>
                   </div>
                   <span className="font-bold text-emerald-700 group-hover:underline inline-flex items-center gap-1">
-                    Đọc toàn văn <ChevronRight size={14} />
+                    {hasYouTubeVideo(leadStory) ? (
+                      <>
+                        <PlayCircle size={14} className="text-rose-600" aria-hidden="true" />
+                        <span>Xem video &amp; bài viết</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Đọc toàn văn</span>
+                        <ChevronRight size={14} />
+                      </>
+                    )}
                   </span>
                 </div>
               </div>
@@ -441,6 +469,7 @@ export default function CitizenNewsSection({
               {paginatedStream.map((article) => {
                 const theme = getCategoryTheme(article.category);
                 const linksCount = article.links?.length || 0;
+                const hasVideo = hasYouTubeVideo(article);
                 return (
                   <article
                     key={article.id}
@@ -454,6 +483,16 @@ export default function CitizenNewsSection({
                         loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                       />
+                      {hasVideo && (
+                        <div
+                          className="absolute inset-0 bg-black/25 group-hover:bg-black/35 transition-colors flex items-center justify-center pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          <span className="w-10 h-10 rounded-full bg-rose-600/95 text-white flex items-center justify-center shadow">
+                            <Play size={18} className="fill-current ml-0.5" />
+                          </span>
+                        </div>
+                      )}
                       {article.isPinned && (
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold inline-flex items-center gap-1">
                           <Pin size={10} /> Ghim
@@ -468,6 +507,11 @@ export default function CitizenNewsSection({
                             <span className={`px-2 py-0.5 rounded-md border font-bold ${theme.pill}`}>
                               {article.category}
                             </span>
+                            {hasVideo && (
+                              <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-600 text-white inline-flex items-center gap-1">
+                                <PlayCircle size={10} aria-hidden="true" /> Video tuyên truyền
+                              </span>
+                            )}
                             {(article.isFromZalo || article.zaloArticleId) && (
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1">
                                 <MessageCircle size={10} className="text-blue-600 fill-current" /> Zalo OA
@@ -529,9 +573,19 @@ export default function CitizenNewsSection({
                           )}
                           <span
                             onClick={() => handleSelectNews(article)}
-                            className="font-bold text-emerald-700 group-hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+                            className="font-bold text-emerald-700 group-hover:underline inline-flex items-center gap-1 cursor-pointer"
                           >
-                            Xem bài <ChevronRight size={13} />
+                            {hasVideo ? (
+                              <>
+                                <PlayCircle size={13} className="text-rose-600" aria-hidden="true" />
+                                <span>Xem video</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>Xem bài</span>
+                                <ChevronRight size={13} />
+                              </>
+                            )}
                           </span>
                         </div>
                       </div>
@@ -617,6 +671,11 @@ export default function CitizenNewsSection({
                     <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-snug">
                       {ev.title}
                     </div>
+                    {hasYouTubeVideo(ev) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-bold">
+                        <PlayCircle size={10} aria-hidden="true" /> Video tuyên truyền
+                      </span>
+                    )}
                     <div className="text-[11px] text-slate-600 flex items-center gap-1.5">
                       <Clock size={11} className="text-blue-700 shrink-0" />
                       <span className="truncate">{ev.dateTime}</span>

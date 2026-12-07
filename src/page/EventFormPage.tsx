@@ -11,6 +11,12 @@ import {
 } from "lucide-react";
 import { CommunityEvent } from "../types";
 import { COVER_PRESETS, findVenueScheduleConflicts } from "../components/news/newsHelpers";
+import { YouTubeLinkField } from "../components/common/YouTubeVideoPlayer";
+import {
+  getYouTubeThumbnailUrl,
+  getYouTubeValidationError,
+  normalizeYouTubeUrl,
+} from "../utils/youtubeUtils";
 import { PageHeader } from "../components/common/PageHeader";
 import { ReportSelect } from "../components/reports/ReportSelect";
 import { LoadingFade } from "../components/common/LoadingFade";
@@ -67,6 +73,7 @@ export default function EventFormPage({
   const [location, setLocation] = useState(CULTURAL_VENUES[0]);
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  const [youtubeUrl, setYoutubeUrl] = useState("");
   const [status, setStatus] = useState<CommunityEvent["status"]>("Sắp diễn ra");
 
   const [notice, setNotice] = useState<{
@@ -84,7 +91,8 @@ export default function EventFormPage({
       setDateTime(existingEvent.dateTime || "");
       setLocation(existingEvent.location || CULTURAL_VENUES[0]);
       setDescription(existingEvent.description || "");
-      setImageUrl(existingEvent.imageUrl || COVER_PRESETS[6]?.url || "");
+      setImageUrl(existingEvent.imageUrl || "");
+      setYoutubeUrl(existingEvent.youtubeUrl || "");
       setStatus(existingEvent.status || "Sắp diễn ra");
       setAllowConflictOverride(false);
     } else if (mode === "create") {
@@ -105,7 +113,8 @@ export default function EventFormPage({
       setDateTime("");
       setLocation(resolvedVenue || CULTURAL_VENUES[0]);
       setDescription("");
-      setImageUrl(COVER_PRESETS[6]?.url || "");
+      setImageUrl("");
+      setYoutubeUrl("");
       setStatus("Sắp diễn ra");
       setAllowConflictOverride(false);
     }
@@ -169,6 +178,14 @@ export default function EventFormPage({
       });
       return;
     }
+    const ytError = getYouTubeValidationError(youtubeUrl);
+    if (ytError) {
+      setNotice({
+        type: "error",
+        message: ytError,
+      });
+      return;
+    }
     if (conflictingEvents.length > 0 && !allowConflictOverride) {
       setNotice({
         type: "warning",
@@ -176,6 +193,13 @@ export default function EventFormPage({
       });
       return;
     }
+
+    const normalizedYoutube = normalizeYouTubeUrl(youtubeUrl) || undefined;
+    const ytThumb = normalizedYoutube
+      ? getYouTubeThumbnailUrl(normalizedYoutube) || ""
+      : "";
+    const resolvedImageUrl =
+      imageUrl.trim() || ytThumb || COVER_PRESETS[6]?.url || "";
 
     setIsSubmitting(true);
 
@@ -189,7 +213,8 @@ export default function EventFormPage({
           location,
           expectedAttendees: Number(expectedAttendees) || 50,
           description: description.trim(),
-          imageUrl: imageUrl.trim() || COVER_PRESETS[6]?.url || "",
+          imageUrl: resolvedImageUrl,
+          youtubeUrl: normalizedYoutube,
           status,
         };
 
@@ -216,7 +241,8 @@ export default function EventFormPage({
           status: "Sắp diễn ra",
           expectedAttendees: Number(expectedAttendees) || 50,
           description: description.trim(),
-          imageUrl: imageUrl.trim() || COVER_PRESETS[6]?.url || "",
+          imageUrl: resolvedImageUrl,
+          youtubeUrl: normalizedYoutube,
         };
 
         if (onAddEvent) {
@@ -490,14 +516,49 @@ export default function EventFormPage({
           />
         </div>
 
+        {/* YouTube Propaganda Video Link */}
+        <YouTubeLinkField
+          id="event-youtube-url-input"
+          value={youtubeUrl}
+          onChange={(nextUrl) => {
+            const prevYtThumb = getYouTubeThumbnailUrl(youtubeUrl);
+            setYoutubeUrl(nextUrl);
+            const ytThumb = getYouTubeThumbnailUrl(nextUrl);
+            if (
+              ytThumb &&
+              (!imageUrl.trim() ||
+                (prevYtThumb && imageUrl.trim() === prevYtThumb))
+            ) {
+              setImageUrl(ytThumb);
+            }
+          }}
+          currentCoverUrl={imageUrl}
+          onUseThumbnailAsCover={(thumbUrl) => setImageUrl(thumbUrl)}
+        />
+
         {/* Optional Cover Image */}
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 block">
-            Đường dẫn ảnh bìa sự kiện (URL tùy chọn)
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="event-cover-url-input"
+              className="text-xs font-bold text-slate-700 block"
+            >
+              Đường dẫn ảnh bìa sự kiện (URL tùy chọn)
+            </label>
+            {imageUrl && (
+              <button
+                type="button"
+                onClick={() => setImageUrl("")}
+                className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+              >
+                Xóa ảnh bìa
+              </button>
+            )}
+          </div>
           <input
+            id="event-cover-url-input"
             type="text"
-            placeholder="https://images.unsplash.com/..."
+            placeholder="Để trống để tự dùng ảnh đại diện video YouTube hoặc ảnh mặc định..."
             value={imageUrl}
             onChange={(e) => setImageUrl(e.target.value)}
             className="w-full px-3.5 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:border-emerald-500 font-mono"

@@ -6,6 +6,7 @@ import {
   Clock,
   Edit2,
   MapPin,
+  PlayCircle,
   Plus,
   Trash2,
   Users,
@@ -16,6 +17,7 @@ import { btnGhost } from "./landingConstants";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { DetailGrid, DetailRow } from "../common/DetailRow";
+import { hasYouTubeVideo } from "../news/newsHelpers";
 
 export interface CitizenScheduleSectionProps {
   upcomingEvents: CommunityEvent[];
@@ -202,17 +204,24 @@ export default function CitizenScheduleSection({
                     onClick={() => setEventDetail(ev)}
                     className="w-full text-left space-y-2 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gov-blue"
                   >
-                    <span
-                      className={`inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-                        ev.status === "Đang diễn ra"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : ev.status === "Sắp diễn ra"
-                          ? "bg-blue-100 text-gov-navy"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {ev.status}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+                          ev.status === "Đang diễn ra"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : ev.status === "Sắp diễn ra"
+                            ? "bg-blue-100 text-gov-navy"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {ev.status}
+                      </span>
+                      {hasYouTubeVideo(ev) && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          <PlayCircle size={11} aria-hidden="true" /> Video tuyên truyền
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-bold text-sm text-gov-text group-hover:text-gov-blue line-clamp-2 transition-colors">{ev.title}</h3>
                     <p className="text-xs text-slate-600 flex items-center gap-1.5">
                       <Clock size={13} className="text-gov-blue shrink-0" aria-hidden="true" /> {ev.dateTime}

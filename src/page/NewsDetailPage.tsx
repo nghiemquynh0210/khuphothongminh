@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Newspaper,
   Paperclip,
+  PlayCircle,
   Printer,
   Share2,
   Trash2,
@@ -31,8 +32,10 @@ import { DetailGrid, DetailRow } from "../components/common/DetailRow";
 import { LoadingFade } from "../components/common/LoadingFade";
 import { RecordDetailShell } from "../components/common/RecordDetailShell";
 import { ConfirmModal, InlineNotice } from "../components/ui/ConfirmModal";
+import { YouTubeVideoPlayer } from "../components/common/YouTubeVideoPlayer";
 import { formatShortRecordId } from "../utils/kp3Utils";
 import { sanitizeHtml, sanitizeUrl } from "../utils/sanitizeHtml";
+import { getYouTubeThumbnailUrl, isValidYouTubeUrl } from "../utils/youtubeUtils";
 import {
   ROUTES,
   getNewsDetailPath,
@@ -175,6 +178,9 @@ export default function NewsDetailPage({
   const summary = getNewsSummary(news);
   const heroImg = getNewsImage(news);
   const displayAuthor = normalizeNewsAuthor(news.author);
+  const hasVideo = isValidYouTubeUrl(news.youtubeUrl);
+  const youtubeThumb = getYouTubeThumbnailUrl(news.youtubeUrl);
+  const isHeroSameAsYoutubeThumb = Boolean(hasVideo && youtubeThumb && heroImg === youtubeThumb);
 
   const zaloArticleUrl =
     news.zaloLinkView ||
@@ -262,6 +268,12 @@ export default function NewsDetailPage({
               <span>Zalo OA KP3</span>
             </span>
           )}
+          {hasVideo && (
+            <span className="font-semibold px-2.5 py-0.5 rounded-full border bg-rose-50 text-rose-700 border-rose-200 inline-flex items-center gap-1">
+              <PlayCircle size={12} aria-hidden="true" />
+              <span>Video tuyên truyền</span>
+            </span>
+          )}
         </>
       }
       title={news.title}
@@ -299,23 +311,31 @@ export default function NewsDetailPage({
       }
       bodyClassName="p-5 sm:p-6 space-y-5"
     >
-      {/* Hero Featured Image */}
-      {heroImg && (
-        <div
-          className="w-full bg-slate-900 rounded-xl overflow-hidden relative border border-slate-200/90 group cursor-pointer flex items-center justify-center min-h-[200px] max-h-[480px]"
-          onClick={() => setLightboxImage(heroImg)}
-          title="Nhấn để phóng to ảnh tư liệu"
-        >
-          <img
-            src={heroImg}
-            alt={news.title}
-            className="max-h-[480px] w-auto max-w-full object-contain mx-auto group-hover:scale-[1.01] transition-transform duration-300"
-          />
-          <div className="absolute bottom-3 right-3 bg-slate-950/75 text-white text-[11px] font-medium px-2.5 py-1 rounded-lg backdrop-blur-xs flex items-center gap-1.5">
-            <Eye size={12} />
-            <span>Xem phóng to</span>
+      {/* Hero Featured Media: Show YouTube player directly if cover is YouTube thumbnail, else show hero image */}
+      {hasVideo && isHeroSameAsYoutubeThumb ? (
+        <YouTubeVideoPlayer
+          url={news.youtubeUrl}
+          title={news.title}
+          caption="Video tuyên truyền Khu phố 3"
+        />
+      ) : (
+        heroImg && (
+          <div
+            className="w-full bg-slate-900 rounded-xl overflow-hidden relative border border-slate-200/90 group cursor-pointer flex items-center justify-center min-h-[200px] max-h-[480px]"
+            onClick={() => setLightboxImage(heroImg)}
+            title="Nhấn để phóng to ảnh tư liệu"
+          >
+            <img
+              src={heroImg}
+              alt={news.title}
+              className="max-h-[480px] w-auto max-w-full object-contain mx-auto group-hover:scale-[1.01] transition-transform duration-300"
+            />
+            <div className="absolute bottom-3 right-3 bg-slate-950/75 text-white text-[11px] font-medium px-2.5 py-1 rounded-lg backdrop-blur-xs flex items-center gap-1.5">
+              <Eye size={12} />
+              <span>Xem phóng to</span>
+            </div>
           </div>
-        </div>
+        )
       )}
 
       {/* Article Body */}
@@ -333,6 +353,14 @@ export default function NewsDetailPage({
           <div className="p-3.5 rounded-xl bg-slate-50 border-l-4 border-l-emerald-600 text-xs font-semibold text-slate-800 leading-relaxed">
             {summary}
           </div>
+        )}
+
+        {hasVideo && !isHeroSameAsYoutubeThumb && (
+          <YouTubeVideoPlayer
+            url={news.youtubeUrl}
+            title={news.title}
+            caption="Video tuyên truyền đính kèm bản tin"
+          />
         )}
 
         {news.content &&

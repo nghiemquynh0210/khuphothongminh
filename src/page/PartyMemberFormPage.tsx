@@ -28,6 +28,7 @@ import { ReportSelect } from "../components/ui";
 import {
   assignMemberRoleInAssociation,
   getAssociationRolePresets,
+  syncMemberContactAcrossAssociations,
 } from "../utils/leadershipSync";
 import {
   DecisionAppointeeOcr,
@@ -142,6 +143,12 @@ export default function PartyMemberFormPage({
   const [memberRole, setMemberRole] = useState("Hội viên");
   const [customRoleInput, setCustomRoleInput] = useState("");
   const [memberPhone, setMemberPhone] = useState("");
+  const [memberEmail, setMemberEmail] = useState("");
+  const [memberPosition, setMemberPosition] = useState("");
+  const [memberWorkplace, setMemberWorkplace] = useState("");
+  const [memberAddress, setMemberAddress] = useState("");
+  const [memberZaloUserId, setMemberZaloUserId] = useState("");
+  const [memberNotes, setMemberNotes] = useState("");
   const [memberBirthDate, setMemberBirthDate] = useState("");
   const [memberJoinDate, setMemberJoinDate] = useState("");
   const [memberDecisionNumber, setMemberDecisionNumber] = useState("");
@@ -194,7 +201,13 @@ export default function PartyMemberFormPage({
         setMemberRole("custom");
         setCustomRoleInput(existingMember.role || "");
       }
-      setMemberPhone(existingMember.phone || "");
+      setMemberPhone(existingMember.phone === "N/A" ? "" : existingMember.phone || "");
+      setMemberEmail(existingMember.email || "");
+      setMemberPosition(existingMember.position || "");
+      setMemberWorkplace(existingMember.workplace || "");
+      setMemberAddress(existingMember.address || "");
+      setMemberZaloUserId(existingMember.zaloUserId || "");
+      setMemberNotes(existingMember.notes || "");
       setMemberBirthDate(existingMember.birthDate || "");
       setMemberJoinDate(existingMember.joinDate || "");
       setMemberDecisionNumber(existingMember.decisionNumber || "");
@@ -210,6 +223,12 @@ export default function PartyMemberFormPage({
       setMemberRole(defMemberRole);
       setCustomRoleInput("");
       setMemberPhone("");
+      setMemberEmail("");
+      setMemberPosition("");
+      setMemberWorkplace("");
+      setMemberAddress("");
+      setMemberZaloUserId("");
+      setMemberNotes("");
       setMemberBirthDate("");
       setMemberJoinDate(new Date().toLocaleDateString("vi-VN"));
       setMemberDecisionNumber("");
@@ -236,8 +255,13 @@ export default function PartyMemberFormPage({
   const handleSelectResident = (res: Resident) => {
     setMemberFullName(res.fullName);
     setMemberCccd(res.cccd);
-    setMemberPhone(res.phone || "");
-    setMemberBirthDate(res.birthDate || "");
+    setMemberPhone(res.phone === "N/A" ? "" : res.phone || "");
+    setMemberEmail(res.email || "");
+    setMemberWorkplace(res.workplace || "");
+    setMemberAddress(res.address || "");
+    setMemberZaloUserId(res.zaloUserId || "");
+    setMemberNotes(res.notes || "");
+    setMemberBirthDate(res.birthDate === "Chưa cập nhật" ? "" : res.birthDate || "");
     if (res.avatar) setMemberAvatar(res.avatar);
     setShowResidentSuggestions(false);
     setResidentSearchQuery("");
@@ -399,11 +423,19 @@ export default function PartyMemberFormPage({
     const effectiveRole = memberRole === "custom" ? customRoleInput.trim() : memberRole;
 
     const memberPayload: AssociationMember = {
+      ...(existingMember || {}),
       id: existingMember?.id || `mem-${Date.now()}`,
       fullName: memberFullName.trim(),
       cccd: memberCccd.trim(),
       role: effectiveRole,
-      phone: memberPhone.trim() || undefined,
+      phone: memberPhone.trim(),
+      email: memberEmail.trim() || undefined,
+      position: memberPosition.trim() || undefined,
+      workplace: memberWorkplace.trim() || undefined,
+      address: memberAddress.trim() || undefined,
+      zaloUserId: memberZaloUserId.trim() || undefined,
+      isLinkedZalo: Boolean(memberZaloUserId.trim() || existingMember?.isLinkedZalo),
+      notes: memberNotes.trim() || undefined,
       birthDate: memberBirthDate.trim() || undefined,
       joinDate: memberJoinDate.trim() || undefined,
       decisionNumber: memberDecisionNumber.trim() || undefined,
@@ -433,8 +465,16 @@ export default function PartyMemberFormPage({
             members: [...prevMembers, memberPayload],
           };
         });
+        const roleSynced = assignMemberRoleInAssociation(
+          baseNext,
+          currentAssociation.id,
+          memberPayload.cccd,
+          memberPayload.role
+        );
         onUpdateAssociations(
-          assignMemberRoleInAssociation(baseNext, currentAssociation.id, memberPayload.cccd, memberPayload.role)
+          syncMemberContactAcrossAssociations(roleSynced, memberPayload, {
+            allowEmptyPhone: false,
+          })
         );
       }
 
@@ -455,12 +495,24 @@ export default function PartyMemberFormPage({
           return {
             ...assoc,
             members: (assoc.members || []).map((m) =>
-              m.cccd === memberPayload.cccd ? memberPayload : m
+              m.id === memberPayload.id || m.cccd === memberPayload.cccd
+                ? memberPayload
+                : m
             ),
           };
         });
+        const roleSynced = assignMemberRoleInAssociation(
+          baseNext,
+          currentAssociation.id,
+          memberPayload.cccd,
+          memberPayload.role
+        );
         onUpdateAssociations(
-          assignMemberRoleInAssociation(baseNext, currentAssociation.id, memberPayload.cccd, memberPayload.role)
+          syncMemberContactAcrossAssociations(roleSynced, memberPayload, {
+            previousCccd: existingMember?.cccd,
+            previousName: existingMember?.fullName,
+            allowEmptyPhone: true,
+          })
         );
       }
 
@@ -770,6 +822,71 @@ export default function PartyMemberFormPage({
                 value={memberBirthDate}
                 onChange={(e) => setMemberBirthDate(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Email liên hệ
+              </label>
+              <input
+                type="email"
+                placeholder="canbo@phuonganphu.vn"
+                value={memberEmail}
+                onChange={(e) => setMemberEmail(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Zalo UID (Liên kết Zalo OA)
+              </label>
+              <input
+                type="text"
+                placeholder="Mã định danh Zalo OA (tùy chọn)"
+                value={memberZaloUserId}
+                onChange={(e) => setMemberZaloUserId(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs font-mono focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Nơi công tác / Nghề nghiệp
+              </label>
+              <input
+                type="text"
+                placeholder="Cơ quan, đơn vị công tác..."
+                value={memberWorkplace}
+                onChange={(e) => setMemberWorkplace(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Địa chỉ liên hệ
+              </label>
+              <input
+                type="text"
+                placeholder="Số nhà, đường, Khu phố 3..."
+                value={memberAddress}
+                onChange={(e) => setMemberAddress(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="text-xs font-semibold text-slate-700 block mb-1">
+                Ghi chú hồ sơ cán bộ / hội viên
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Thông tin bổ sung, kiêm nhiệm, ghi chú liên hệ..."
+                value={memberNotes}
+                onChange={(e) => setMemberNotes(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-200/90 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
               />
             </div>
           </div>

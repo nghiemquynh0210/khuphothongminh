@@ -739,6 +739,108 @@ export default function SettingsAndPermissions({
 
   const [editingLinkCadreId, setEditingLinkCadreId] = useState<string | null>(null);
   const [linkCccdInput, setLinkCccdInput] = useState<string>("");
+  const [editingProfileCadreId, setEditingProfileCadreId] = useState<string | null>(null);
+  const [editProfileForm, setEditProfileForm] = useState({
+    full_name: "",
+    phone: "",
+    position: "",
+    zalo_user_id: "",
+    contact_email: "",
+    workplace: "",
+    address: "",
+    notes: "",
+  });
+
+  const handleOpenEditStaffProfile = (cadre: any) => {
+    if (editingProfileCadreId === cadre.id) {
+      setEditingProfileCadreId(null);
+      return;
+    }
+    setEditingLinkCadreId(null);
+    setEditingProfileCadreId(cadre.id);
+    setEditProfileForm({
+      full_name: cadre.full_name || "",
+      phone: cadre.phone || "",
+      position: cadre.position || "",
+      zalo_user_id: cadre.zalo_user_id || "",
+      contact_email: cadre.contact_email || "",
+      workplace: cadre.workplace || "",
+      address: cadre.address || "",
+      notes: cadre.notes || "",
+    });
+  };
+
+  const handleSaveStaffProfile = async (cadre: any) => {
+    if (!editProfileForm.full_name.trim() || editProfileForm.full_name.trim().length < 2) {
+      showNewsToast("Họ và tên Cán bộ phải có ít nhất 2 ký tự.", "warning");
+      return;
+    }
+    const phoneDigits = editProfileForm.phone.replace(/\D/g, "");
+    if (editProfileForm.phone.trim() && (phoneDigits.length < 9 || phoneDigits.length > 12)) {
+      showNewsToast("Số điện thoại không hợp lệ (cần từ 9 đến 12 chữ số).", "warning");
+      return;
+    }
+    if (!isSupabaseConfigured || !supabase) return;
+
+    setProcessingCadreId(cadre.id);
+    try {
+      const { data: sessionRes } = await supabase.auth.getSession();
+      const accessToken = sessionRes?.session?.access_token;
+      if (!accessToken) {
+        showNewsToast("Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại!", "error");
+        return;
+      }
+
+      const res = await fetch("/api/staff-admin", {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          action: "update_profile",
+          cadreId: cadre.id,
+          full_name: editProfileForm.full_name.trim(),
+          phone: editProfileForm.phone.trim(),
+          position: editProfileForm.position.trim(),
+          zalo_user_id: editProfileForm.zalo_user_id.trim(),
+          contact_email: editProfileForm.contact_email.trim(),
+          workplace: editProfileForm.workplace.trim(),
+          address: editProfileForm.address.trim(),
+          notes: editProfileForm.notes.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.ok) {
+        showNewsToast(json?.error || "Không thể lưu cập nhật hồ sơ Cán bộ.", "error");
+        return;
+      }
+
+      if (json.profile) {
+        setStaffProfiles((prev) =>
+          prev.map((item) => (item.id === cadre.id ? { ...item, ...json.profile } : item))
+        );
+      } else {
+        await fetchStaffProfiles(false);
+      }
+      setEditingProfileCadreId(null);
+      recordAuditLog({
+        actorName: currentUser?.fullName || "Cán bộ KP3",
+        actorRole: canManageStaff ? "Quản trị viên (Admin)" : "Cán bộ KP3",
+        category: "STAFF_APPROVAL",
+        actionTitle: "Cập nhật thông tin hồ sơ Cán bộ",
+        targetSummary: `${editProfileForm.full_name.trim()} (SĐT: ${editProfileForm.phone.trim() || "Trống"})`,
+      });
+      showNewsToast(
+        `Đã lưu thông tin hồ sơ Cán bộ ${editProfileForm.full_name.trim()} thành công!`,
+        "success"
+      );
+    } catch (e: any) {
+      showNewsToast(e?.message || "Lỗi kết nối khi cập nhật hồ sơ Cán bộ.", "error");
+    } finally {
+      setProcessingCadreId(null);
+    }
+  };
 
   const handleLinkCadreResident = async (cadre: any) => {
     const cccdDigits = linkCccdInput.replace(/\D/g, "");
@@ -1287,9 +1389,18 @@ export default function SettingsAndPermissions({
                             </div>
 
                             <div className="text-slate-600 font-mono flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                              <span>{cadre.email}</span>
+                              {cadre.email && <span>{cadre.email}</span>}
                               {cadre.phone && <span>• SĐT: {cadre.phone}</span>}
+                              {cadre.contact_email && <span>• Email phụ: {cadre.contact_email}</span>}
+                              {cadre.zalo_user_id && <span>• Zalo UID: {cadre.zalo_user_id}</span>}
                             </div>
+                            {(cadre.workplace || cadre.address || cadre.notes) && (
+                              <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                                {cadre.workplace && <span>Đơn vị: <strong className="text-slate-700">{cadre.workplace}</strong></span>}
+                                {cadre.address && <span>Địa chỉ: {cadre.address}</span>}
+                                {cadre.notes && <span>Ghi chú: {cadre.notes}</span>}
+                              </div>
+                            )}
 
                             {/* Liên kết Hồ sơ Cư dân & Chi hội KP3 */}
                             <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1320,22 +1431,33 @@ export default function SettingsAndPermissions({
                               )}
 
                               {(canManageStaff || cadre.id === callerStaffId) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (editingLinkCadreId === cadre.id) {
-                                      setEditingLinkCadreId(null);
-                                      setLinkCccdInput("");
-                                    } else {
-                                      setEditingLinkCadreId(cadre.id);
-                                      setLinkCccdInput(cadre.linked_resident_cccd || "");
-                                    }
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-semibold text-[11px] cursor-pointer"
-                                >
-                                  <Link2 size={11} />
-                                  <span>{cadre.linked_resident_id ? "Đổi CCCD liên kết" : "Liên kết Cư dân KP3"}</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenEditStaffProfile(cadre)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 font-semibold text-[11px] cursor-pointer"
+                                  >
+                                    <Edit3 size={11} />
+                                    <span>Sửa hồ sơ / SĐT</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingProfileCadreId(null);
+                                      if (editingLinkCadreId === cadre.id) {
+                                        setEditingLinkCadreId(null);
+                                        setLinkCccdInput("");
+                                      } else {
+                                        setEditingLinkCadreId(cadre.id);
+                                        setLinkCccdInput("");
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 font-semibold text-[11px] cursor-pointer"
+                                  >
+                                    <Link2 size={11} />
+                                    <span>{cadre.linked_resident_id ? "Đổi CCCD liên kết" : "Liên kết Cư dân KP3"}</span>
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>
@@ -1364,6 +1486,105 @@ export default function SettingsAndPermissions({
                             </div>
                           )}
                         </div>
+
+                        {editingProfileCadreId === cadre.id && (
+                          <div className="bg-emerald-50/40 border border-emerald-200 rounded-xl p-3 space-y-2.5">
+                            <div className="text-xs font-bold text-emerald-950">
+                              Chỉnh sửa hồ sơ &amp; thông tin bổ sung Cán bộ
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                placeholder="Họ và tên *"
+                                value={editProfileForm.full_name}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, full_name: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="tel"
+                                placeholder="Số điện thoại (9-12 số)"
+                                value={editProfileForm.phone}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, phone: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Chức vụ / Vị trí công tác"
+                                value={editProfileForm.position}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, position: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Zalo UID (Liên kết Zalo OA)"
+                                value={editProfileForm.zalo_user_id}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, zalo_user_id: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-mono text-xs text-slate-900"
+                              />
+                              <input
+                                type="email"
+                                placeholder="Email liên hệ bổ sung"
+                                value={editProfileForm.contact_email}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, contact_email: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Nơi công tác / Cơ quan"
+                                value={editProfileForm.workplace}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, workplace: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Địa chỉ liên hệ"
+                                value={editProfileForm.address}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, address: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Ghi chú hồ sơ cán bộ"
+                                value={editProfileForm.notes}
+                                onChange={(e) =>
+                                  setEditProfileForm((prev) => ({ ...prev, notes: e.target.value }))
+                                }
+                                className="min-h-[34px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-900 sm:col-span-2"
+                              />
+                            </div>
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleSaveStaffProfile(cadre)}
+                                className="min-h-[34px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                              >
+                                {isBusy ? "Đang lưu..." : "Lưu hồ sơ Cán bộ"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingProfileCadreId(null)}
+                                className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold text-xs cursor-pointer"
+                              >
+                                Hủy
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {editingLinkCadreId === cadre.id && (
                           <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center gap-2">

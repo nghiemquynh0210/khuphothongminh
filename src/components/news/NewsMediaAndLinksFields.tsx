@@ -16,6 +16,8 @@ import {
   validateImageFile,
 } from "../../utils/imageUpload";
 import { COVER_PRESETS, normalizeExternalUrl } from "./newsHelpers";
+import { YouTubeLinkField } from "../common/YouTubeVideoPlayer";
+import { getYouTubeThumbnailUrl } from "../../utils/youtubeUtils";
 
 export interface NewsMediaAndLinksFieldsProps {
   imageUrl: string;
@@ -24,6 +26,8 @@ export interface NewsMediaAndLinksFieldsProps {
   onChangeImageGallery: (next: string[]) => void;
   links: NewsLinkAttachment[];
   onChangeLinks: (next: NewsLinkAttachment[]) => void;
+  youtubeUrl?: string;
+  onChangeYoutubeUrl?: (url: string) => void;
 }
 
 export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = ({
@@ -33,6 +37,8 @@ export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = (
   onChangeImageGallery,
   links,
   onChangeLinks,
+  youtubeUrl = "",
+  onChangeYoutubeUrl,
 }) => {
   const coverFileInputRef = useRef<HTMLInputElement | null>(null);
   const galleryFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -156,6 +162,28 @@ export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = (
         </div>
       )}
 
+      {/* 0. LINK VIDEO YOUTUBE TUYÊN TRUYỀN */}
+      {onChangeYoutubeUrl && (
+        <YouTubeLinkField
+          id="news-youtube-url-input"
+          value={youtubeUrl}
+          onChange={(nextUrl) => {
+            const prevYtThumb = getYouTubeThumbnailUrl(youtubeUrl);
+            onChangeYoutubeUrl(nextUrl);
+            const ytThumb = getYouTubeThumbnailUrl(nextUrl);
+            if (
+              ytThumb &&
+              (!imageUrl.trim() ||
+                (prevYtThumb && imageUrl.trim() === prevYtThumb))
+            ) {
+              onChangeImageUrl(ytThumb);
+            }
+          }}
+          currentCoverUrl={imageUrl}
+          onUseThumbnailAsCover={(thumbUrl) => onChangeImageUrl(thumbUrl)}
+        />
+      )}
+
       {/* 1. ẢNH BÌA CHÍNH */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,8 +212,8 @@ export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = (
           </div>
         </div>
 
-        {/* Preview selected cover if custom/uploaded */}
-        {imageUrl && (
+        {/* Preview selected cover or allow pasting custom URL */}
+        {imageUrl ? (
           <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
             <img
               src={imageUrl}
@@ -193,9 +221,18 @@ export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = (
               className="w-24 h-14 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
             />
             <div className="min-w-0 flex-1 space-y-1">
-              <span className="text-xs font-semibold text-slate-700 block">
-                Ảnh bìa đang chọn
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700 block">
+                  Ảnh bìa đang chọn
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeImageUrl("")}
+                  className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 hover:underline cursor-pointer"
+                >
+                  Xóa ảnh bìa
+                </button>
+              </div>
               <input
                 type="text"
                 aria-label="URL ảnh bìa bản tin"
@@ -211,6 +248,15 @@ export const NewsMediaAndLinksFields: React.FC<NewsMediaAndLinksFieldsProps> = (
               )}
             </div>
           </div>
+        ) : (
+          <input
+            type="text"
+            aria-label="URL ảnh bìa bản tin"
+            placeholder="Dán URL ảnh bìa (https://...) — hoặc để trống để tự dùng ảnh đại diện video YouTube / ảnh mặc định"
+            value=""
+            onChange={(e) => onChangeImageUrl(e.target.value)}
+            className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs text-slate-700 bg-white focus:outline-none focus:border-emerald-600 font-mono"
+          />
         )}
 
         {/* Preset cards */}

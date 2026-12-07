@@ -511,10 +511,37 @@ export default function PartyMemberDetailPage({
             isMono
           />
           <DetailRow
+            label="Email liên hệ"
+            value={member.email || matchedRes?.email}
+            href={member.email || matchedRes?.email ? `mailto:${member.email || matchedRes?.email}` : undefined}
+            copyValue={member.email || matchedRes?.email}
+          />
+          <DetailRow
+            label="Zalo OA"
+            value={
+              member.zaloDisplayName
+                ? `${member.zaloDisplayName}${member.zaloUserId ? ` (${member.zaloUserId})` : ""}`
+                : member.zaloUserId
+            }
+            copyValue={member.zaloUserId}
+            isMono={!member.zaloDisplayName}
+          />
+          <DetailRow
+            label="Nơi công tác / Nghề nghiệp"
+            value={member.workplace || matchedRes?.workplace || matchedRes?.occupation}
+          />
+          <DetailRow
             label="Địa chỉ thường trú / Chỗ ở"
-            value={matchedRes?.address || "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh"}
+            value={member.address || matchedRes?.address || "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh"}
             colSpan={2}
           />
+          {member.notes && (
+            <DetailRow
+              label="Ghi chú hồ sơ"
+              value={member.notes}
+              colSpan={2}
+            />
+          )}
           <DetailRow
             label="Mã Hộ gia đình"
             value={matchedRes?.householdId || "N/A"}

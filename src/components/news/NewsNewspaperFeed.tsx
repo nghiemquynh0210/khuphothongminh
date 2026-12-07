@@ -18,6 +18,8 @@ import {
   MessageCircle,
   Newspaper,
   Pin,
+  Play,
+  PlayCircle,
   Plus,
   Search,
   Sparkles,
@@ -35,6 +37,7 @@ import {
   getNewsReadTime,
   getNewsSummary,
   getNewsViews,
+  hasYouTubeVideo,
   normalizeNewsAuthor,
 } from "./newsHelpers";
 import ZaloArticleSyncModal from "./ZaloArticleSyncModal";
@@ -231,18 +234,30 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-rose-700 text-white flex items-center gap-1">
                       <Flame size={11} /> Tiêu điểm
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/95 text-slate-800 border border-slate-200">
                       {heroNews.category}
                     </span>
+                    {hasYouTubeVideo(heroNews) && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-600 text-white shadow-xs inline-flex items-center gap-1">
+                        <PlayCircle size={11} aria-hidden="true" /> Video tuyên truyền
+                      </span>
+                    )}
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/95 text-slate-700 border border-slate-200 font-mono">
                     {heroNews.date}
                   </span>
                 </div>
+                {hasYouTubeVideo(heroNews) && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <span className="w-12 h-12 rounded-full bg-rose-600/90 group-hover:bg-rose-600 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform">
+                      <Play size={22} className="fill-current ml-0.5" aria-hidden="true" />
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="p-4 sm:p-5 space-y-2.5 flex-1 flex flex-col justify-between bg-white">
@@ -269,8 +284,18 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                     </span>
                   </div>
 
-                  <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700 group-hover:underline shrink-0 whitespace-nowrap">
-                    Chi tiết <ChevronRight size={13} />
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 group-hover:underline shrink-0 whitespace-nowrap">
+                    {hasYouTubeVideo(heroNews) ? (
+                      <>
+                        <PlayCircle size={13} className="text-rose-600" aria-hidden="true" />
+                        <span>Xem video</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Chi tiết</span>
+                        <ChevronRight size={13} />
+                      </>
+                    )}
                   </span>
                 </div>
               </div>
@@ -294,18 +319,35 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                           alt={subNews.title}
                           className="w-full h-full object-cover"
                         />
+                        {hasYouTubeVideo(subNews) && (
+                          <span
+                            className="absolute inset-0 bg-black/25 flex items-center justify-center pointer-events-none"
+                            aria-hidden="true"
+                          >
+                            <span className="w-8 h-8 rounded-full bg-rose-600/95 text-white flex items-center justify-center shadow">
+                              <Play size={14} className="fill-current ml-0.5" />
+                            </span>
+                          </span>
+                        )}
                         <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded text-[11px] font-mono bg-black/60 text-white backdrop-blur-xs">
                           {getNewsReadTime(subNews)}
                         </span>
                       </div>
 
                       <div className="flex-1 space-y-1.5 min-w-0">
-                        <div className="flex items-center justify-between gap-1">
-                          <span
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${theme.pill}`}
-                          >
-                            {subNews.category}
-                          </span>
+                        <div className="flex items-center justify-between gap-1 flex-wrap">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <span
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${theme.pill}`}
+                            >
+                              {subNews.category}
+                            </span>
+                            {hasYouTubeVideo(subNews) && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-600 text-white inline-flex items-center gap-0.5">
+                                <PlayCircle size={10} aria-hidden="true" /> Video tuyên truyền
+                              </span>
+                            )}
+                          </div>
                           <span className="text-xs text-slate-500 font-mono">
                             {subNews.date}
                           </span>
@@ -502,6 +544,7 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
               const imageUrl = getNewsImage(news);
               const galleryCount = news.imageGallery?.length || 0;
               const linksCount = news.links?.length || 0;
+              const hasVideo = hasYouTubeVideo(news);
 
               return (
                 <div
@@ -517,6 +560,16 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                         className="w-full h-full object-cover"
                         loading="lazy"
                       />
+                      {hasVideo && (
+                        <div
+                          className="absolute inset-0 bg-black/20 group-hover:bg-black/30 transition-colors flex items-center justify-center pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          <span className="w-11 h-11 rounded-full bg-rose-600/95 group-hover:scale-105 text-white flex items-center justify-center shadow-lg transition-transform">
+                            <Play size={19} className="fill-current ml-0.5" />
+                          </span>
+                        </div>
+                      )}
 
                       <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
                         <span
@@ -524,6 +577,11 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                         >
                           {news.category}
                         </span>
+                        {hasVideo && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white shadow-2xs flex items-center gap-1">
+                            <PlayCircle size={10} aria-hidden="true" /> Video tuyên truyền
+                          </span>
+                        )}
                         {(news.isFromZalo || news.zaloArticleId) && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white shadow-2xs flex items-center gap-1">
                             <MessageCircle size={10} className="fill-current" /> Zalo OA
@@ -602,8 +660,18 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                             </span>
                           </div>
 
-                          <span className="text-emerald-700 font-semibold text-xs inline-flex items-center gap-0.5 shrink-0 whitespace-nowrap group-hover:underline">
-                            Chi tiết <ChevronRight size={12} />
+                          <span className="text-emerald-700 font-semibold text-xs inline-flex items-center gap-1 shrink-0 whitespace-nowrap group-hover:underline">
+                            {hasVideo ? (
+                              <>
+                                <PlayCircle size={13} className="text-rose-600" aria-hidden="true" />
+                                <span>Xem video</span>
+                              </>
+                            ) : (
+                              <>
+                                <span>Chi tiết</span>
+                                <ChevronRight size={12} />
+                              </>
+                            )}
                           </span>
                         </div>
                       );
@@ -648,6 +716,7 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
               const imageUrl = getNewsImage(news);
               const galleryCount = news.imageGallery?.length || 0;
               const linksCount = news.links?.length || 0;
+              const hasVideo = hasYouTubeVideo(news);
 
               return (
                 <div
@@ -661,12 +730,27 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                       alt={news.title}
                       className="w-full h-full object-cover"
                     />
+                    {hasVideo && (
+                      <div
+                        className="absolute inset-0 bg-black/25 flex items-center justify-center pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        <span className="w-9 h-9 rounded-full bg-rose-600/95 text-white flex items-center justify-center shadow">
+                          <Play size={16} className="fill-current ml-0.5" />
+                        </span>
+                      </div>
+                    )}
                     <div className="absolute top-2 left-2 flex items-center gap-1 flex-wrap">
                       <span
                         className={`text-[11px] font-bold px-2 py-0.5 rounded-full border shadow-2xs bg-white/95 ${theme.pill}`}
                       >
                         {news.category}
                       </span>
+                      {hasVideo && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white shadow-2xs flex items-center gap-1">
+                          <PlayCircle size={9} aria-hidden="true" /> Video tuyên truyền
+                        </span>
+                      )}
                       {(news.isFromZalo || news.zaloArticleId) && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-600 text-white shadow-2xs flex items-center gap-1">
                           <MessageCircle size={9} className="fill-current" /> Zalo OA
@@ -751,7 +835,17 @@ export const NewsNewspaperFeed: React.FC<NewsNewspaperFeedProps> = ({
                       </button>
                     )}
                     <span className="px-2.5 py-1 rounded-lg text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 flex items-center gap-1 whitespace-nowrap">
-                      Chi tiết <ChevronRight size={12} />
+                      {hasVideo ? (
+                        <>
+                          <PlayCircle size={12} className="text-rose-600" aria-hidden="true" />
+                          <span>Xem video</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Chi tiết</span>
+                          <ChevronRight size={12} />
+                        </>
+                      )}
                     </span>
                   </div>
                 </div>

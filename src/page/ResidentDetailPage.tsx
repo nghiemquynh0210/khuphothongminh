@@ -695,6 +695,22 @@ export default function ResidentDetailPage({
                   isMono
                 />
                 <DetailRow
+                  label="Email liên hệ"
+                  value={resident.email}
+                  href={resident.email ? `mailto:${resident.email}` : undefined}
+                  copyValue={resident.email}
+                />
+                <DetailRow
+                  label="Zalo UID"
+                  value={resident.zaloUserId}
+                  copyValue={resident.zaloUserId}
+                  isMono
+                />
+                <DetailRow
+                  label="Phân loại ANTT / Quản lý"
+                  value={resident.anttTags || resident.managementStatus}
+                />
+                <DetailRow
                   label="Liên hệ khẩn cấp"
                   value={resident.emergencyContact}
                   colSpan={2}

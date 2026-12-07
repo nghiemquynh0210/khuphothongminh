@@ -96,11 +96,16 @@ import {
   getAssociationRolePresets,
   previewRoleAssignment,
   sortAssociationsAndMembers,
+  syncMemberContactAcrossAssociations,
 } from "../utils/leadershipSync";
 import { ConfirmModal, InlineNotice } from "./ui/ConfirmModal";
 import { Modal } from "./ui/Modal";
 import { KP3_AREA_LIST, extractKp3Area } from "../utils/kp3Utils";
-import { loadAssociationRecord, saveAssociationRecord } from "../utils/supabaseSync";
+import {
+  loadAssociationRecord,
+  loadAssociationRecordDetailed,
+  saveAssociationRecord,
+} from "../utils/supabaseSync";
 import { formatVNNumber } from "../utils/numberFormat";
 import { getResidentDetailPath, navigate } from "../routes";
 import {
@@ -675,13 +680,17 @@ export default function PartyBranch({
       return;
     }
     let active = true;
-    loadAssociationRecord<Association[]>("associations").then((rows) => {
-      if (active && Array.isArray(rows) && rows.length > 0) {
-        const sorted = sortAssociationsAndMembers(rows);
-        setAssociations(sorted);
+    loadAssociationRecordDetailed<Association[]>("associations").then((res) => {
+      if (!active) return;
+      if (res.ok && Array.isArray(res.value) && res.value.length > 0) {
+        const sorted = sortAssociationsAndMembers(res.value);
+        setInternalAssociations(sorted);
         saveStoredAssociations(sorted);
       }
-      assocDbHydratedRef.current = true;
+      // Chỉ cho phép ghi ngược lên DB khi đã đọc thành công (tránh ghi đè DB bằng dữ liệu mẫu khi lỗi mạng)
+      if (res.ok) {
+        assocDbHydratedRef.current = true;
+      }
     });
     return () => {
       active = false;
@@ -1104,6 +1113,11 @@ export default function PartyBranch({
   // Custom modal state for editing member
   const [editingMember, setEditingMember] = useState<AssociationMember | null>(null);
   const [editMemberRole, setEditMemberRole] = useState<string>("");
+  const [editMemberPhone, setEditMemberPhone] = useState<string>("");
+  const [editMemberEmail, setEditMemberEmail] = useState<string>("");
+  const [editMemberBirthDate, setEditMemberBirthDate] = useState<string>("");
+  const [editMemberWorkplace, setEditMemberWorkplace] = useState<string>("");
+  const [editMemberNotes, setEditMemberNotes] = useState<string>("");
   const [editMemberJoinDate, setEditMemberJoinDate] = useState<string>("");
   const [editMemberDecisionNumber, setEditMemberDecisionNumber] = useState<string>("");
   const [editMemberDecisionDate, setEditMemberDecisionDate] = useState<string>("");
@@ -1954,6 +1968,11 @@ export default function PartyBranch({
   const handleOpenEditMember = (member: AssociationMember) => {
     setEditingMember(member);
     setEditMemberRole(member.role);
+    setEditMemberPhone(member.phone === "N/A" ? "" : member.phone || "");
+    setEditMemberEmail(member.email || "");
+    setEditMemberBirthDate(member.birthDate || "");
+    setEditMemberWorkplace(member.workplace || "");
+    setEditMemberNotes(member.notes || "");
     setEditMemberJoinDate(member.joinDate || "");
     setEditMemberDecisionNumber(member.decisionNumber || "");
     setEditMemberDecisionDate(member.decisionDate || "");
@@ -1968,6 +1987,14 @@ export default function PartyBranch({
       return;
     }
 
+    const updatedFields: Partial<AssociationMember> = {
+      phone: editMemberPhone.trim(),
+      email: editMemberEmail.trim() || undefined,
+      birthDate: editMemberBirthDate.trim() || undefined,
+      workplace: editMemberWorkplace.trim() || undefined,
+      notes: editMemberNotes.trim() || undefined,
+    };
+
     const baseUpdated = associations.map((a) => {
       if (a.id !== selectedAssociation.id) return a;
       return {
@@ -1976,6 +2003,7 @@ export default function PartyBranch({
           if (m.cccd === editingMember.cccd) {
             return {
               ...m,
+              ...updatedFields,
               role: editMemberRole.trim(),
               joinDate: editMemberJoinDate.trim() || undefined,
               decisionNumber: editMemberDecisionNumber.trim() || undefined,
@@ -1988,7 +2016,7 @@ export default function PartyBranch({
       };
     });
 
-    const syncedAssociations = assignMemberRoleInAssociation(
+    const roleSynced = assignMemberRoleInAssociation(
       baseUpdated,
       selectedAssociation.id,
       editingMember.cccd,
@@ -1997,6 +2025,15 @@ export default function PartyBranch({
         decisionNumber: editMemberDecisionNumber.trim() || undefined,
         decisionDate: editMemberDecisionDate.trim() || undefined,
       }
+    );
+    const syncedAssociations = syncMemberContactAcrossAssociations(
+      roleSynced,
+      {
+        fullName: editingMember.fullName,
+        cccd: editingMember.cccd,
+        ...updatedFields,
+      },
+      { allowEmptyPhone: true }
     );
     setAssociations(syncedAssociations);
     showToast(
@@ -2299,7 +2336,7 @@ export default function PartyBranch({
           peopleMap.set(key, {
             fullName: member.fullName || matchedResident?.fullName || "Cán bộ",
             cccd: member.cccd,
-            phone: member.phone || matchedResident?.phone || "0903829112",
+            phone: (member.phone && member.phone !== "N/A" ? member.phone : "") || (matchedResident?.phone && matchedResident.phone !== "N/A" ? matchedResident.phone : ""),
             address: matchedResident?.address || "Khu phố 3, Phường An Phú",
             roles: []
           });
@@ -2353,7 +2390,7 @@ export default function PartyBranch({
         id: item.cccd,
         fullName: item.fullName,
         cccd: item.cccd,
-        phone: item.phone || "0903829112",
+        phone: item.phone && item.phone !== "N/A" ? item.phone : "",
         address: item.address || "Khu phố 3, Phường An Phú"
       } as Resident,
       roles: item.roles,
@@ -5726,6 +5763,60 @@ export default function PartyBranch({
                 />
               </div>
 
+              {/* Thông tin liên hệ bổ sung (đồng bộ tất cả Chi hội kiêm nhiệm) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">Số điện thoại liên hệ</label>
+                  <input
+                    type="tel"
+                    placeholder="09xxxxxxxx"
+                    value={editMemberPhone}
+                    onChange={(e) => setEditMemberPhone(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500 font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">Email liên hệ</label>
+                  <input
+                    type="email"
+                    placeholder="canbo@phuonganphu.vn"
+                    value={editMemberEmail}
+                    onChange={(e) => setEditMemberEmail(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">Ngày / Năm sinh</label>
+                  <input
+                    type="text"
+                    placeholder="DD/MM/YYYY"
+                    value={editMemberBirthDate}
+                    onChange={(e) => setEditMemberBirthDate(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500 font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">Nơi công tác</label>
+                  <input
+                    type="text"
+                    placeholder="Đơn vị công tác..."
+                    value={editMemberWorkplace}
+                    onChange={(e) => setEditMemberWorkplace(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700 block">Ghi chú bổ sung</label>
+                  <input
+                    type="text"
+                    placeholder="Ghi chú hồ sơ cán bộ / hội viên..."
+                    value={editMemberNotes}
+                    onChange={(e) => setEditMemberNotes(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
               {/* Ngày tham gia & Ngày quyết định */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="space-y-1">
@@ -7492,7 +7583,13 @@ export default function PartyBranch({
                   .replace(/\s+/g, " ")
                   .trim();
                 if (k === updated.cadreKey) {
-                  return { ...m, zaloUserId: updated.zaloUserId, zaloDisplayName: updated.zaloDisplayName };
+                  return {
+                    ...m,
+                    phone: updated.phone && updated.phone !== "N/A" ? updated.phone : m.phone,
+                    zaloUserId: updated.zaloUserId,
+                    zaloDisplayName: updated.zaloDisplayName,
+                    isLinkedZalo: true,
+                  };
                 }
                 return m;
               }),

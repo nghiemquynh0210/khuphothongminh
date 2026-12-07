@@ -43,6 +43,25 @@ export interface StaffProfileRow {
   linked_association_id?: string | null;
   linked_association_name?: string | null;
   linked_official_role?: string | null;
+  zalo_user_id?: string | null;
+  zalo_display_name?: string | null;
+  contact_email?: string | null;
+  workplace?: string | null;
+  address?: string | null;
+  notes?: string | null;
+}
+
+interface StaffProfileMetaEntry {
+  fullName?: string;
+  phone?: string;
+  position?: string;
+  zaloUserId?: string;
+  zaloDisplayName?: string;
+  contactEmail?: string;
+  workplace?: string;
+  address?: string;
+  notes?: string;
+  updatedAt: string;
 }
 
 interface StaffResidentLinkMeta {
@@ -58,6 +77,7 @@ interface StaffResidentLinkMeta {
 }
 
 const STAFF_LINKS_SETTING_KEY = "staff_resident_links_v1";
+const STAFF_PROFILE_META_KEY = "staff_profile_meta_v1";
 
 function normalizePersonNameKey(name?: string | null): string {
   return String(name || "")
@@ -70,10 +90,52 @@ function normalizePersonNameKey(name?: string | null): string {
     .trim();
 }
 
-async function readStaffLinksMap(
+async function readStaffSettingsMaps(
   supabaseUrl: string,
   serviceRoleKey: string
-): Promise<Record<string, StaffResidentLinkMeta>> {
+): Promise<{
+  ok: boolean;
+  linksMap: Record<string, StaffResidentLinkMeta>;
+  metaMap: Record<string, StaffProfileMetaEntry>;
+}> {
+  try {
+    const r = await fetchWithTimeout(
+      `${supabaseUrl}/rest/v1/portal_settings?key=in.(${STAFF_LINKS_SETTING_KEY},${STAFF_PROFILE_META_KEY})&select=key,value`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          Accept: "application/json",
+        },
+      },
+      10_000
+    );
+    if (!r.ok) return { ok: false, linksMap: {}, metaMap: {} };
+    const rows = await r.json();
+    let linksMap: Record<string, StaffResidentLinkMeta> = {};
+    let metaMap: Record<string, StaffProfileMetaEntry> = {};
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        const val = row?.value;
+        if (!val || typeof val !== "object" || Array.isArray(val)) continue;
+        if (row.key === STAFF_PROFILE_META_KEY) {
+          metaMap = val;
+        } else {
+          // Covers both key === STAFF_LINKS_SETTING_KEY and legacy mocks omitting `key`
+          linksMap = val;
+        }
+      }
+    }
+    return { ok: true, linksMap, metaMap };
+  } catch {
+    return { ok: false, linksMap: {}, metaMap: {} };
+  }
+}
+
+async function readStaffLinksMapDetailed(
+  supabaseUrl: string,
+  serviceRoleKey: string
+): Promise<{ ok: boolean; map: Record<string, StaffResidentLinkMeta> }> {
   try {
     const r = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/portal_settings?key=eq.${STAFF_LINKS_SETTING_KEY}&select=value`,
@@ -86,12 +148,43 @@ async function readStaffLinksMap(
       },
       10_000
     );
-    if (!r.ok) return {};
+    if (!r.ok) return { ok: false, map: {} };
     const rows = await r.json();
     const val = rows?.[0]?.value;
-    return val && typeof val === "object" && !Array.isArray(val) ? val : {};
+    return {
+      ok: true,
+      map: val && typeof val === "object" && !Array.isArray(val) ? val : {},
+    };
   } catch {
-    return {};
+    return { ok: false, map: {} };
+  }
+}
+
+async function readStaffProfileMetaDetailed(
+  supabaseUrl: string,
+  serviceRoleKey: string
+): Promise<{ ok: boolean; map: Record<string, StaffProfileMetaEntry> }> {
+  try {
+    const r = await fetchWithTimeout(
+      `${supabaseUrl}/rest/v1/portal_settings?key=eq.${STAFF_PROFILE_META_KEY}&select=value`,
+      {
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          Accept: "application/json",
+        },
+      },
+      10_000
+    );
+    if (!r.ok) return { ok: false, map: {} };
+    const rows = await r.json();
+    const val = rows?.[0]?.value;
+    return {
+      ok: true,
+      map: val && typeof val === "object" && !Array.isArray(val) ? val : {},
+    };
+  } catch {
+    return { ok: false, map: {} };
   }
 }
 
@@ -99,26 +192,62 @@ async function saveStaffLinksMap(
   supabaseUrl: string,
   serviceRoleKey: string,
   map: Record<string, StaffResidentLinkMeta>
-): Promise<void> {
-  await fetchWithTimeout(
-    `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
-    {
-      method: "POST",
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates,return=minimal",
+): Promise<boolean> {
+  try {
+    const r = await fetchWithTimeout(
+      `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+      {
+        method: "POST",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          key: STAFF_LINKS_SETTING_KEY,
+          value: map,
+          is_public: false,
+          updated_at: new Date().toISOString(),
+        }),
       },
-      body: JSON.stringify({
-        key: STAFF_LINKS_SETTING_KEY,
-        value: map,
-        is_public: false,
-        updated_at: new Date().toISOString(),
-      }),
-    },
-    10_000
-  );
+      10_000
+    );
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function saveStaffProfileMetaMap(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  map: Record<string, StaffProfileMetaEntry>
+): Promise<boolean> {
+  try {
+    const r = await fetchWithTimeout(
+      `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+      {
+        method: "POST",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          key: STAFF_PROFILE_META_KEY,
+          value: map,
+          is_public: false,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+      10_000
+    );
+    return r.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function lookupCadreAndResidentIdentity(
@@ -883,11 +1012,15 @@ export default async function handler(req: any, res: any) {
       }
 
       const rawProfiles: StaffProfileRow[] = await listRes.json();
-      const linksMap = await readStaffLinksMap(supabaseUrl, serviceRoleKey);
+      const { linksMap, metaMap } = await readStaffSettingsMaps(
+        supabaseUrl,
+        serviceRoleKey
+      );
       const isAdminCaller = caller.role === "admin";
 
       const enrichedProfiles: StaffProfileRow[] = rawProfiles.map((prof) => {
         const link = linksMap[prof.id];
+        const meta = metaMap[prof.id];
         const isSelf = prof.id === caller.id;
         const maskedCccd = maskCccdStrict(link?.residentCccd || prof.resident_cccd);
 
@@ -896,11 +1029,11 @@ export default async function handler(req: any, res: any) {
           return {
             id: prof.id,
             email: "",
-            full_name: prof.full_name,
+            full_name: prof.full_name || meta?.fullName || "",
             phone: null,
             role: prof.role,
             approval_status: prof.approval_status,
-            position: prof.position,
+            position: prof.position || meta?.position || null,
             avatar_url: prof.avatar_url,
             approved_by: null,
             approved_at: prof.approved_at,
@@ -917,11 +1050,20 @@ export default async function handler(req: any, res: any) {
             linked_association_id: link?.associationId || prof.association_id || null,
             linked_association_name: link?.associationName || null,
             linked_official_role: link?.officialRole || null,
+            zalo_user_id: null,
+            zalo_display_name: null,
+            contact_email: null,
+            workplace: null,
+            address: null,
+            notes: null,
           };
         }
 
         return {
           ...prof,
+          full_name: prof.full_name || meta?.fullName || "",
+          phone: prof.phone || meta?.phone || null,
+          position: prof.position || meta?.position || null,
           resident_cccd: maskedCccd,
           linked_resident_id: link?.residentId || prof.resident_id || null,
           linked_resident_cccd: maskedCccd,
@@ -931,6 +1073,12 @@ export default async function handler(req: any, res: any) {
           linked_association_id: link?.associationId || prof.association_id || null,
           linked_association_name: link?.associationName || null,
           linked_official_role: link?.officialRole || null,
+          zalo_user_id: prof.zalo_user_id || meta?.zaloUserId || null,
+          zalo_display_name: prof.zalo_display_name || meta?.zaloDisplayName || null,
+          contact_email: meta?.contactEmail || null,
+          workplace: meta?.workplace || null,
+          address: meta?.address || null,
+          notes: meta?.notes || null,
         };
       });
 
@@ -979,9 +1127,22 @@ export default async function handler(req: any, res: any) {
             error: "Không tìm thấy hồ sơ cư dân tương ứng trong CSDL Dân cư Khu phố 3.",
           });
         }
-        const linksMap = await readStaffLinksMap(supabaseUrl, serviceRoleKey);
+        const linksRead = await readStaffLinksMapDetailed(supabaseUrl, serviceRoleKey);
+        if (!linksRead.ok) {
+          return res.status(503).json({
+            ok: false,
+            error: "Không thể đọc dữ liệu liên kết hiện có. Vui lòng thử lại sau.",
+          });
+        }
+        const linksMap = linksRead.map;
         linksMap[cadreId] = matched;
-        await saveStaffLinksMap(supabaseUrl, serviceRoleKey, linksMap);
+        const savedLinks = await saveStaffLinksMap(supabaseUrl, serviceRoleKey, linksMap);
+        if (!savedLinks) {
+          return res.status(503).json({
+            ok: false,
+            error: "Không thể lưu liên kết hồ sơ Cư dân vào CSDL.",
+          });
+        }
 
         // Thử cập nhật thêm cột trên user_profiles nếu migration 2026111801 đã chạy (bỏ qua nếu cột chưa có)
         await fetchWithTimeout(
@@ -1009,6 +1170,255 @@ export default async function handler(req: any, res: any) {
             ...matched,
             residentCccd: maskCccdStrict(matched.residentCccd) || "",
           },
+        });
+      }
+
+      // Cho phép Quản trị viên cập nhật hồ sơ của bất kỳ cán bộ nào, hoặc Cán bộ tự cập nhật thông tin liên hệ của chính mình (KHÔNG cho tự đổi role/approval_status)
+      if (action === "update_profile") {
+        if (!cadreId || (caller.role !== "admin" && caller.id !== cadreId)) {
+          return res.status(403).json({
+            ok: false,
+            error: "Không có quyền chỉnh sửa thông tin hồ sơ Cán bộ này.",
+          });
+        }
+
+        // Chặn leo thang quyền nếu cố tình gửi role hoặc approval_status trong update_profile
+        if (
+          caller.role !== "admin" &&
+          (body.role !== undefined || body.approval_status !== undefined)
+        ) {
+          return res.status(403).json({
+            ok: false,
+            error: "Không được phép tự thay đổi vai trò hoặc trạng thái phê duyệt tài khoản.",
+          });
+        }
+
+        const hasFullName = body.full_name !== undefined || body.fullName !== undefined;
+        const fullNameVal = String(body.full_name ?? body.fullName ?? "").trim();
+        if (hasFullName && fullNameVal.length < 2) {
+          return res.status(400).json({
+            ok: false,
+            error: "Họ và tên Cán bộ phải có ít nhất 2 ký tự.",
+          });
+        }
+
+        const hasPhone = body.phone !== undefined;
+        const rawPhone = String(body.phone ?? "").trim();
+        const phoneDigits = rawPhone.replace(/\D/g, "");
+        if (hasPhone && rawPhone && (phoneDigits.length < 9 || phoneDigits.length > 12)) {
+          return res.status(400).json({
+            ok: false,
+            error: "Số điện thoại không hợp lệ (cần từ 9 đến 12 chữ số).",
+          });
+        }
+
+        const hasContactEmail =
+          body.contact_email !== undefined || body.contactEmail !== undefined;
+        const contactEmailVal = String(
+          body.contact_email ?? body.contactEmail ?? ""
+        ).trim();
+        if (
+          hasContactEmail &&
+          contactEmailVal &&
+          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmailVal)
+        ) {
+          return res.status(400).json({
+            ok: false,
+            error: "Địa chỉ email liên hệ không đúng định dạng.",
+          });
+        }
+
+        const targetRes = await fetchWithTimeout(
+          `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(cadreId)}&select=*`,
+          {
+            method: "GET",
+            headers: {
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              Accept: "application/json",
+            },
+          },
+          10_000
+        );
+        const targetRows: StaffProfileRow[] = targetRes.ok ? await targetRes.json() : [];
+        const targetProfile = targetRows?.[0];
+        if (!targetProfile) {
+          return res.status(404).json({
+            ok: false,
+            error: "Không tìm thấy hồ sơ tài khoản Cán bộ cần cập nhật.",
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const corePatch: Record<string, any> = { updated_at: nowIso };
+        if (hasFullName) corePatch.full_name = fullNameVal;
+        if (hasPhone) corePatch.phone = rawPhone || null;
+        if (body.position !== undefined) {
+          corePatch.position = String(body.position ?? "").trim() || null;
+        }
+
+        const patchRes = await fetchWithTimeout(
+          `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(cadreId)}`,
+          {
+            method: "PATCH",
+            headers: {
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              "Content-Type": "application/json",
+              Prefer: "return=representation",
+            },
+            body: JSON.stringify(corePatch),
+          },
+          10_000
+        );
+
+        if (!patchRes.ok) {
+          return res.status(503).json({
+            ok: false,
+            error: "Không thể lưu thông tin hồ sơ Cán bộ vào bảng user_profiles.",
+          });
+        }
+
+        const patchedRows: StaffProfileRow[] = await patchRes.json().catch(() => []);
+        const updatedDbRow = patchedRows?.[0] || { ...targetProfile, ...corePatch };
+
+        // Đọc & hợp nhất an toàn metadata bổ sung vào portal_settings (staff_profile_meta_v1)
+        const metaRead = await readStaffProfileMetaDetailed(supabaseUrl, serviceRoleKey);
+        if (!metaRead.ok) {
+          return res.status(503).json({
+            ok: false,
+            error: "Không thể đọc dữ liệu bổ sung của Cán bộ (hủy ghi để bảo vệ dữ liệu hiện có).",
+          });
+        }
+
+        const prevMeta = metaRead.map[cadreId] || ({} as Partial<StaffProfileMetaEntry>);
+        const nextZaloId =
+          body.zalo_user_id !== undefined || body.zaloUserId !== undefined
+            ? String(body.zalo_user_id ?? body.zaloUserId ?? "").trim() || undefined
+            : prevMeta.zaloUserId;
+        const nextZaloDisplay =
+          body.zalo_display_name !== undefined || body.zaloDisplayName !== undefined
+            ? String(body.zalo_display_name ?? body.zaloDisplayName ?? "").trim() || undefined
+            : prevMeta.zaloDisplayName;
+        const nextWorkplace =
+          body.workplace !== undefined
+            ? String(body.workplace ?? "").trim() || undefined
+            : prevMeta.workplace;
+        const nextAddress =
+          body.address !== undefined
+            ? String(body.address ?? "").trim() || undefined
+            : prevMeta.address;
+        const nextNotes =
+          body.notes !== undefined
+            ? String(body.notes ?? "").trim() || undefined
+            : prevMeta.notes;
+        const nextContactEmail = hasContactEmail
+          ? contactEmailVal || undefined
+          : prevMeta.contactEmail;
+
+        const nextMetaEntry: StaffProfileMetaEntry = {
+          fullName: hasFullName ? fullNameVal : updatedDbRow.full_name || prevMeta.fullName,
+          phone: hasPhone ? rawPhone || undefined : updatedDbRow.phone || prevMeta.phone,
+          position:
+            body.position !== undefined
+              ? String(body.position ?? "").trim() || undefined
+              : updatedDbRow.position || prevMeta.position,
+          zaloUserId: nextZaloId,
+          zaloDisplayName: nextZaloDisplay,
+          contactEmail: nextContactEmail,
+          workplace: nextWorkplace,
+          address: nextAddress,
+          notes: nextNotes,
+          updatedAt: nowIso,
+        };
+
+        const nextMetaMap = { ...metaRead.map, [cadreId]: nextMetaEntry };
+        const metaSaved = await saveStaffProfileMetaMap(
+          supabaseUrl,
+          serviceRoleKey,
+          nextMetaMap
+        );
+        if (!metaSaved) {
+          return res.status(503).json({
+            ok: false,
+            error: "Đã cập nhật hồ sơ cơ bản nhưng lưu thông tin bổ sung vào CSDL thất bại.",
+          });
+        }
+
+        // Thử đồng bộ thêm SĐT / Zalo UID / ghi chú sang associations_records nếu tìm thấy cán bộ cùng tên (best-effort)
+        try {
+          const targetNameKey = normalizePersonNameKey(updatedDbRow.full_name);
+          if (targetNameKey.length >= 4 && (hasPhone || body.zalo_user_id !== undefined || body.zaloUserId !== undefined || body.workplace !== undefined || body.address !== undefined || body.notes !== undefined)) {
+            const aRes = await fetchWithTimeout(
+              `${supabaseUrl}/rest/v1/associations_records?key=eq.associations&select=payload`,
+              {
+                headers: {
+                  apikey: serviceRoleKey,
+                  Authorization: `Bearer ${serviceRoleKey}`,
+                  Accept: "application/json",
+                },
+              },
+              8_000
+            );
+            if (aRes.ok) {
+              const aRows = await aRes.json();
+              const assocs: any[] = Array.isArray(aRows?.[0]?.payload) ? aRows[0].payload : [];
+              let mutatedAssocs = false;
+              for (const assoc of assocs) {
+                for (const m of assoc?.members || []) {
+                  if (normalizePersonNameKey(m?.fullName || m?.name) === targetNameKey) {
+                    if (hasPhone) m.phone = rawPhone;
+                    if (nextZaloId !== undefined) {
+                      m.zaloUserId = nextZaloId;
+                      m.isLinkedZalo = Boolean(nextZaloId);
+                    }
+                    if (nextZaloDisplay !== undefined) m.zaloDisplayName = nextZaloDisplay;
+                    if (nextContactEmail !== undefined) m.email = nextContactEmail;
+                    if (nextWorkplace !== undefined) m.workplace = nextWorkplace;
+                    if (nextAddress !== undefined) m.address = nextAddress;
+                    if (nextNotes !== undefined) m.notes = nextNotes;
+                    mutatedAssocs = true;
+                  }
+                }
+              }
+              if (mutatedAssocs) {
+                await fetchWithTimeout(
+                  `${supabaseUrl}/rest/v1/associations_records?key=eq.associations`,
+                  {
+                    method: "PATCH",
+                    headers: {
+                      apikey: serviceRoleKey,
+                      Authorization: `Bearer ${serviceRoleKey}`,
+                      "Content-Type": "application/json",
+                      Prefer: "return=minimal",
+                    },
+                    body: JSON.stringify({ payload: assocs, updated_at: nowIso }),
+                  },
+                  8_000
+                );
+              }
+            }
+          }
+        } catch {
+          // Best-effort sync into associations_records
+        }
+
+        const hydratedProfile: StaffProfileRow = {
+          ...updatedDbRow,
+          phone: updatedDbRow.phone || nextMetaEntry.phone || null,
+          position: updatedDbRow.position || nextMetaEntry.position || null,
+          resident_cccd: maskCccdStrict(updatedDbRow.resident_cccd),
+          zalo_user_id: nextMetaEntry.zaloUserId || null,
+          zalo_display_name: nextMetaEntry.zaloDisplayName || null,
+          contact_email: nextMetaEntry.contactEmail || null,
+          workplace: nextMetaEntry.workplace || null,
+          address: nextMetaEntry.address || null,
+          notes: nextMetaEntry.notes || null,
+        };
+
+        return res.status(200).json({
+          ok: true,
+          profile: hydratedProfile,
         });
       }
 

@@ -167,6 +167,7 @@ export function CadreZaloLinkModal({
         );
         onLinkedSuccess?.({
           ...cadre,
+          phone: cadrePhone.trim() || cadre.phone,
           zaloUserId: selectedFollower.zaloUserId,
           zaloDisplayName: selectedFollower.displayName,
           isLinked: true,

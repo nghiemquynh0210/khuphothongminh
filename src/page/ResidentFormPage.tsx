@@ -45,6 +45,10 @@ const DEFAULT_FORM_STATE = {
   nationality: "Việt Nam",
   hometown: "",
   phone: "",
+  email: "",
+  zaloUserId: "",
+  anttTags: "",
+  managementStatus: "",
   status: "Thường trú" as "Thường trú" | "Tạm trú" | "Tạm vắng",
   occupation: "",
   education: "",
@@ -93,45 +97,54 @@ const DEFAULT_FORM_STATE = {
 
 type ResidentFormState = typeof DEFAULT_FORM_STATE;
 
+function cleanPlaceholder(val?: string): string {
+  const s = String(val || "").trim();
+  if (!s || s === "Chưa cập nhật" || s === "N/A") return "";
+  return s;
+}
+
 function mapResidentToFormState(res: Resident): ResidentFormState {
   const isForeign = isForeignResident(res);
   return {
     fullName: res.fullName || "",
     gender: res.gender || "Nam",
-    birthDate: res.birthDate || "",
+    birthDate: cleanPlaceholder(res.birthDate),
     cccd: res.cccd || "",
-    idIssueDate: res.idIssueDate || "",
-    idIssuePlace: res.idIssuePlace || "",
+    idIssueDate: cleanPlaceholder(res.idIssueDate),
+    idIssuePlace: cleanPlaceholder(res.idIssuePlace),
     ethnicity: res.ethnicity || "Kinh",
     religion: res.religion || "Không",
     nationality: res.nationality || "Việt Nam",
-    hometown: res.hometown || "",
-    phone: res.phone === "N/A" ? "" : res.phone || "",
+    hometown: cleanPlaceholder(res.hometown),
+    phone: cleanPlaceholder(res.phone),
+    email: cleanPlaceholder(res.email),
+    zaloUserId: cleanPlaceholder(res.zaloUserId),
+    anttTags: cleanPlaceholder(res.anttTags),
+    managementStatus: cleanPlaceholder(res.managementStatus),
     status: res.status || "Thường trú",
-    occupation: res.occupation === "Chưa cập nhật" ? "" : res.occupation || "",
-    education: res.education === "Chưa cập nhật" ? "" : res.education || "",
-    workplace: res.workplace || "",
+    occupation: cleanPlaceholder(res.occupation),
+    education: cleanPlaceholder(res.education),
+    workplace: cleanPlaceholder(res.workplace),
     maritalStatus: (res.maritalStatus as "" | "Độc thân" | "Đã kết hôn" | "Ly hôn" | "Góa") || "",
-    address: res.address || "",
-    permanentAddress: res.permanentAddress || "",
-    temporaryAddress: res.temporaryAddress || res.currentAddress || "",
-    fatherName: res.fatherName || "",
-    motherName: res.motherName || "",
-    ownerName: res.ownerName || "",
-    temporaryRegDate: res.temporaryRegDate || "",
-    temporaryExpDate: res.temporaryExpDate || "",
-    householdId: res.householdId || "",
+    address: cleanPlaceholder(res.address),
+    permanentAddress: cleanPlaceholder(res.permanentAddress),
+    temporaryAddress: cleanPlaceholder(res.temporaryAddress || res.currentAddress),
+    fatherName: cleanPlaceholder(res.fatherName),
+    motherName: cleanPlaceholder(res.motherName),
+    ownerName: cleanPlaceholder(res.ownerName),
+    temporaryRegDate: cleanPlaceholder(res.temporaryRegDate),
+    temporaryExpDate: cleanPlaceholder(res.temporaryExpDate),
+    householdId: cleanPlaceholder(res.householdId),
     relationToOwner: res.relationToOwner || "Thành viên",
-    healthInsuranceNumber: res.healthInsuranceNumber || "",
-    militaryServiceStatus:
-      res.militaryServiceStatus === "Chưa cập nhật" ? "" : res.militaryServiceStatus || "",
+    healthInsuranceNumber: cleanPlaceholder(res.healthInsuranceNumber),
+    militaryServiceStatus: cleanPlaceholder(res.militaryServiceStatus),
     policyGroup:
       res.policyGroup &&
       res.policyGroup !== "Bình thường" &&
       res.policyGroup !== "Dân cư phổ thông"
         ? res.policyGroup
         : "",
-    emergencyContact: res.emergencyContact || "",
+    emergencyContact: cleanPlaceholder(res.emergencyContact),
     notes: res.notes || "",
     isForeigner: isForeign,
     passportNumber: res.passportNumber || (isForeign ? res.cccd : ""),
@@ -265,16 +278,20 @@ export default function ResidentFormPage({
         ethnicity: formData.ethnicity,
         religion: formData.religion,
         nationality: formData.nationality,
-        hometown: formData.hometown,
-        phone: formData.phone || "",
+        hometown: formData.hometown.trim() || undefined,
+        phone: formData.phone.trim(),
+        email: formData.email.trim() || undefined,
+        zaloUserId: formData.zaloUserId.trim() || undefined,
+        anttTags: formData.anttTags.trim() || undefined,
+        managementStatus: formData.managementStatus.trim() || undefined,
         status: formData.status,
-        education: formData.education || undefined,
-        occupation: formData.occupation || "",
-        workplace: formData.workplace || undefined,
+        education: formData.education.trim() || undefined,
+        occupation: formData.occupation.trim(),
+        workplace: formData.workplace.trim() || undefined,
         maritalStatus: formData.maritalStatus ? formData.maritalStatus : undefined,
-        address: formData.address,
-        permanentAddress: formData.permanentAddress || undefined,
-        temporaryAddress: formData.temporaryAddress || undefined,
+        address: formData.address.trim(),
+        permanentAddress: formData.permanentAddress.trim() || undefined,
+        temporaryAddress: formData.temporaryAddress.trim() || undefined,
         currentAddress:
           (formData.temporaryAddress || formData.address || "").trim() || undefined,
         fatherName: formData.fatherName.trim() || undefined,
@@ -282,13 +299,13 @@ export default function ResidentFormPage({
         ownerName: formData.ownerName.trim() || undefined,
         temporaryRegDate: formData.temporaryRegDate.trim() || undefined,
         temporaryExpDate: formData.temporaryExpDate.trim() || undefined,
-        householdId: formData.householdId,
-        relationToOwner: formData.relationToOwner,
-        healthInsuranceNumber: formData.healthInsuranceNumber || undefined,
-        militaryServiceStatus: formData.militaryServiceStatus || undefined,
-        policyGroup: formData.policyGroup || undefined,
-        emergencyContact: formData.emergencyContact || undefined,
-        notes: formData.notes || undefined,
+        householdId: formData.householdId.trim(),
+        relationToOwner: formData.relationToOwner.trim() || "Thành viên",
+        healthInsuranceNumber: formData.healthInsuranceNumber.trim() || undefined,
+        militaryServiceStatus: formData.militaryServiceStatus.trim() || undefined,
+        policyGroup: formData.policyGroup.trim() || undefined,
+        emergencyContact: formData.emergencyContact.trim() || undefined,
+        notes: formData.notes.trim() || undefined,
         isForeigner: formData.isForeigner,
         passportNumber:
           formData.passportNumber || (formData.isForeigner ? finalCccd : undefined),
@@ -399,16 +416,20 @@ export default function ResidentFormPage({
       ethnicity: formData.ethnicity,
       religion: formData.religion,
       nationality: formData.nationality,
-      hometown: formData.hometown,
-      phone: formData.phone || "",
+      hometown: formData.hometown.trim() || undefined,
+      phone: formData.phone.trim(),
+      email: formData.email.trim() || undefined,
+      zaloUserId: formData.zaloUserId.trim() || undefined,
+      anttTags: formData.anttTags.trim() || undefined,
+      managementStatus: formData.managementStatus.trim() || undefined,
       status: formData.status,
-      education: formData.education || undefined,
-      occupation: formData.occupation || "",
-      workplace: formData.workplace || undefined,
+      education: formData.education.trim() || undefined,
+      occupation: formData.occupation.trim(),
+      workplace: formData.workplace.trim() || undefined,
       maritalStatus: formData.maritalStatus ? formData.maritalStatus : undefined,
-      address: formData.address,
-      permanentAddress: formData.permanentAddress || undefined,
-      temporaryAddress: formData.temporaryAddress || undefined,
+      address: formData.address.trim(),
+      permanentAddress: formData.permanentAddress.trim() || undefined,
+      temporaryAddress: formData.temporaryAddress.trim() || undefined,
       currentAddress:
         (formData.temporaryAddress || formData.address || "").trim() || undefined,
       fatherName: formData.fatherName.trim() || undefined,
@@ -416,13 +437,13 @@ export default function ResidentFormPage({
       ownerName: formData.ownerName.trim() || undefined,
       temporaryRegDate: formData.temporaryRegDate.trim() || undefined,
       temporaryExpDate: formData.temporaryExpDate.trim() || undefined,
-      householdId: formData.householdId,
-      relationToOwner: formData.relationToOwner,
-      healthInsuranceNumber: formData.healthInsuranceNumber || undefined,
-      militaryServiceStatus: formData.militaryServiceStatus || undefined,
-      policyGroup: formData.policyGroup || undefined,
-      emergencyContact: formData.emergencyContact || undefined,
-      notes: formData.notes || undefined,
+      householdId: formData.householdId.trim(),
+      relationToOwner: formData.relationToOwner.trim() || "Thành viên",
+      healthInsuranceNumber: formData.healthInsuranceNumber.trim() || undefined,
+      militaryServiceStatus: formData.militaryServiceStatus.trim() || undefined,
+      policyGroup: formData.policyGroup.trim() || undefined,
+      emergencyContact: formData.emergencyContact.trim() || undefined,
+      notes: formData.notes.trim() || undefined,
       isForeigner: formData.isForeigner,
       passportNumber:
         formData.passportNumber || (formData.isForeigner ? finalCccd : undefined),
@@ -811,6 +832,35 @@ export default function ResidentFormPage({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 block">
+                    Số điện thoại liên hệ
+                  </label>
+                  <input
+                    type="tel"
+                    name="phone"
+                    placeholder="09xxxxxxxx"
+                    value={formData.phone}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 block">
+                    Email liên hệ
+                  </label>
+                  <input
+                    type="email"
+                    name="email"
+                    placeholder="cudan@example.com"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
                   <label className="font-semibold text-slate-700 block">Họ và tên Cha</label>
                   <input
                     type="text"
@@ -1101,6 +1151,35 @@ export default function ResidentFormPage({
                     value={formData.phone}
                     onChange={handleInputChange}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 block">
+                    Zalo UID (Liên kết Zalo OA)
+                  </label>
+                  <input
+                    type="text"
+                    name="zaloUserId"
+                    placeholder="ID người dùng Zalo OA (nếu có)"
+                    value={formData.zaloUserId}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 block">
+                    Tình trạng quản lý / Phân loại ANTT
+                  </label>
+                  <input
+                    type="text"
+                    name="anttTags"
+                    placeholder="Bình thường, Cần theo dõi ANTT, Hỗ trợ an sinh..."
+                    value={formData.anttTags}
+                    onChange={handleInputChange}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>

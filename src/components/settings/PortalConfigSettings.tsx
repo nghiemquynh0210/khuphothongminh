@@ -232,17 +232,19 @@ export const PortalConfigSettings: React.FC<PortalConfigSettingsProps> = ({
     }
 
     const saved: LeadershipMember = {
+      ...(editingLeader || {}),
       id: editingLeader?.id || `LD-${Date.now().toString().slice(-6)}`,
       name: ldName.trim(),
       role: ldRole.trim(),
       subRole: ldSubRole.trim() || undefined,
       group: ldGroup,
       scope: ldScope.trim() || "Ban Điều hành Khu phố 3",
-      phone: ldPhone.trim() || undefined,
+      phone: ldPhone.trim(),
       schedule: ldSchedule.trim() || undefined,
       description: ldDesc.trim() || undefined,
       avatar: ldAvatar.trim() || undefined,
       isHighlight: ldHighlight,
+      isCustomPortalLeader: editingLeader ? editingLeader.isCustomPortalLeader : true,
     };
 
     const nextList = enforcePartySecretaryFirst(

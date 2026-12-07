@@ -10,6 +10,7 @@ import {
   assignMemberRoleInAssociation,
   classifyMemberRoleTier,
   sortAssociationsAndMembers,
+  syncMemberContactAcrossAssociations,
 } from "../utils/leadershipSync";
 import { InlineNotice } from "../components/ui/ConfirmModal";
 import {
@@ -119,24 +120,39 @@ export default function PartyPage({
           : [...prev, newMember],
       };
     });
-    const synced = assignMemberRoleInAssociation(baseNext, assocId, newMember.cccd, newMember.role, {
+    const roleSynced = assignMemberRoleInAssociation(baseNext, assocId, newMember.cccd, newMember.role, {
       decisionNumber: newMember.decisionNumber,
       decisionDate: newMember.decisionDate,
     });
-    saveAssocs(synced);
+    const contactSynced = syncMemberContactAcrossAssociations(roleSynced, newMember, {
+      allowEmptyPhone: false,
+    });
+    saveAssocs(contactSynced);
   };
 
   const handleUpdateMember = (assocId: string, updatedMember: AssociationMember) => {
+    const prevMember = associations
+      .find((a) => a.id === assocId)
+      ?.members?.find((m) => m.id === updatedMember.id || m.cccd === updatedMember.cccd);
+
     const baseNext = associations.map((assoc) => {
       if (assoc.id !== assocId) return assoc;
+      const prevList = assoc.members || [];
+      const matched = prevList.some(
+        (m) => m.id === updatedMember.id || m.cccd === updatedMember.cccd
+      );
       return {
         ...assoc,
-        members: (assoc.members || []).map((m) =>
-          m.cccd === updatedMember.cccd ? updatedMember : m
-        ),
+        members: matched
+          ? prevList.map((m) =>
+              m.id === updatedMember.id || m.cccd === updatedMember.cccd
+                ? { ...m, ...updatedMember }
+                : m
+            )
+          : [...prevList, updatedMember],
       };
     });
-    const synced = assignMemberRoleInAssociation(
+    const roleSynced = assignMemberRoleInAssociation(
       baseNext,
       assocId,
       updatedMember.cccd,
@@ -146,7 +162,12 @@ export default function PartyPage({
         decisionDate: updatedMember.decisionDate,
       }
     );
-    saveAssocs(synced);
+    const contactSynced = syncMemberContactAcrossAssociations(roleSynced, updatedMember, {
+      previousCccd: prevMember?.cccd,
+      previousName: prevMember?.fullName,
+      allowEmptyPhone: true,
+    });
+    saveAssocs(contactSynced);
   };
 
   const handleRemoveMember = (assocId: string, memberCccd: string) => {

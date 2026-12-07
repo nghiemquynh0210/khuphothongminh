@@ -5,6 +5,9 @@ export interface Resident {
   birthDate: string;
   cccd: string;
   phone: string;
+  email?: string;
+  zaloUserId?: string;
+  anttTags?: string;
   status: "Thường trú" | "Tạm trú" | "Tạm vắng";
   occupation: string;
   address: string;
@@ -447,6 +450,7 @@ export interface CommunityEvent {
   expectedAttendees: number;
   description: string;
   imageUrl?: string;
+  youtubeUrl?: string;
 }
 
 export interface NewsLinkAttachment {
@@ -475,6 +479,7 @@ export interface LocalNews {
     size?: string;
   };
   links?: NewsLinkAttachment[];
+  youtubeUrl?: string;
   zaloArticleId?: string;
   zaloLinkView?: string;
   isFromZalo?: boolean;
@@ -564,6 +569,9 @@ export interface AssociationMember {
   phone?: string;
   email?: string;
   position?: string;
+  address?: string;
+  workplace?: string;
+  notes?: string;
   zaloUserId?: string;
   zaloDisplayName?: string;
   isLinkedZalo?: boolean;
@@ -781,6 +789,8 @@ export interface LeadershipMember {
   group: "Cấp ủy Chi bộ" | "Ban Điều hành Khu phố" | "Công an khu vực" | "Đoàn thể";
   scope: string;
   phone?: string;
+  email?: string;
+  notes?: string;
   cccd?: string;
   assocId?: string;
   avatar?: string;
@@ -789,6 +799,7 @@ export interface LeadershipMember {
   isHighlight?: boolean;
   isTopLeader?: boolean;
   protocolRank?: number;
+  isCustomPortalLeader?: boolean;
 }
 
 export interface AssociationLeaderSummary {

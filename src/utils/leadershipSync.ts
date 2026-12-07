@@ -883,10 +883,21 @@ export function deriveSystemLeadership(
         )
       : undefined;
 
-    const phone =
-      primary.member.phone && primary.member.phone !== "N/A"
-        ? primary.member.phone
-        : samePersonExisting?.phone;
+    const entryPhone = entries
+      .map((e) => e.member.phone)
+      .find((p) => typeof p === "string" && p.trim() && p.trim() !== "N/A");
+    const entryEmail = entries
+      .map((e) => e.member.email)
+      .find((v) => typeof v === "string" && v.trim());
+    const entryAvatar = entries
+      .map((e) => e.member.avatar)
+      .find((v) => typeof v === "string" && v.trim());
+    const entryNotes = entries
+      .map((e) => e.member.notes)
+      .find((v) => typeof v === "string" && v.trim());
+
+    const phone = entryPhone || samePersonExisting?.phone;
+    const email = entryEmail || samePersonExisting?.email;
 
     derived.push({
       id: samePersonExisting?.id || samePositionExisting?.id || `LD-${String(seq).padStart(2, "0")}`,
@@ -896,9 +907,11 @@ export function deriveSystemLeadership(
       group: primary.group,
       scope: samePersonExisting?.scope || primary.defaultScope,
       phone,
+      email,
+      notes: entryNotes || samePersonExisting?.notes,
       cccd: primary.member.cccd,
       assocId: primary.assocId,
-      avatar: primary.member.avatar || samePersonExisting?.avatar,
+      avatar: entryAvatar || samePersonExisting?.avatar,
       description: samePersonExisting?.description || primary.defaultDesc,
       schedule:
         samePersonExisting?.schedule ||
@@ -934,7 +947,130 @@ export function deriveSystemLeadership(
     }
   }
 
+  // Bảo toàn các cán bộ bổ sung thủ công trên Cổng (rank >= 9 hoặc gắn cờ isCustomPortalLeader)
+  const derivedNameKeys = new Set(derived.map((d) => normText(d.name)));
+  for (const ex of existingLeadership) {
+    if (!ex?.name || !ex.name.trim()) continue;
+    const nameKey = normText(ex.name);
+    if (derivedNameKeys.has(nameKey)) continue;
+    const rank = getLeadershipProtocolRank(ex.role, ex.subRole, ex.group);
+    if (ex.isCustomPortalLeader || rank >= 9) {
+      derived.push({
+        ...ex,
+        isHighlight: false,
+        isTopLeader: false,
+        protocolRank: rank,
+        isCustomPortalLeader: true,
+      });
+      derivedNameKeys.add(nameKey);
+    }
+  }
+
   return enforcePartySecretaryFirst(derived);
+}
+
+/**
+ * Đồng bộ thông tin liên hệ & hồ sơ cá nhân của 1 cán bộ/hội viên (SĐT, email, ngày sinh,
+ * ảnh đại diện, nơi công tác, địa chỉ, ghi chú, Zalo UID) trên TẤT CẢ các Chi hội mà cán bộ đó kiêm nhiệm,
+ * tránh tình trạng SĐT mới ở Ban Điều hành bị ghi đè bởi SĐT cũ ở Chi bộ Đảng khi nạp lại.
+ */
+export function syncMemberContactAcrossAssociations(
+  associations: Association[],
+  updated: Partial<AssociationMember> & { fullName?: string; cccd?: string },
+  options?: {
+    previousCccd?: string;
+    previousName?: string;
+    allowEmptyPhone?: boolean;
+  }
+): Association[] {
+  const realCccds = new Set<string>();
+  const addRealCccd = (val?: string) => {
+    const s = String(val || "").trim();
+    if (s && !s.startsWith("KP3_") && !s.startsWith("MOCK_") && s !== "N/A") {
+      realCccds.add(s);
+    }
+  };
+  addRealCccd(updated.cccd);
+  addRealCccd(options?.previousCccd);
+
+  const nameKeys = new Set<string>();
+  if (updated.fullName && updated.fullName.trim()) {
+    nameKeys.add(normText(updated.fullName));
+  }
+  if (options?.previousName && options.previousName.trim()) {
+    nameKeys.add(normText(options.previousName));
+  }
+
+  if (realCccds.size === 0 && nameKeys.size === 0) {
+    return associations;
+  }
+
+  const matchesMember = (m: AssociationMember) => {
+    const mc = String(m.cccd || "").trim();
+    if (mc && realCccds.has(mc)) return true;
+    if (m.fullName && nameKeys.has(normText(m.fullName))) return true;
+    return false;
+  };
+
+  const nextAssocs = associations.map((assoc) => {
+    let changed = false;
+    const nextMembers = (assoc.members || []).map((m) => {
+      if (!matchesMember(m)) return m;
+      changed = true;
+      const patched: AssociationMember = { ...m };
+
+      if (updated.phone !== undefined) {
+        const cleanPhone = String(updated.phone || "").trim();
+        if (cleanPhone && cleanPhone !== "N/A") {
+          patched.phone = cleanPhone;
+        } else if (options?.allowEmptyPhone) {
+          patched.phone = "";
+        }
+      }
+      if (updated.email !== undefined) {
+        patched.email = String(updated.email || "").trim() || undefined;
+      }
+      if (updated.birthDate !== undefined && String(updated.birthDate).trim()) {
+        patched.birthDate = String(updated.birthDate).trim();
+      }
+      if (updated.avatar !== undefined && String(updated.avatar).trim()) {
+        patched.avatar = String(updated.avatar).trim();
+      }
+      if (updated.workplace !== undefined) {
+        patched.workplace = String(updated.workplace || "").trim() || undefined;
+      }
+      if (updated.address !== undefined) {
+        patched.address = String(updated.address || "").trim() || undefined;
+      }
+      if (updated.notes !== undefined) {
+        patched.notes = String(updated.notes || "").trim() || undefined;
+      }
+      if (updated.zaloUserId !== undefined) {
+        patched.zaloUserId = String(updated.zaloUserId || "").trim() || undefined;
+      }
+      if (updated.zaloDisplayName !== undefined) {
+        patched.zaloDisplayName = String(updated.zaloDisplayName || "").trim() || undefined;
+      }
+      if (updated.isLinkedZalo !== undefined) {
+        patched.isLinkedZalo = updated.isLinkedZalo;
+      }
+      if (updated.cccd && !updated.cccd.startsWith("KP3_") && updated.cccd !== "N/A") {
+        // Nâng cấp CCCD tổng hợp cũ lên CCCD thực khi đã có
+        if (!patched.cccd || patched.cccd.startsWith("KP3_") || patched.cccd === options?.previousCccd) {
+          patched.cccd = updated.cccd.trim();
+        }
+      }
+      return patched;
+    });
+
+    if (!changed) return assoc;
+    return normalizeSingleAssociation({
+      ...assoc,
+      members: nextMembers,
+    });
+  });
+
+  return sortAssociationsAndMembers(nextAssocs);
 }
 
 /**
@@ -977,7 +1113,11 @@ export function syncPortalLeaderChangeToAssociations(
             ? "ASC_MT"
             : rank === 8
               ? "ASC_ANTT"
-              : undefined);
+              : leader.group === "Ban Điều hành Khu phố"
+                ? "ASC_BDH"
+                : leader.group === "Cấp ủy Chi bộ"
+                  ? "ASC_DANG"
+                  : undefined);
 
     if (!targetAssocId) continue;
 
@@ -1019,7 +1159,18 @@ export function syncPortalLeaderChangeToAssociations(
           ...nextMembers[existingIdx],
           fullName: leader.name,
           role: targetRoleInAssoc,
-          phone: leader.phone || nextMembers[existingIdx].phone,
+          phone:
+            leader.phone !== undefined
+              ? leader.phone.trim()
+              : nextMembers[existingIdx].phone,
+          email:
+            leader.email !== undefined
+              ? leader.email.trim() || undefined
+              : nextMembers[existingIdx].email,
+          notes:
+            leader.notes !== undefined
+              ? leader.notes.trim() || undefined
+              : nextMembers[existingIdx].notes,
           avatar: leader.avatar || nextMembers[existingIdx].avatar,
         };
       } else {
@@ -1030,13 +1181,17 @@ export function syncPortalLeaderChangeToAssociations(
               : m
           );
         }
-        const syntheticCccd = `KP3_${assoc.id}_${normText(leader.name).replace(/\s+/g, "_").slice(0, 12)}`;
+        const syntheticCccd =
+          leader.cccd ||
+          `KP3_${assoc.id}_${normText(leader.name).replace(/\s+/g, "_").slice(0, 12)}`;
         nextMembers.unshift({
           id: `M_${Date.now().toString().slice(-6)}`,
           fullName: leader.name,
           role: targetRoleInAssoc,
           cccd: syntheticCccd,
-          phone: leader.phone || "N/A",
+          phone: leader.phone?.trim() || "",
+          email: leader.email?.trim() || undefined,
+          notes: leader.notes?.trim() || undefined,
           avatar: leader.avatar,
           joinDate: new Date().toLocaleDateString("vi-VN"),
         });
@@ -1047,6 +1202,20 @@ export function syncPortalLeaderChangeToAssociations(
         members: nextMembers,
       });
     });
+
+    // Đồng bộ SĐT / email / ảnh / ghi chú của cán bộ sang tất cả các Chi hội khác mà cán bộ kiêm nhiệm
+    nextAssocs = syncMemberContactAcrossAssociations(
+      nextAssocs,
+      {
+        fullName: leader.name,
+        cccd: leader.cccd,
+        phone: leader.phone,
+        email: leader.email,
+        avatar: leader.avatar,
+        notes: leader.notes,
+      },
+      { allowEmptyPhone: leader.phone !== undefined }
+    );
   }
 
   return sortAssociationsAndMembers(nextAssocs);

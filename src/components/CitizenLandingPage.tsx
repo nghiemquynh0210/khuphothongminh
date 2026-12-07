@@ -15,6 +15,7 @@ import {
   MessageCircle,
   MessageSquare,
   Newspaper,
+  PlayCircle,
   Plus,
   Search,
   Settings,
@@ -47,6 +48,7 @@ import CitizenQuickServices from "./landing/CitizenQuickServices";
 import CitizenReflectionSection from "./landing/CitizenReflectionSection";
 import CitizenScheduleSection from "./landing/CitizenScheduleSection";
 import { NewsNewspaperFeed } from "./news/NewsNewspaperFeed";
+import { hasYouTubeVideo } from "./news/newsHelpers";
 import {
   DEFAULT_LANDING_CONFIG,
   LandingRoute,
@@ -843,22 +845,29 @@ export default function CitizenLandingPage({
                       onClick={() => setEventDetail(ev)}
                       className="text-left space-y-2.5 cursor-pointer w-full"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge
-                          variant={
-                            ev.status === "Đang diễn ra"
-                              ? "success"
-                              : ev.status === "Sắp diễn ra"
-                              ? "secondary"
-                              : "outline"
-                          }
-                          className={cn(
-                            "font-semibold text-xs",
-                            ev.status === "Sắp diễn ra" && "bg-blue-50 text-gov-navy border-blue-200"
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Badge
+                            variant={
+                              ev.status === "Đang diễn ra"
+                                ? "success"
+                                : ev.status === "Sắp diễn ra"
+                                ? "secondary"
+                                : "outline"
+                            }
+                            className={cn(
+                              "font-semibold text-xs",
+                              ev.status === "Sắp diễn ra" && "bg-blue-50 text-gov-navy border-blue-200"
+                            )}
+                          >
+                            {ev.status}
+                          </Badge>
+                          {hasYouTubeVideo(ev) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                              <PlayCircle size={11} aria-hidden="true" /> Video
+                            </span>
                           )}
-                        >
-                          {ev.status}
-                        </Badge>
+                        </div>
                         <Badge variant="outline" className="font-mono text-slate-600 text-[11px] bg-slate-50 border-slate-200">
                           ~{ev.expectedAttendees} người
                         </Badge>

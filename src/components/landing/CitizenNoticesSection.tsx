@@ -1,6 +1,7 @@
 import React from "react";
-import { Bell, Clock, Edit2, Plus, Trash2 } from "lucide-react";
+import { Bell, Clock, Edit2, PlayCircle, Plus, Trash2 } from "lucide-react";
 import { LocalNews } from "../../types";
+import { hasYouTubeVideo } from "../news/newsHelpers";
 import { EmptyState, SectionHeader } from "./LandingCommon";
 import { btnGhost, Link, ROUTES } from "./landingConstants";
 
@@ -78,13 +79,20 @@ export default function CitizenNoticesSection({
                   >
                     <div className="space-y-2 min-w-0 text-left">
                       <div className="flex flex-wrap justify-between items-center gap-2 text-xs">
-                        <span
-                          className={`font-semibold px-2 py-0.5 rounded text-xs ${
-                            n.isPinned ? "bg-red-100 text-gov-danger font-bold" : "bg-blue-100 text-gov-navy"
-                          }`}
-                        >
-                          {n.isPinned ? "Ưu tiên" : n.category}
-                        </span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`font-semibold px-2 py-0.5 rounded text-xs ${
+                              n.isPinned ? "bg-red-100 text-gov-danger font-bold" : "bg-blue-100 text-gov-navy"
+                            }`}
+                          >
+                            {n.isPinned ? "Ưu tiên" : n.category}
+                          </span>
+                          {hasYouTubeVideo(n) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold">
+                              <PlayCircle size={11} aria-hidden="true" /> Video tuyên truyền
+                            </span>
+                          )}
+                        </div>
                         <span className="text-slate-600 flex items-center gap-1 font-mono text-xs shrink-0">
                           <Clock size={12} aria-hidden="true" /> {n.date}
                         </span>
