@@ -12,10 +12,12 @@ import { enforcePartySecretaryFirst } from "../../utils/leadershipSync";
 
 export interface CitizenLeadershipSectionProps {
   landingConfig?: LandingConfig;
+  headingAs?: "h1" | "h2";
 }
 
 export default function CitizenLeadershipSection({
   landingConfig = DEFAULT_LANDING_CONFIG,
+  headingAs = "h2",
 }: CitizenLeadershipSectionProps) {
   const [showAllAssociations, setShowAllAssociations] = useState(true);
   const [brokenAvatars, setBrokenAvatars] = useState<Record<string, boolean>>({});
@@ -44,6 +46,7 @@ export default function CitizenLeadershipSection({
         <SectionHeader
           icon={<ShieldCheck size={20} />}
           title="Cơ cấu tổ chức & cán bộ Khu phố 3"
+          as={headingAs}
         />
         <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {leaders.map((l, idx) => {
@@ -124,7 +127,7 @@ export default function CitizenLeadershipSection({
                     {l.phone && (
                       <a
                         href={`tel:${l.phone}`}
-                        className="font-mono font-bold text-gov-blue hover:text-gov-navy inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 ml-auto"
+                        className="font-mono font-bold text-gov-blue hover:text-gov-navy inline-flex items-center gap-1 min-h-[32px] min-w-[32px] px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 ml-auto"
                       >
                         <Phone size={12} aria-hidden="true" /> {l.phone}
                       </a>
@@ -196,7 +199,7 @@ export default function CitizenLeadershipSection({
                         <span className="text-slate-500">Liên hệ trực tiếp:</span>
                         <a
                           href={`tel:${assoc.headPhone}`}
-                          className="font-mono font-bold text-gov-blue hover:text-gov-navy inline-flex items-center gap-1"
+                          className="font-mono font-bold text-gov-blue hover:text-gov-navy inline-flex items-center gap-1 min-h-[32px] min-w-[32px] px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors"
                         >
                           <Phone size={11} aria-hidden="true" /> {assoc.headPhone}
                         </a>

@@ -734,7 +734,7 @@ export default function BusinessFormPage({
     const reader = new FileReader();
     reader.onload = async () => {
       const localDataUrl = (reader.result as string) || "";
-      let finalUrl = localDataUrl;
+      let finalUrl: string;
       try {
         finalUrl = await uploadFileToStorageBucket(
           file,

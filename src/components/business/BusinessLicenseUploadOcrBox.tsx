@@ -253,7 +253,7 @@ export const BusinessLicenseUploadOcrBox: React.FC<
 
       {/* Lightbox xem bản chụp Giấy phép KD */}
       {isPreviewOpen && giayPhepFile && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
           onClick={() => setIsPreviewOpen(false)}
         >

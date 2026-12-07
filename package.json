@@ -1,7 +1,7 @@
 {
   "name": "kp3-an-phu-management",
   "private": true,
-  "version": "1.0.0",
+  "version": "4.0.2",
   "type": "module",
   "engines": {
     "node": ">=20.0.0",
@@ -9,13 +9,13 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=build-server/server.cjs",
+    "build": "tsc --noEmit && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=build-server/server.cjs",
     "start": "node build-server/server.cjs",
-    "clean": "rm -rf dist build-server server.js coverage",
-    "lint": "tsc --noEmit && eslint . --ext .ts,.tsx",
+    "clean": "node -e \"const fs=require('fs');for(const p of ['dist','build-server','server.js','coverage'])fs.rmSync(p,{recursive:true,force:true})\"",
+    "lint": "tsc --noEmit && eslint .",
     "lint:ts": "tsc --noEmit",
-    "lint:eslint": "eslint . --ext .ts,.tsx",
-    "lint:fix": "eslint . --ext .ts,.tsx --fix",
+    "lint:eslint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx}\" \"api/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\" \"api/**/*.ts\"",
     "test": "tsx scripts/run-tests.ts",
@@ -25,7 +25,7 @@
     "test:coverage": "vitest run --coverage",
     "security:audit": "npm audit",
     "snapshot": "npx repomix",
-    "deploy": "npx vercel --prod --yes"
+    "deploy": "npm run lint:ts && npm run test:vitest && npm run build && npx vercel --prod --yes"
   },
   "dependencies": {
     "@animate-ui/react": "^2.4.2",

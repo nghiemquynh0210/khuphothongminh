@@ -5,28 +5,22 @@ import { Search, ShieldCheck, AlertTriangle, CheckCircle, Clock, Home, UserCheck
 
 export const LookupTab: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState("");
+  const [verifyFactor, setVerifyFactor] = useState("");
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [result, setResult] = useState<ResidentLookupResult | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const maskName = (name?: string) => {
-    if (!name) return "";
-    const parts = name.trim().split(" ");
-    if (parts.length <= 1) return parts[0];
-    return parts.slice(0, -1).join(" ") + " ***";
-  };
-
-  const maskIdCard = (id?: string) => {
-    if (!id || id.length < 8) return "Chưa cập nhật";
-    return id.slice(0, 4) + "******" + id.slice(-3);
-  };
-
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const q = searchTerm.trim();
-    if (!q) {
-      setErrorMsg("Vui lòng nhập số CCCD/Định danh hoặc Mã hộ gia đình.");
+    const cccdDigits = searchTerm.replace(/\D/g, "").trim();
+    const verifyDigits = verifyFactor.replace(/\D/g, "").trim();
+    if (cccdDigits.length !== 12) {
+      setErrorMsg("Vui lòng nhập chính xác 12 chữ số Thẻ Căn cước / CCCD.");
+      return;
+    }
+    if (verifyDigits.length !== 4) {
+      setErrorMsg("Vui lòng nhập 4 chữ số xác minh (Năm sinh hoặc 4 số cuối SĐT).");
       return;
     }
     setErrorMsg("");
@@ -41,7 +35,8 @@ export const LookupTab: React.FC = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "mini_app_lookup_resident",
-          query: q,
+          cccd: cccdDigits,
+          verifyFactor: verifyDigits,
         }),
       });
 
@@ -61,15 +56,13 @@ export const LookupTab: React.FC = () => {
           temporaryExpDate: json.data.temporaryExpDate,
           expiryStatus: json.data.expiryStatus,
           daysLeft: json.data.daysLeft,
-          householdCode: json.data.householdCode,
-          managementStatus: json.data.managementStatus,
         });
       } else {
         setResult({ found: false });
       }
     } catch (err: any) {
       console.error("Lookup error:", err);
-      setErrorMsg("Lỗi khi kết nối máy chủ CSDL Khu phố 3. Vui lòng thử lại sau.");
+      setErrorMsg(err?.message || "Lỗi khi kết nối máy chủ CSDL Khu phố 3. Vui lòng thử lại sau.");
     } finally {
       setLoading(false);
     }
@@ -95,13 +88,16 @@ export const LookupTab: React.FC = () => {
       {/* Search Input Box */}
       <form onSubmit={handleSearch} className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3">
         <div>
-          <label className="text-xs font-bold text-slate-700 block mb-1">
-            Số Thẻ Căn cước / CCCD (12 số) hoặc Mã hộ *
+          <label htmlFor="lookup-cccd" className="text-xs font-bold text-slate-700 block mb-1">
+            Số Thẻ Căn cước / CCCD (12 chữ số) *
           </label>
           <div className="relative">
             <input
+              id="lookup-cccd"
               type="text"
-              placeholder="Nhập 12 số CCCD để tra cứu..."
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="Nhập đủ 12 số CCCD..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="text-xs pl-8"
@@ -109,6 +105,23 @@ export const LookupTab: React.FC = () => {
             />
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           </div>
+        </div>
+
+        <div>
+          <label htmlFor="lookup-verify-factor" className="text-xs font-bold text-slate-700 block mb-1">
+            Xác minh yếu tố 2 (Năm sinh 4 số hoặc 4 số cuối SĐT) *
+          </label>
+          <input
+            id="lookup-verify-factor"
+            type="text"
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="VD: 1990 hoặc 4 số cuối SĐT"
+            value={verifyFactor}
+            onChange={(e) => setVerifyFactor(e.target.value)}
+            className="text-xs"
+            required
+          />
         </div>
 
         {errorMsg && (
@@ -140,7 +153,7 @@ export const LookupTab: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <UserCheck size={18} className="text-blue-600" />
                   <span className="text-xs font-bold text-slate-800">
-                    {maskName(result.fullName)}
+                    {result.fullName || "Cư dân KP3"}
                   </span>
                 </div>
                 <span
@@ -197,11 +210,7 @@ export const LookupTab: React.FC = () => {
                   <span className="font-mono font-bold text-slate-800">{result.idCardMasked}</span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-slate-50">
-                  <span className="text-slate-500">Mã sổ hộ gia đình:</span>
-                  <span className="font-mono text-slate-700">{result.householdCode || "Đang cập nhật"}</span>
-                </div>
-                <div className="flex justify-between py-1 border-b border-slate-50">
-                  <span className="text-slate-500">Địa chỉ cư trú tại KP3:</span>
+                  <span className="text-slate-500">Khu vực cư trú:</span>
                   <span className="text-slate-800 font-medium text-right max-w-[65%]">{result.address}</span>
                 </div>
                 {result.temporaryRegDate && (

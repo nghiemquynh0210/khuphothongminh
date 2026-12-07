@@ -56,10 +56,9 @@ import { ReportSelect } from "./reports/ReportSelect";
 import { InlineNotice } from "./ui/ConfirmModal";
 import { EmptyState } from "./ui/EmptyState";
 import { initialAdministrativeForms } from "../mockForms";
-import { initialNewsList } from "../mockData";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { AREA_SCOPES_KEY, loadPortalSetting, savePortalSetting } from "../utils/supabaseSync";
-import { loadAuditLogsFromCloud } from "../utils/auditLogger";
+import { loadAuditLogsFromCloud, recordAuditLog } from "../utils/auditLogger";
 import { DEFAULT_LANDING_CONFIG } from "./landing/landingConstants";
 import { PortalConfigSettings } from "./settings/PortalConfigSettings";
 import { ZaloOaNotificationHub } from "./settings/ZaloOaNotificationHub";
@@ -130,6 +129,81 @@ function classifyAuditCategory(rawAction: string, rawTarget: string): AuditActio
     return "Đổi nhân sự";
   }
   return "CRUD hồ sơ";
+}
+
+export interface NormalizedAuditLogRow {
+  id: string;
+  formattedTime: string;
+  actorLabel: string;
+  actorRole: string;
+  actionLabel: string;
+  category: AuditActionCategory;
+  targetLabel: string;
+  detailsLabel: string;
+}
+
+export function normalizeAuditLogEntry(raw: any, index = 0): NormalizedAuditLogRow {
+  const actionLabel = String(
+    raw?.actionTitle ||
+      raw?.action_title ||
+      raw?.actionLabel ||
+      raw?.action ||
+      raw?.actionType ||
+      raw?.type ||
+      "Thao tác hệ thống"
+  );
+  const targetLabel = String(
+    raw?.targetSummary ||
+      raw?.target_summary ||
+      raw?.target ||
+      raw?.targetName ||
+      raw?.resource ||
+      raw?.entity ||
+      raw?.module ||
+      "Hồ sơ Khu phố 3"
+  );
+  const detailsLabel = String(
+    raw?.details || raw?.description || raw?.note || raw?.summary || ""
+  );
+  const actorLabel = String(
+    raw?.actorName ||
+      raw?.actor_name ||
+      raw?.actor ||
+      raw?.userName ||
+      raw?.performedBy ||
+      raw?.email ||
+      "Cán bộ Ban Điều hành KP3"
+  );
+  const actorRole = String(raw?.actorRole || raw?.actor_role || raw?.role || "");
+  const rawTime = raw?.timestamp || raw?.createdAt || raw?.created_at || raw?.time || "";
+  let formattedTime = rawTime ? String(rawTime) : "Vừa xong";
+  if (rawTime) {
+    const parsedDate = new Date(rawTime);
+    if (!Number.isNaN(parsedDate.getTime())) {
+      formattedTime = parsedDate.toLocaleString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      });
+    }
+  }
+  const category = classifyAuditCategory(
+    `${actionLabel} ${raw?.category || ""}`,
+    `${targetLabel} ${detailsLabel}`
+  );
+  return {
+    id: String(raw?.id || `AUDIT-${index}`),
+    formattedTime,
+    actorLabel,
+    actorRole,
+    actionLabel,
+    category,
+    targetLabel,
+    detailsLabel,
+  };
 }
 
 function isMockDemoRegistration(reg: PendingRegistration): boolean {
@@ -208,7 +282,7 @@ export default function SettingsAndPermissions({
   onAddForm,
   onUpdateForm,
   onDeleteForm,
-  newsList = initialNewsList,
+  newsList = [],
   onAddNews: _onAddNews,
   onUpdateNews: _onUpdateNews,
   onDeleteNews: _onDeleteNews,
@@ -283,6 +357,10 @@ export default function SettingsAndPermissions({
   }, []);
 
   const handleTogglePersistentPermission = (key: string) => {
+    if (isAdmin === false) {
+      showNewsToast("Chỉ Quản trị viên (Admin) mới được phép thay đổi phân quyền Cổng Cư dân.", "error");
+      return;
+    }
     const currentAllowed = persistedPermissions[key] ?? residentPermissions[key] ?? false;
     const nextAllowed = !currentAllowed;
     const nextMap = {
@@ -298,6 +376,13 @@ export default function SettingsAndPermissions({
     }
     savePortalSetting("resident_permissions", nextMap, true);
     onTogglePermission(key);
+    recordAuditLog({
+      actorName: currentUser?.fullName || "Quản trị viên KP3",
+      actorRole: "Quản trị viên (Admin)",
+      category: "STAFF_APPROVAL",
+      actionTitle: `${nextAllowed ? "Mở" : "Khóa"} quyền hiển thị Cổng Cư dân: ${key}`,
+      targetSummary: `Phân hệ ${key} -> ${nextAllowed ? "Cho phép" : "Giới hạn"}`,
+    });
     showNewsToast(
       `Đã ${nextAllowed ? "mở quyền xem" : "khóa quyền xem"} cho Cổng Cư dân và lưu bền vững lên Supabase.`,
       "success"
@@ -338,13 +423,28 @@ export default function SettingsAndPermissions({
     const nextCloud = cloudPendingRegistrations.filter((r) => r.id !== reg.id);
     setCloudPendingRegistrations(nextCloud);
     savePortalSetting("pending_resident_registrations", nextCloud, false);
+    recordAuditLog({
+      actorName: currentUser?.fullName || "Quản trị viên KP3",
+      actorRole: "Quản trị viên (Admin)",
+      category: "STAFF_APPROVAL",
+      actionTitle: "Phê duyệt hồ sơ đăng ký cư dân trực tuyến",
+      targetSummary: `${reg.fullName} (Mã ${reg.id}, Hộ ${reg.householdId || "N/A"})`,
+    });
     onApproveRegistration(reg);
   };
 
   const handleRejectRealRegistration = (id: string) => {
+    const targetReg = realPendingRegistrations.find((r) => r.id === id);
     const nextCloud = cloudPendingRegistrations.filter((r) => r.id !== id);
     setCloudPendingRegistrations(nextCloud);
     savePortalSetting("pending_resident_registrations", nextCloud, false);
+    recordAuditLog({
+      actorName: currentUser?.fullName || "Quản trị viên KP3",
+      actorRole: "Quản trị viên (Admin)",
+      category: "STAFF_APPROVAL",
+      actionTitle: "Từ chối hồ sơ đăng ký cư dân trực tuyến",
+      targetSummary: targetReg ? `${targetReg.fullName} (Mã ${id})` : `Mã hồ sơ ${id}`,
+    });
     onRejectRegistration(id);
   };
 
@@ -375,50 +475,9 @@ export default function SettingsAndPermissions({
   }, [activeSubTab]);
 
   const normalizedAuditLogs = useMemo(() => {
-    return (auditLogs || []).map((raw: any, index: number) => {
-      const actionLabel = String(
-        raw?.actionLabel || raw?.action || raw?.actionType || raw?.type || "Thao tác hệ thống"
-      );
-      const targetLabel = String(
-        raw?.target || raw?.targetName || raw?.resource || raw?.entity || raw?.module || "Hồ sơ Khu phố 3"
-      );
-      const detailsLabel = String(
-        raw?.details || raw?.description || raw?.note || raw?.summary || ""
-      );
-      const actorLabel = String(
-        raw?.actorName || raw?.actor || raw?.userName || raw?.performedBy || raw?.email || "Cán bộ Ban Điều hành KP3"
-      );
-      const actorRole = String(raw?.actorRole || raw?.role || "");
-      const rawTime = raw?.timestamp || raw?.createdAt || raw?.created_at || raw?.time || "";
-      let formattedTime = rawTime ? String(rawTime) : "Vừa xong";
-      if (rawTime) {
-        const parsedDate = new Date(rawTime);
-        if (!Number.isNaN(parsedDate.getTime())) {
-          formattedTime = parsedDate.toLocaleString("vi-VN", {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            day: "2-digit",
-            month: "2-digit",
-            year: "numeric",
-          });
-        }
-      }
-      const category = classifyAuditCategory(
-        `${actionLabel} ${raw?.category || ""}`,
-        `${targetLabel} ${detailsLabel}`
-      );
-      return {
-        id: String(raw?.id || `AUDIT-${index}`),
-        formattedTime,
-        actorLabel,
-        actorRole,
-        actionLabel,
-        category,
-        targetLabel,
-        detailsLabel,
-      };
-    });
+    return (auditLogs || []).map((raw: any, index: number) =>
+      normalizeAuditLogEntry(raw, index)
+    );
   }, [auditLogs]);
 
   const filteredAuditLogs = useMemo(() => {
@@ -442,8 +501,19 @@ export default function SettingsAndPermissions({
   }, [landingConfig]);
 
   const handleSaveLandingConfig = (next: LandingConfig) => {
+    if (isAdmin === false) {
+      showNewsToast("Chỉ Quản trị viên (Admin) mới được phép cập nhật cấu hình Cổng thông tin.", "error");
+      return;
+    }
     setLocalLandingConfig(next);
     onUpdateLandingConfig?.(next);
+    recordAuditLog({
+      actorName: currentUser?.fullName || "Quản trị viên KP3",
+      actorRole: "Quản trị viên (Admin)",
+      category: "LEADERSHIP_CHANGE",
+      actionTitle: "Cập nhật cấu hình Cổng thông tin Cư dân",
+      targetSummary: next.siteTitle || "landing_config",
+    });
   };
 
   // Supabase Cadre Approval & Staff Directory state
@@ -584,6 +654,19 @@ export default function SettingsAndPermissions({
         } else {
           await fetchStaffProfiles(false);
         }
+
+        const actionTitleMap = {
+          approve: "Phê duyệt kích hoạt tài khoản Cán bộ",
+          reject: "Từ chối hồ sơ đăng ký Cán bộ",
+          revoke: "Thu hồi quyền truy cập Cán bộ",
+        };
+        recordAuditLog({
+          actorName: currentUser?.fullName || "Quản trị viên KP3",
+          actorRole: "Quản trị viên (Admin)",
+          category: "STAFF_APPROVAL",
+          actionTitle: actionTitleMap[action],
+          targetSummary: `${cadre.full_name || cadre.email} (${cadre.email || cadre.id})`,
+        });
 
         if (action === "approve") {
           showNewsToast(
@@ -743,6 +826,10 @@ export default function SettingsAndPermissions({
   });
 
   const handleToggleAreaScope = (zoneId: string, zoneName: string) => {
+    if (isAdmin === false) {
+      showNewsToast("Chỉ Quản trị viên (Admin) mới có quyền điều chỉnh phạm vi địa bàn.", "error");
+      return;
+    }
     const currentGroup = areaScopesByGroup[selectedScopeGroup] || {};
     const nextGroup = { ...currentGroup, [zoneId]: !(currentGroup[zoneId] ?? true) };
     const nextAll = { ...areaScopesByGroup, [selectedScopeGroup]: nextGroup };
@@ -751,12 +838,23 @@ export default function SettingsAndPermissions({
       localStorage.setItem(AREA_SCOPES_STORAGE_KEY, JSON.stringify(nextAll));
     } catch {}
     savePortalSetting(AREA_SCOPES_KEY, nextAll, false);
+    recordAuditLog({
+      actorName: currentUser?.fullName || "Quản trị viên KP3",
+      actorRole: "Quản trị viên (Admin)",
+      category: "STAFF_APPROVAL",
+      actionTitle: `${nextGroup[zoneId] ? "Mở" : "Khóa"} phạm vi địa bàn (${selectedScopeGroup})`,
+      targetSummary: zoneName,
+    });
     showNewsToast(
       `Đã ${(nextGroup[zoneId] ? "bật" : "khóa")} phạm vi ${zoneName} cho nhóm quyền đang chọn.`
     );
   };
 
   const handleSetAllAreaScope = (enabled: boolean) => {
+    if (isAdmin === false) {
+      showNewsToast("Chỉ Quản trị viên (Admin) mới có quyền điều chỉnh phạm vi địa bàn.", "error");
+      return;
+    }
     const nextGroup: Record<string, boolean> = {};
     KP3_OPERATIONAL_ZONES.forEach((zone) => {
       nextGroup[zone.id] = enabled;

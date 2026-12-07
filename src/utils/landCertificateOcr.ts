@@ -42,7 +42,7 @@ export function parseLandCertificateText(text: string): LandCertificateOcrResult
     /(?:Tờ\s*bản\s*đồ\s*(?:số)?|Tờ\s*BĐ)\s*[:;]?\s*([0-9]+)/i
   );
   const soThuaMatch = text.match(
-    /(?:Thửa\s*đất\s*(?:số)?|Thửa)\s*[:;]?\s*([0-9]+[A-Za-z0-9\-]*)/i
+    /(?:Thửa\s*đất\s*(?:số)?|Thửa)\s*[:;]?\s*([0-9]+[A-Za-z0-9-]*)/i
   );
   const dienTichMatch = text.match(
     /(?:Diện\s*tích)\s*[:;]?\s*([0-9]+(?:[.,][0-9]+)?)\s*(?:m2|m²)/i
@@ -57,7 +57,7 @@ export function parseLandCertificateText(text: string): LandCertificateOcrResult
     /(?:Số\s*phát\s*hành|Số\s*seri|Số\s*GCN|Số\s*hiệu)\s*[:;]?\s*([A-Z]{2}\s*[0-9]+)/i
   );
   const soVaoSoMatch = text.match(
-    /(?:Số\s*vào\s*sổ(?:\s*cấp\s*GCN)?)\s*[:;]?\s*([A-Z0-9\/\-]+)/i
+    /(?:Số\s*vào\s*sổ(?:\s*cấp\s*GCN)?)\s*[:;]?\s*([A-Z0-9/-]+)/i
   );
   const diaChiMatch = text.match(
     /(?:Địa\s*chỉ(?:\s*thửa\s*đất)?)\s*[:;]?\s*([^\n;]+)/i

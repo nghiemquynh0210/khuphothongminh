@@ -1,16 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, Suspense, Component, type ReactNode, type ErrorInfo } from "react";
 import {
-  initialResidents,
-  initialHouseholds,
-  initialBusinesses,
-  initialReports,
-  initialPartyMembers,
-  initialWelfareRecipients,
-  initialCommunityEvents,
-  initialFundContributions,
-  initialNewsList
-} from "./mockData";
-import {
   Resident,
   Household,
   Business,
@@ -61,9 +50,7 @@ import {
   normalizeFundKey,
 } from "./components/funds/fundCatalog";
 import { initialAdministrativeForms } from "./mockForms";
-import Sidebar from "./components/Sidebar";
 import { LoadingFade } from "./components/common/LoadingFade";
-import { QuickCommandModal } from "./components/common/QuickCommandModal";
 import { MobileSuperAppBar } from "./components/mobile/MobileSuperAppBar";
 import { loadStoredTasks, saveStoredTasks } from "./components/tasks/tasksData";
 import { KP3_OFFICIAL_BASELINE, createTaskFromReport } from "./utils/kp3Utils";
@@ -81,6 +68,13 @@ import {
   lazyWithChunkRetry,
   tryAutoReloadForStaleChunk,
 } from "./utils/chunkReloadRecovery";
+
+const Sidebar = lazyWithChunkRetry(() => import("./components/Sidebar"));
+const QuickCommandModal = lazyWithChunkRetry(() =>
+  import("./components/common/QuickCommandModal").then((m) => ({
+    default: m.QuickCommandModal,
+  }))
+);
 
 const Dashboard = lazyWithChunkRetry(() => import("./components/Dashboard"));
 const ResidentsPage = lazyWithChunkRetry(() => import("./page/ResidentsPage"));
@@ -107,6 +101,8 @@ import {
   getDashboardExtensionPath,
   getProtectedStaffTab,
   getTabFromDashboardPath,
+  hasMalformedUriEncoding,
+  isKnownPublicRoute,
   isProtectedPath,
   Link
 } from "./routes";
@@ -255,40 +251,28 @@ export default function App() {
     phone?: string;
   } | null>(PUBLIC_CITIZEN_USER);
 
-  const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>([
-    {
-      id: "REG-001",
-      fullName: "Trần Minh Tâm",
-      gender: "Nam",
-      birthDate: "14/05/1998",
-      cccd: "079200114567",
-      phone: "0934455667",
-      status: "Thường trú",
-      occupation: "Kỹ sư phần mềm",
-      address: "42 Lương Định Của, Phường An Phú",
-      householdId: "HK-301",
-      relationToOwner: "Con",
-      coordinates: "10°56'07.5\"N 106°44'38.0\"E",
-      avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150"
-    },
-    {
-      id: "REG-002",
-      fullName: "Lê Thị Hồng Sâm",
-      gender: "Nữ",
-      birthDate: "20/11/1992",
-      cccd: "079305128912",
-      phone: "0886677889",
-      status: "Tạm trú",
-      occupation: "Nhân viên văn phòng",
-      address: "Hẻm 30 Lương Định Của",
-      householdId: "HK-302",
-      relationToOwner: "Vợ",
-      coordinates: "10°56'09.1\"N 106°44'36.5\"E",
-      avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150"
+  const [pendingRegistrations, setPendingRegistrations] = useState<PendingRegistration[]>(() => {
+    try {
+      const saved = localStorage.getItem("kp3_pending_registrations_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
     }
-  ]);
+    return [];
+  });
 
-  const [residentPermissions, setResidentPermissions] = useState<Record<string, boolean>>({
+  useEffect(() => {
+    try {
+      localStorage.setItem("kp3_pending_registrations_v1", JSON.stringify(pendingRegistrations));
+    } catch {
+      // ignore
+    }
+  }, [pendingRegistrations]);
+
+  const DEFAULT_RESIDENT_PERMISSIONS: Record<string, boolean> = {
     dashboard: true,
     forms: true,
     residents: false,
@@ -304,7 +288,30 @@ export default function App() {
     cultural: true,
     finance: true,
     plan: true,
+  };
+
+  const [residentPermissions, setResidentPermissions] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = localStorage.getItem("kp3_resident_permissions_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object") {
+          return { ...DEFAULT_RESIDENT_PERMISSIONS, ...parsed };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_RESIDENT_PERMISSIONS;
   });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("kp3_resident_permissions_v1", JSON.stringify(residentPermissions));
+    } catch {
+      // ignore
+    }
+  }, [residentPermissions]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
     if (typeof window !== "undefined") {
@@ -344,15 +351,9 @@ export default function App() {
     setVerifiedStaff(session);
   };
   const [authChecked, setAuthChecked] = useState<boolean>(!isSupabaseConfigured);
-  const [residents, setResidents] = useState<Resident[]>(() =>
-    isSupabaseConfigured ? [] : initialResidents
-  );
-  const [households, setHouseholds] = useState<Household[]>(() =>
-    isSupabaseConfigured ? [] : initialHouseholds
-  );
-  const [businesses, setBusinesses] = useState<Business[]>(() =>
-    isSupabaseConfigured ? [] : initialBusinesses
-  );
+  const [residents, setResidents] = useState<Resident[]>([]);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
   const [reports, setReports] = useState<FieldReport[]>(() => {
     try {
       const saved = localStorage.getItem(REPORT_STORAGE_KEY);
@@ -363,15 +364,99 @@ export default function App() {
         }
       }
     } catch {}
-    return initialReports.map((item) => normalizeReport(item));
+    return [];
   });
-  const [partyMembers] = useState<PartyMember[]>(initialPartyMembers);
+  const [partyMembers, setPartyMembers] = useState<PartyMember[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>(() =>
     isSupabaseConfigured ? [] : loadStoredTasks()
   );
   const [allSchedules, setAllSchedules] = useState<ScheduleEvent[]>([]);
   const [publicSchedules, setPublicSchedules] = useState<ScheduleEvent[]>([]);
   const [isDataLoading, setIsDataLoading] = useState(false);
+
+  // Declared above effects/callbacks to avoid temporal dead-zone / react-hooks/immutability errors
+  const [welfareRecipients, setWelfareRecipients] = useState<WelfareRecipient[]>(() => {
+    if (isSupabaseConfigured) return [];
+    try {
+      const saved = localStorage.getItem("kp3_welfare_recipients");
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return [];
+  });
+  const [communityEvents, setCommunityEvents] = useState<CommunityEvent[]>(() => {
+    try {
+      const saved = localStorage.getItem("kp3_community_events");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [associations, setAssociationsState] = useState<Association[]>(() =>
+    getStoredAssociations()
+  );
+  const [landingConfig, setLandingConfig] = useState<LandingConfig>(() => {
+    const initialAssocs = getStoredAssociations();
+    try {
+      const saved = localStorage.getItem(LANDING_CONFIG_STORAGE_KEY);
+      if (saved) {
+        const parsed = mergeLandingConfig(JSON.parse(saved));
+        return syncLandingConfigWithAssociations(parsed, initialAssocs);
+      }
+    } catch {}
+    return syncLandingConfigWithAssociations(DEFAULT_LANDING_CONFIG, initialAssocs);
+  });
+  const [fundContributions, setFundContributions] = useState<FundContribution[]>([]);
+  const [fundExpenditures, setFundExpenditures] = useState<FundExpenditure[]>(() => {
+    if (isSupabaseConfigured) return [];
+    try {
+      const saved = localStorage.getItem(FUND_EXPENDITURES_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return MOCK_INITIAL_EXPENDITURES;
+  });
+  const [administrativeForms, setAdministrativeForms] = useState<AdministrativeForm[]>(
+    initialAdministrativeForms
+  );
+  const [newsList, setNewsList] = useState<LocalNews[]>(() => {
+    try {
+      const saved = localStorage.getItem("kp3_local_news");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].imageUrl) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return [];
+  });
+
+  // Dynamic fallback hydration of demo mockData ONLY when Supabase is NOT configured (keeps 106kB mockData off public production bundle!)
+  useEffect(() => {
+    if (isSupabaseConfigured) return;
+    let cancelled = false;
+    void import("./mockData").then((mod) => {
+      if (cancelled) return;
+      setResidents((prev) => (prev.length > 0 ? prev : mod.initialResidents));
+      setHouseholds((prev) => (prev.length > 0 ? prev : mod.initialHouseholds));
+      setBusinesses((prev) => (prev.length > 0 ? prev : mod.initialBusinesses));
+      setReports((prev) =>
+        prev.length > 0 ? prev : mod.initialReports.map((item) => normalizeReport(item))
+      );
+      setPartyMembers((prev) => (prev.length > 0 ? prev : mod.initialPartyMembers));
+      setWelfareRecipients((prev) => (prev.length > 0 ? prev : mod.initialWelfareRecipients));
+      setCommunityEvents((prev) => (prev.length > 0 ? prev : mod.initialCommunityEvents));
+      setFundContributions((prev) => (prev.length > 0 ? prev : mod.initialFundContributions));
+      setNewsList((prev) => (prev.length > 0 ? prev : mod.initialNewsList));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleTasksChange = (nextTasks: TaskItem[]) => {
     syncTasksDiffToDb(tasks, nextTasks);
@@ -446,7 +531,6 @@ export default function App() {
   // Kiểm tra phiên đăng nhập Supabase Auth thực tế (khử trùng lặp truy vấn user_profiles)
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) {
-      setAuthChecked(true);
       return;
     }
 
@@ -506,12 +590,23 @@ export default function App() {
             role: "canbo",
             phone: activeStaff.phone,
           });
-          setActiveTab("cultural");
+          setActiveTab("dashboard");
           setCitizenSubView(null);
-          navigate(ROUTES.DASHBOARD_CULTURAL);
+          navigate(ROUTES.DASHBOARD);
           return;
         }
         setCurrentUser(null);
+        return;
+      }
+
+      if (hasMalformedUriEncoding(pathname)) {
+        if (isProtectedPath(pathname) && !activeStaff) {
+          setCurrentUser(null);
+          setCitizenSubView(null);
+          navigate(ROUTES.LOGIN, { replace: true });
+          return;
+        }
+        setCitizenSubView(null);
         return;
       }
 
@@ -850,7 +945,7 @@ export default function App() {
                     ? permanentMembers
                     : allMatched;
 
-                let owner = matchedResidents.find(r => {
+                const owner = matchedResidents.find(r => {
                   const rel = (r.relationToOwner || "").trim().toLowerCase();
                   return rel === "chủ hộ" || r.fullName.trim().toUpperCase() === h.ownerName.trim().toUpperCase();
                 }) || matchedResidents[0];
@@ -947,9 +1042,10 @@ export default function App() {
         };
 
         if (dbBusinesses && dbBusinesses.length > 0) {
+          const { initialBusinesses: mockBusinesses } = await import("./mockData");
           const loadedBusinesses: Business[] = dbBusinesses
             .map((b: any) => {
-              const matchedMock = initialBusinesses.find(ib =>
+              const matchedMock = mockBusinesses.find(ib =>
                 (ib.internalCode && ib.internalCode === b.internal_code) ||
                 ib.name.trim().toLowerCase() === b.name.trim().toLowerCase() ||
                 ib.id === b.id
@@ -987,7 +1083,7 @@ export default function App() {
             .filter((b) => !isDeletedBusiness(b));
 
           const existingCodes = new Set(loadedBusinesses.map(b => b.internalCode || b.name));
-          initialBusinesses.forEach(ib => {
+          mockBusinesses.forEach(ib => {
             if (isDeletedBusiness(ib)) return;
             const key = ib.internalCode || ib.name;
             if (!existingCodes.has(key)) {
@@ -1234,39 +1330,6 @@ export default function App() {
     };
   }, [authChecked, verifiedStaff?.userId]);
 
-  // New State variables for the 3 additional views
-  const [welfareRecipients, setWelfareRecipients] = useState<WelfareRecipient[]>(() => {
-    if (isSupabaseConfigured) return [];
-    try {
-      const saved = localStorage.getItem("kp3_welfare_recipients");
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return initialWelfareRecipients;
-  });
-  const [communityEvents, setCommunityEvents] = useState<CommunityEvent[]>(() => {
-    try {
-      const saved = localStorage.getItem("kp3_community_events");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return initialCommunityEvents;
-  });
-  const [associations, setAssociationsState] = useState<Association[]>(() =>
-    getStoredAssociations()
-  );
-  const [landingConfig, setLandingConfig] = useState<LandingConfig>(() => {
-    const initialAssocs = getStoredAssociations();
-    try {
-      const saved = localStorage.getItem(LANDING_CONFIG_STORAGE_KEY);
-      if (saved) {
-        const parsed = mergeLandingConfig(JSON.parse(saved));
-        return syncLandingConfigWithAssociations(parsed, initialAssocs);
-      }
-    } catch {}
-    return syncLandingConfigWithAssociations(DEFAULT_LANDING_CONFIG, initialAssocs);
-  });
   const keyLeaders = React.useMemo(
     () => extractKeyLeadersSummary(associations, landingConfig.leadership || []),
     [associations, landingConfig.leadership]
@@ -1365,38 +1428,6 @@ export default function App() {
     } catch {}
     saveLandingConfigToDb(finalLanding);
   };
-  const [fundContributions, setFundContributions] = useState<FundContribution[]>(() =>
-    isSupabaseConfigured ? [] : initialFundContributions
-  );
-  const [fundExpenditures, setFundExpenditures] = useState<FundExpenditure[]>(() => {
-    if (isSupabaseConfigured) return [];
-    try {
-      const saved = localStorage.getItem(FUND_EXPENDITURES_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return MOCK_INITIAL_EXPENDITURES;
-  });
-  const [administrativeForms, setAdministrativeForms] = useState<AdministrativeForm[]>(initialAdministrativeForms);
-  const [newsList, setNewsList] = useState<LocalNews[]>(() => {
-    try {
-      const saved = localStorage.getItem("kp3_local_news");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        // Automatically hydrate rich images and fields if old cache lacks imageUrl
-        if (Array.isArray(parsed) && parsed.length > 0 && !parsed[0].imageUrl) {
-          localStorage.setItem("kp3_local_news", JSON.stringify(initialNewsList));
-          return initialNewsList;
-        }
-        return parsed;
-      }
-      return initialNewsList;
-    } catch {
-      return initialNewsList;
-    }
-  });
 
   useEffect(() => {
     try {
@@ -2508,6 +2539,62 @@ export default function App() {
     navigate(ROUTES.LOGIN);
   };
 
+  // 0. TRANG 404 NOT FOUND CHO ĐƯỜNG DẪN KHÔNG TỒN TẠI (tránh soft-404 im lặng)
+  if (!isDashboardUrl && !citizenSubView && !isKnownPublicRoute(routePath)) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 font-sans">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg focus:border focus:border-slate-300"
+        >
+          Bỏ qua đến nội dung chính
+        </a>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="max-w-lg w-full bg-white rounded-2xl border border-slate-200 p-8 text-center shadow-sm space-y-5 outline-none"
+        >
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center mx-auto font-black text-2xl">
+            404
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl sm:text-2xl font-black text-slate-900">
+              Không tìm thấy trang yêu cầu
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Đường dẫn <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-xs">{routePath}</code> không tồn tại hoặc đã được di chuyển trên Cổng Dịch vụ Cư dân số Khu phố 3 An Phú.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCitizenSubView(null);
+                navigate(ROUTES.HOME, { replace: true });
+              }}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Home size={16} aria-hidden="true" />
+              <span>Về Trang chủ Cổng Cư dân</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentUser(null);
+                setCitizenSubView(null);
+                navigate(ROUTES.LOGIN);
+              }}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <LockKeyhole size={15} aria-hidden="true" />
+              <span>Cổng Cán bộ</span>
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   // 1. CỔNG NGƯỜI DÂN (LANDING PAGE) LÀ TRANG CHỦ MẶC ĐỊNH (giữ quyền Admin sửa khi Cán bộ đang đăng nhập)
   if ((!isApprovedStaff || !isDashboardUrl) && !citizenSubView) {
     return (
@@ -2851,8 +2938,8 @@ export default function App() {
               updateVerifiedStaff(user.staffSession);
             }
             setCurrentUser(user);
-            setActiveTab("cultural");
-            navigate(ROUTES.DASHBOARD_CULTURAL);
+            setActiveTab("dashboard");
+            navigate(ROUTES.DASHBOARD);
           }}
           onRegisterSubmit={(newReg) => {
             setPendingRegistrations([newReg, ...pendingRegistrations]);
@@ -2872,57 +2959,63 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex font-sans">
-      {/* Sidebar Navigation */}
-      <Sidebar
-        activeTab={activeTab}
-        setActiveTab={(tab) => {
-          setActiveTab(tab);
-          navigate(getDashboardExtensionPath(tab));
-        }}
-        currentUser={displayCurrentUser || currentUser}
-        isAdmin={isAdmin}
-        staffRoleLabel={staffRoleLabel}
-        isCollapsed={isSidebarCollapsed}
-        onToggleCollapse={toggleSidebarCollapsed}
-        onLogout={() => {
-          clearSensitiveStaffLocalStorage();
-          clearSensitiveStaffState();
-          if (supabase) {
-            supabase.auth.signOut().catch(() => {});
-          }
-          updateVerifiedStaff(null);
-          setCurrentUser(null);
-          navigate(ROUTES.LOGIN);
-        }}
-        onSwitchRole={() => {
-          if (currentUser.role === "nguoidan") {
+      {/* Sidebar Navigation (Lazy-loaded for staff only — keeps vendor-motion off public landing!) */}
+      <Suspense fallback={null}>
+        <Sidebar
+          activeTab={activeTab}
+          setActiveTab={(tab) => {
+            setActiveTab(tab);
+            navigate(getDashboardExtensionPath(tab));
+          }}
+          currentUser={displayCurrentUser || currentUser}
+          isAdmin={isAdmin}
+          staffRoleLabel={staffRoleLabel}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={toggleSidebarCollapsed}
+          onLogout={() => {
+            clearSensitiveStaffLocalStorage();
+            clearSensitiveStaffState();
+            if (supabase) {
+              supabase.auth.signOut().catch(() => {});
+            }
+            updateVerifiedStaff(null);
             setCurrentUser(null);
-            setCitizenSubView(null);
             navigate(ROUTES.LOGIN);
-          } else {
-            // Giữ nguyên kp3_auth_user để Cán bộ Admin có thể chỉnh sửa trực tiếp trên Landing Page
-            setCitizenSubView(null);
-            navigate(ROUTES.HOME);
-          }
-        }}
-        residentPermissions={residentPermissions}
-      />
+          }}
+          onSwitchRole={() => {
+            if (currentUser.role === "nguoidan") {
+              setCurrentUser(null);
+              setCitizenSubView(null);
+              navigate(ROUTES.LOGIN);
+            } else {
+              // Giữ nguyên kp3_auth_user để Cán bộ Admin có thể chỉnh sửa trực tiếp trên Landing Page
+              setCitizenSubView(null);
+              navigate(ROUTES.HOME);
+            }
+          }}
+          residentPermissions={residentPermissions}
+        />
+      </Suspense>
 
-      <QuickCommandModal
-        isOpen={showCommandModal}
-        onClose={() => setShowCommandModal(false)}
-        isStaff={currentUser.role === "canbo"}
-        residents={residents}
-        households={households}
-        businesses={businesses}
-        reports={reports}
-        tasks={tasks}
-        onSelectTab={(tab) => {
-          setActiveTab(tab);
-          setCitizenSubView(null);
-          navigate(getDashboardExtensionPath(tab));
-        }}
-      />
+      {showCommandModal && (
+        <Suspense fallback={null}>
+          <QuickCommandModal
+            isOpen={showCommandModal}
+            onClose={() => setShowCommandModal(false)}
+            isStaff={currentUser.role === "canbo"}
+            residents={residents}
+            households={households}
+            businesses={businesses}
+            reports={reports}
+            tasks={tasks}
+            onSelectTab={(tab) => {
+              setActiveTab(tab);
+              setCitizenSubView(null);
+              navigate(getDashboardExtensionPath(tab));
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Main Content Area */}
       <div className={`flex-1 flex flex-col ${isSidebarCollapsed ? "lg:pl-20" : "lg:pl-60"} min-w-0 transition-all duration-300 bg-[#f8fafc]`}>

@@ -27,6 +27,8 @@ import { loadPortalSetting, savePortalSetting } from "../../utils/supabaseSync";
 import { getStaffAuthHeaders } from "../../utils/imageUpload";
 import { formatVNNumber } from "../../utils/numberFormat";
 import { recordAuditLog } from "../../utils/auditLogger";
+import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
+import { escapeHtml, sanitizeUrl } from "../../utils/sanitizeHtml";
 
 export interface PcccInfrastructurePoint {
   id: string;
@@ -279,8 +281,8 @@ export function FireSafetyAndHostelQrHub({
     }));
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bizRows), "CoSo_PCCC");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ptRows), "ToLienGia_DiemChuaChay");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(bizRows.map(sanitizeSpreadsheetRow)), "CoSo_PCCC");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ptRows.map(sanitizeSpreadsheetRow)), "ToLienGia_DiemChuaChay");
     const fileName = `Bao_cao_PCCC_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;
     XLSX.writeFile(wb, fileName);
 
@@ -333,11 +335,16 @@ export function FireSafetyAndHostelQrHub({
     if (!selectedHostel) return;
     const win = window.open("", "_blank", "width=720,height=900");
     if (!win) return;
+    const safeHostelName = escapeHtml(selectedHostel.name);
+    const safeHostelAddr = escapeHtml(
+      selectedHostel.address || "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh"
+    );
+    const safeQrSrc = escapeHtml(sanitizeUrl(qrImgSrc));
     win.document.write(`<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>Phiếu QR Khai Báo Lưu Trú — ${selectedHostel.name}</title>
+  <title>Phiếu QR Khai Báo Lưu Trú — ${safeHostelName}</title>
   <style>
     body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; text-align: center; }
     .box { border: 3px solid #047857; border-radius: 20px; padding: 28px; max-width: 520px; margin: 0 auto; }
@@ -353,9 +360,9 @@ export function FireSafetyAndHostelQrHub({
   <div class="box">
     <div class="sub">BAN ĐIỀU HÀNH & CÔNG AN KHU VỰC KHU PHỐ 3 • PHƯỜNG AN PHÚ</div>
     <h1>QUÉT MÃ QR KHAI BÁO LƯU TRÚ</h1>
-    <div class="hostel">${selectedHostel.name}</div>
-    <div class="addr">${selectedHostel.address || "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh"}</div>
-    <img src="${qrImgSrc}" alt="QR Khai báo lưu trú" onload="window.print()" />
+    <div class="hostel">${safeHostelName}</div>
+    <div class="addr">${safeHostelAddr}</div>
+    <img src="${safeQrSrc}" alt="QR Khai báo lưu trú" onload="window.print()" />
     <div class="guide">
       <strong>Hướng dẫn dành cho người mới đến thuê trọ / lưu trú:</strong><br/>
       1. Mở ứng dụng <strong>Zalo</strong> hoặc <strong>Camera điện thoại</strong> quét mã QR phía trên.<br/>

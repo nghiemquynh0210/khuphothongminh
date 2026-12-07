@@ -212,11 +212,39 @@ export function isSmallBusinessOrHostel(b: Business): boolean {
 }
 
 /**
+ * Neutralizes spreadsheet formula / DDE injection (CWE-1236 / BUG-038) by prefixing
+ * leading formula triggers (=, +, -, @, \t, \r) with a single quote.
+ */
+export function sanitizeSpreadsheetCell(value: unknown): string | number {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "number") return Number.isFinite(value) ? value : "";
+  const str = String(value);
+  if (/^[\t\r\n]*[=+\-@]|^[\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+/**
+ * Applies spreadsheet formula neutralization to every field in a row object prior to XLSX export.
+ */
+export function sanitizeSpreadsheetRow<T extends Record<string, unknown>>(
+  row: T
+): Record<string, string | number> {
+  const safe: Record<string, string | number> = {};
+  for (const [k, v] of Object.entries(row)) {
+    safe[k] = sanitizeSpreadsheetCell(v);
+  }
+  return safe;
+}
+
+/**
  * Exports any array of tabular rows to UTF-8 BOM CSV cleanly for Vietnamese Excel compatibility.
  */
 export function exportCsvUTF8(filename: string, headers: string[], rows: (string | number)[][]) {
   const escape = (cell: string | number) => {
-    const s = String(cell ?? "").replace(/"/g, '""');
+    const safeCell = sanitizeSpreadsheetCell(cell);
+    const s = String(safeCell).replace(/"/g, '""');
     return `"${s}"`;
   };
   const csvLines = [headers.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))];

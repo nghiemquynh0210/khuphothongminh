@@ -1,6 +1,15 @@
+import crypto from "node:crypto";
 import { applyApiCors } from "./_cors.js";
 
 const DEFAULT_SUPABASE_URL = "https://wjdgaobhipkgzveidtra.supabase.co";
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a, "utf8");
+  const bufB = Buffer.from(b, "utf8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 const BUILTIN_CADRE_ZALO_ALIASES: Record<string, { zaloUserId: string; fullName: string }> = {
   "nghiem xuan quynh": { zaloUserId: "8204901768555080728", fullName: "Nghiêm Xuân Quỳnh" },
@@ -811,6 +820,246 @@ async function checkAndDispatchDueRecurringReports(
   return sent;
 }
 
+function parseVnDateMs(raw?: string | null): number | null {
+  const clean = String(raw || "").trim();
+  if (!clean) return null;
+  if (clean.includes("/")) {
+    const parts = clean.split("/").map(Number);
+    if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+      return Date.UTC(parts[2], parts[1] - 1, parts[0]) - 7 * 3_600_000;
+    }
+  }
+  const parsed = Date.parse(clean);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function checkAndDispatchDue15dTempReminders(
+  supabaseUrl: string,
+  serviceRoleKey: string,
+  deadlineMs: number,
+  sharedCtx: SharedZaloRunCtx
+): Promise<{ processed: boolean; sent: number; dueCount: number }> {
+  if (deadlineMs - Date.now() <= 1200) {
+    return { processed: false, sent: 0, dueCount: 0 };
+  }
+  const nowMs = Date.now();
+  const vnNow = new Date(nowMs + 7 * 3_600_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const todayVnIso = `${vnNow.getUTCFullYear()}-${pad(vnNow.getUTCMonth() + 1)}-${pad(
+    vnNow.getUTCDate()
+  )}`;
+
+  const headers = {
+    apikey: serviceRoleKey,
+    Authorization: `Bearer ${serviceRoleKey}`,
+    Accept: "application/json",
+  };
+
+  const cfgVal =
+    sharedCtx.cfg ||
+    (await fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?key=eq.zalo_oa_config_v1&select=value`,
+      { headers },
+      deadlineMs,
+      2000
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => rows?.[0]?.value || {})
+      .catch(() => ({})));
+
+  if (cfgVal.autoRemind15dEnabled === false || cfgVal.lastAutoRemindDate === todayVnIso) {
+    return { processed: false, sent: 0, dueCount: 0 };
+  }
+
+  const thresholdDays = Math.min(60, Math.max(1, Number(cfgVal.remindDaysThreshold) || 15));
+
+  const [resRows, followerRows, logRows] = await Promise.all([
+    fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/residents?status=eq.${encodeURIComponent(
+        "Tạm trú"
+      )}&temporary_exp_date=not.is.null&select=id,full_name,cccd,phone,temporary_exp_date&limit=2000`,
+      { headers },
+      deadlineMs,
+      2500
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []),
+    fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?key=eq.zalo_oa_followers_v1&select=value`,
+      { headers },
+      deadlineMs,
+      2000
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []),
+    fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?key=eq.notification_dispatch_logs_v1&select=value`,
+      { headers },
+      deadlineMs,
+      2000
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .catch(() => []),
+  ]);
+
+  const residents: any[] = Array.isArray(resRows) ? resRows : [];
+  const followers: any[] = Array.isArray(followerRows?.[0]?.value) ? followerRows[0].value : [];
+  const existingLogs: any[] = Array.isArray(logRows?.[0]?.value) ? logRows[0].value : [];
+  const sentDedupe = new Set(
+    existingLogs.filter((l) => l?.status === "sent" && l?.dedupeKey).map((l) => String(l.dedupeKey))
+  );
+
+  const dueResidents: Array<{ id: string; fullName: string; cccd: string; phone: string; expDate: string; daysLeft: number }> = [];
+  for (const r of residents) {
+    const expMs = parseVnDateMs(r?.temporary_exp_date);
+    if (expMs === null) continue;
+    const daysLeft = Math.ceil((expMs - nowMs) / 86_400_000);
+    if (daysLeft >= 0 && daysLeft <= thresholdDays) {
+      dueResidents.push({
+        id: String(r.id || ""),
+        fullName: String(r.full_name || "Cư dân KP3").trim(),
+        cccd: String(r.cccd || "").replace(/\D/g, ""),
+        phone: String(r.phone || "").replace(/\D/g, ""),
+        expDate: String(r.temporary_exp_date || "").trim(),
+        daysLeft,
+      });
+    }
+  }
+
+  let accessToken = "";
+  let sent = 0;
+  const newLogs: any[] = [];
+
+  if (dueResidents.length > 0 && followers.length > 0 && deadlineMs - Date.now() > 1200) {
+    accessToken = await ensureValidZaloAccessToken(
+      cfgVal,
+      supabaseUrl,
+      headers,
+      deadlineMs,
+      sharedCtx
+    );
+  }
+
+  if (accessToken && dueResidents.length > 0) {
+    for (const item of dueResidents.slice(0, 25)) {
+      if (deadlineMs - Date.now() <= 900) break;
+      const dedupeKey = `temp_15d_auto:${item.id}:${item.expDate}`;
+      if (sentDedupe.has(dedupeKey)) continue;
+
+      const normName = normalizeSimpleName(item.fullName);
+      const matchedFollower = followers.find((f: any) => {
+        if (!f?.zaloUserId) return false;
+        const fCccd = String(f.cccd || "").replace(/\D/g, "");
+        const fPhone = String(f.phone || "").replace(/\D/g, "");
+        const fName = normalizeSimpleName(f.displayName);
+        return (
+          (item.cccd && fCccd && fCccd === item.cccd) ||
+          (item.phone && fPhone && fPhone.slice(-9) === item.phone.slice(-9)) ||
+          (normName.length >= 4 && fName === normName)
+        );
+      });
+
+      if (!matchedFollower?.zaloUserId) continue;
+
+      const textMsg = [
+        `📌 [NHẮC GIA HẠN TẠM TRÚ — KHU PHỐ 3 PHƯỜNG AN PHÚ]`,
+        `Kính gửi Anh/Chị ${item.fullName},`,
+        `Hồ sơ tạm trú tại Khu phố 3 sẽ đến hạn vào ngày ${item.expDate} (còn ${item.daysLeft} ngày).`,
+        `Đề nghị Anh/Chị chuẩn bị CCCD/VNeID mức 2 + Tờ khai CT01 để gia hạn kịp thời theo quy định.`,
+        `👉 Cổng Cư dân KP3: https://bdhkp3.vercel.app`,
+      ].join("\n");
+
+      const sendRes = await postZaloOaMessageWithRetry(
+        accessToken,
+        String(matchedFollower.zaloUserId),
+        textMsg,
+        cfgVal,
+        supabaseUrl,
+        headers,
+        deadlineMs
+      );
+      if (sendRes.updatedToken) {
+        accessToken = sendRes.updatedToken;
+        sharedCtx.accessToken = sendRes.updatedToken;
+      }
+      if (sendRes.ok) {
+        sent++;
+        sentDedupe.add(dedupeKey);
+      }
+      newLogs.push({
+        id: `NTF-15D-AUTO-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+        timestamp: new Date().toISOString(),
+        channel: sendRes.ok ? "zalo_oa" : "outbox_ready",
+        notificationType: "temp_residence_15d_reminder",
+        recipientName: item.fullName,
+        recipientRole: "citizen",
+        subject: `Tự động nhắc hạn tạm trú (${item.expDate}): ${item.fullName}`,
+        messagePreview: textMsg.slice(0, 240),
+        status: sendRes.ok ? "sent" : "failed",
+        detail: sendRes.detail,
+        ...(sendRes.ok ? { dedupeKey } : {}),
+        actorName: "Tự động nhắc tạm trú 15 ngày",
+      });
+    }
+  }
+
+  if (newLogs.length > 0) {
+    await fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          key: "notification_dispatch_logs_v1",
+          value: [...newLogs, ...existingLogs].slice(0, 250),
+          is_public: false,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+      deadlineMs,
+      2000
+    ).catch(() => {});
+  }
+
+  // Chỉ ghi nhận lastAutoRemindDate sau khi đã thực sự quét (và gửi nếu có token hợp lệ hoặc không có hồ sơ đến hạn)
+  if (dueResidents.length === 0 || accessToken) {
+    await fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+      {
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        },
+        body: JSON.stringify({
+          key: "zalo_oa_config_v1",
+          value: {
+            ...cfgVal,
+            oaId: cfgVal.oaId || "3124278810088361494",
+            oaName: cfgVal.oaName || "Ban Điều Hành Khu Phố 3 phường An Phú",
+            oaUrl: cfgVal.oaUrl || "https://zalo.me/bdhkhupho3",
+            appId: cfgVal.appId || "432932322782886593",
+            autoRemind15dEnabled: cfgVal.autoRemind15dEnabled !== false,
+            remindDaysThreshold: thresholdDays,
+            lastAutoRemindDate: todayVnIso,
+          },
+          is_public: false,
+          updated_at: new Date().toISOString(),
+        }),
+      },
+      deadlineMs,
+      2000
+    ).catch(() => {});
+  }
+
+  return { processed: true, sent, dueCount: dueResidents.length };
+}
+
 export default async function handler(req: any, res: any) {
   res?.setHeader?.(
     "Cache-Control",
@@ -854,12 +1103,20 @@ export default async function handler(req: any, res: any) {
   const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
   const cronHeaderSecret = String(req?.headers?.["x-kp3-cron-secret"] || "").trim();
   const hasCronHeader = Boolean(req?.headers?.["x-vercel-cron"]);
-  const isVercelCron = cronSecret
-    ? hasCronHeader && authHeader === `Bearer ${cronSecret}`
-    : hasCronHeader;
   const hasValidCronSecret = Boolean(
-    cronSecret && (authHeader === `Bearer ${cronSecret}` || cronHeaderSecret === cronSecret)
+    cronSecret &&
+      (timingSafeEqualStr(authHeader, `Bearer ${cronSecret}`) ||
+        timingSafeEqualStr(cronHeaderSecret, cronSecret))
   );
+
+  // Chống giả mạo x-vercel-cron:
+  // - Khi có CRON_SECRET: BẮT BUỘC khớp Bearer CRON_SECRET (không bao giờ tin x-vercel-cron đơn lẻ).
+  // - Khi có SUPABASE_SERVICE_ROLE_KEY (môi trường thật có khả năng gửi Zalo/ghi DB) mà thiếu CRON_SECRET: fail-closed, KHÔNG tin x-vercel-cron đơn lẻ!
+  // - Chỉ trong chế độ ping-chỉ-đọc cục bộ (không có serviceRoleKey lẫn cronSecret) mới chấp nhận header test để giữ nguyên tương thích unit test.
+  const isVercelCron = cronSecret
+    ? hasCronHeader && timingSafeEqualStr(authHeader, `Bearer ${cronSecret}`)
+    : !serviceRoleKey && hasCronHeader;
+
   const wantsMeetingProbe =
     String(req?.url || "").includes("check_meetings=1") ||
     String(req?.query?.check_meetings || "") === "1";
@@ -869,7 +1126,7 @@ export default async function handler(req: any, res: any) {
     if (isVercelCron || hasValidCronSecret) {
       isAuthorizedMeetingProbe = true;
     } else if (!cronSecret && !serviceRoleKey) {
-      // Môi trường local/unit test không có secret -> giữ nguyên hành vi kiểm thử ping DB
+      // Môi trường local/unit test không có secret & không có serviceRoleKey -> chỉ ping DB đọc-chỉ
       isAuthorizedMeetingProbe = true;
     } else if (serviceRoleKey && authHeader.toLowerCase().startsWith("bearer ")) {
       isAuthorizedMeetingProbe = await verifyKeepAliveStaffJwt(
@@ -945,13 +1202,16 @@ export default async function handler(req: any, res: any) {
     let meetingsCheckedToday = 0;
     let meetingsDueInWindow = 0;
     let reportsSent = 0;
+    let temp15dSent = 0;
 
     const sharedZaloCtx: SharedZaloRunCtx = {};
 
+    // CHỈ cho phép gửi nhắc lịch họp / báo cáo định kỳ khi yêu cầu đã được xác thực hợp lệ (isScheduledProbe === true)
+    // Tuyệt đối KHÔNG để GET /api/keepalive công khai ẩn danh kích hoạt gửi Zalo! (BUG-018)
     if (
       serviceRoleKey &&
-      overallDeadlineMs - Date.now() > 1500 &&
-      (isScheduledProbe || Date.now() - lastMeeting60mCheckAtMs >= MIN_MEETING_60M_CHECK_MS)
+      isScheduledProbe &&
+      overallDeadlineMs - Date.now() > 1500
     ) {
       lastMeeting60mCheckAtMs = Date.now();
       try {
@@ -995,7 +1255,7 @@ export default async function handler(req: any, res: any) {
         Date.now() - lastHeartbeatWriteAtMs >= MIN_HEARTBEAT_WRITE_INTERVAL_MS)
     ) {
       lastHeartbeatWriteAtMs = Date.now();
-      const hbRes = await fetch(
+      const hbRes = await fetchWithDeadline(
         `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
         {
           method: "POST",
@@ -1019,78 +1279,52 @@ export default async function handler(req: any, res: any) {
             is_public: false,
             updated_at: new Date().toISOString(),
           }),
-        }
+        },
+        overallDeadlineMs,
+        2500
       );
       if (hbRes.ok) {
         mode += "+heartbeat-upsert";
       }
 
       try {
-        const todayIso = new Date().toISOString().slice(0, 10);
-        const cfgRes = await fetch(
-          `${supabaseUrl}/rest/v1/portal_settings?key=eq.zalo_oa_config_v1&select=value`,
-          {
-            headers: {
-              apikey: serviceRoleKey,
-              Authorization: `Bearer ${serviceRoleKey}`,
-              Accept: "application/json",
-            },
-          }
+        const res15d = await checkAndDispatchDue15dTempReminders(
+          supabaseUrl,
+          serviceRoleKey,
+          overallDeadlineMs,
+          sharedZaloCtx
         );
-        if (cfgRes.ok) {
-          const cfgRows = await cfgRes.json();
-          const cfgVal = cfgRows?.[0]?.value || {};
-          if (
-            cfgVal.autoRemind15dEnabled !== false &&
-            cfgVal.lastAutoRemindDate !== todayIso
-          ) {
-            await fetch(`${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`, {
-              method: "POST",
-              headers: {
-                apikey: serviceRoleKey,
-                Authorization: `Bearer ${serviceRoleKey}`,
-                "Content-Type": "application/json",
-                Prefer: "resolution=merge-duplicates,return=minimal",
-              },
-              body: JSON.stringify({
-                key: "zalo_oa_config_v1",
-                value: {
-                  ...cfgVal,
-                  oaId: cfgVal.oaId || "3124278810088361494",
-                  oaName: cfgVal.oaName || "Ban Điều Hành Khu Phố 3 phường An Phú",
-                  oaUrl: cfgVal.oaUrl || "https://zalo.me/bdhkhupho3",
-                  appId: cfgVal.appId || "432932322782886593",
-                  autoRemind15dEnabled: cfgVal.autoRemind15dEnabled !== false,
-                  remindDaysThreshold: cfgVal.remindDaysThreshold || 15,
-                  lastAutoRemindDate: todayIso,
-                },
-                is_public: false,
-                updated_at: new Date().toISOString(),
-              }),
-            });
-            mode += "+zalo-15d-scheduled";
-          }
+        if (res15d.processed) {
+          temp15dSent = res15d.sent;
+          mode +=
+            res15d.sent > 0
+              ? `+zalo-15d-sent(${res15d.sent})`
+              : `+zalo-15d-checked(${res15d.dueCount})`;
         }
       } catch {
         // Không để nhánh phụ làm gián đoạn keepalive chính
       }
     }
 
-    const payload = {
+    const payload: Record<string, any> = {
       ok: true,
       service: "kp3-an-phu-keepalive",
       trigger: isVercelCron ? "vercel-cron" : isScheduledProbe ? "scheduled-probe" : "http-probe",
       mode,
-      hasServiceRole: Boolean(serviceRoleKey),
-      meetingsCheckedToday,
-      meetingsDueInWindow,
-      meetingsSent,
-      reportsSent,
       supabaseStatus: dbRes.status,
       rowsChecked: Array.isArray(rows) ? rows.length : 0,
       latencyMs,
       checkedAt: new Date().toISOString(),
     };
+
+    if (isScheduledProbe) {
+      payload.hasServiceRole = Boolean(serviceRoleKey);
+      payload.meetingsCheckedToday = meetingsCheckedToday;
+      payload.meetingsDueInWindow = meetingsDueInWindow;
+      payload.meetingsSent = meetingsSent;
+      payload.reportsSent = reportsSent;
+      payload.temp15dSent = temp15dSent;
+    }
 
     lastVerifiedAtMs = Date.now();
     lastCachedResult = payload;

@@ -128,8 +128,9 @@ export default function ReportDetailPage({
   }, [reports, reportId]);
 
   const linkedHousehold = useMemo(() => {
-    if (!report?.linkedHouseholdCode) return null;
-    const code = report.linkedHouseholdCode.trim().toLowerCase();
+    const linkedCode = report?.linkedHouseholdCode;
+    if (!linkedCode) return null;
+    const code = linkedCode.trim().toLowerCase();
     return (
       households.find(
         (h) =>
@@ -137,7 +138,14 @@ export default function ReportDetailPage({
           String(h.id).trim().toLowerCase() === code
       ) || null
     );
-  }, [report?.linkedHouseholdCode, households]);
+  }, [report, households]);
+
+  const linkedZaloUid = useMemo(() => {
+    const m = String(report?.description || "").match(
+      /\[Tiếp nhận từ Zalo OA\s*•\s*UID:\s*([a-zA-Z0-9_-]+)\]/
+    );
+    return m?.[1] || "";
+  }, [report]);
 
   const [chatChannel, setChatChannel] = useState<"public" | "internal">(
     "public"
@@ -320,13 +328,6 @@ export default function ReportDetailPage({
       setIsUploadingStageImg(false);
     }
   };
-
-  const linkedZaloUid = useMemo(() => {
-    const m = String(report?.description || "").match(
-      /\[Tiếp nhận từ Zalo OA\s*•\s*UID:\s*([a-zA-Z0-9_-]+)\]/
-    );
-    return m?.[1] || "";
-  }, [report?.description]);
 
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();

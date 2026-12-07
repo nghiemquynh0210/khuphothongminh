@@ -39,12 +39,14 @@ export interface CitizenReflectionSectionProps {
   reports: FieldReport[];
   onAddReport: (newReport: FieldReport) => void | Promise<boolean | void>;
   showToast: (msg: string, type?: "success" | "error") => void;
+  headingAs?: "h1" | "h2";
 }
 
 export default function CitizenReflectionSection({
   reports,
   onAddReport,
-  showToast
+  showToast,
+  headingAs = "h2",
 }: CitizenReflectionSectionProps) {
   const [repCategory, setRepCategory] = useState<FieldReport["category"]>("Rác thải");
   const [repTitle, setRepTitle] = useState("");
@@ -304,7 +306,11 @@ export default function CitizenReflectionSection({
     <section id="reflection" tabIndex={-1} className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 scroll-mt-24 outline-none">
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="bg-gov-navy border-b border-blue-950 p-5 sm:p-8 text-white">
-          <h2 className="text-xl sm:text-2xl font-black">Phản ánh hiện trường</h2>
+          {headingAs === "h1" ? (
+            <h1 className="text-xl sm:text-2xl font-black">Phản ánh hiện trường</h1>
+          ) : (
+            <h2 className="text-xl sm:text-2xl font-black">Phản ánh hiện trường</h2>
+          )}
           <p className="text-sm sm:text-base text-blue-100 mt-1 max-w-2xl">
             Vệ sinh môi trường, lấn chiếm vỉa hè, tiếng ồn, hạ tầng hay an ninh trật tự — phản ánh được chuyển vào hệ thống tiếp nhận của Ban Điều hành Khu phố 3.
           </p>

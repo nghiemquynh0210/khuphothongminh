@@ -112,7 +112,7 @@ export default function CitizenFooter({
                 href="https://zalo.me/bdhkhupho3"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-bold text-emerald-300 hover:text-white hover:underline"
+                className="inline-flex items-center gap-1 min-h-[32px] py-1 text-xs font-bold text-emerald-300 hover:text-white hover:underline"
               >
                 <MessageCircle size={13} aria-hidden="true" />
                 <span>Quan tâm Zalo OA (zalo.me/bdhkhupho3)</span>

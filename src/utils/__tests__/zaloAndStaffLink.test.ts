@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import crypto from "node:crypto";
 import notificationsHandler, {
   ZALO_OA_KP3_DEFAULTS,
   findMatchingZaloFollower,
@@ -59,17 +60,34 @@ describe("Zalo OA Notifications & Staff-Resident Linkage APIs", () => {
     expect(res.body?.ok).toBe(false);
   });
 
-  it("POST /api/notifications accepts Zalo OA Webhook follow event with 200 OK", async () => {
+  it("POST /api/notifications accepts Zalo OA Webhook follow event with valid signature and fresh timestamp", async () => {
+    const secret = "test-zalo-app-secret-key";
+    process.env.ZALO_APP_SECRET = secret;
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify([]), { status: 200 })
     );
+    const appId = ZALO_OA_KP3_DEFAULTS.linkedAppId;
+    const timestamp = String(Date.now());
+    const payload = {
+      app_id: appId,
+      timestamp,
+      event_name: "follow",
+      follower: { id: "zalo_user_12345" },
+    };
+    const rawBody = JSON.stringify(payload);
+    const sig =
+      "mac=" +
+      crypto
+        .createHash("sha256")
+        .update(`${appId}${rawBody}${timestamp}${secret}`)
+        .digest("hex");
     const req = {
       method: "POST",
-      headers: {},
-      body: {
-        event_name: "follow",
-        follower: { id: "zalo_user_12345" },
+      headers: {
+        "x-zevent-signature": sig,
       },
+      body: payload,
+      rawBody,
     };
     const res = createMockRes();
     await notificationsHandler(req, res);

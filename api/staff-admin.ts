@@ -1,7 +1,23 @@
-import { applyApiCors } from "./_cors.js";
+import {
+  applyApiCors,
+  extractTrustedClientIp,
+  fetchWithTimeout,
+  safeReadJsonBody,
+} from "./_cors.js";
 
 const DEFAULT_SUPABASE_URL = "https://wjdgaobhipkgzveidtra.supabase.co";
 const BOOTSTRAP_ADMIN_EMAIL = "bdhkhupho3.ap@gmail.com";
+
+function maskCccdStrict(raw?: string | null): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length < 4) return "****";
+  return `${"*".repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`;
+}
+
+function isStrongCadrePassword(password: string): boolean {
+  return password.length >= 8 && /[a-zA-Z]/.test(password) && /\d/.test(password);
+}
 
 export interface StaffProfileRow {
   id: string;
@@ -59,7 +75,7 @@ async function readStaffLinksMap(
   serviceRoleKey: string
 ): Promise<Record<string, StaffResidentLinkMeta>> {
   try {
-    const r = await fetch(
+    const r = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/portal_settings?key=eq.${STAFF_LINKS_SETTING_KEY}&select=value`,
       {
         headers: {
@@ -67,7 +83,8 @@ async function readStaffLinksMap(
           Authorization: `Bearer ${serviceRoleKey}`,
           Accept: "application/json",
         },
-      }
+      },
+      10_000
     );
     if (!r.ok) return {};
     const rows = await r.json();
@@ -83,21 +100,25 @@ async function saveStaffLinksMap(
   serviceRoleKey: string,
   map: Record<string, StaffResidentLinkMeta>
 ): Promise<void> {
-  await fetch(`${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`, {
-    method: "POST",
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates,return=minimal",
+  await fetchWithTimeout(
+    `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+    {
+      method: "POST",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        key: STAFF_LINKS_SETTING_KEY,
+        value: map,
+        is_public: false,
+        updated_at: new Date().toISOString(),
+      }),
     },
-    body: JSON.stringify({
-      key: STAFF_LINKS_SETTING_KEY,
-      value: map,
-      is_public: false,
-      updated_at: new Date().toISOString(),
-    }),
-  });
+    10_000
+  );
 }
 
 async function lookupCadreAndResidentIdentity(
@@ -284,19 +305,6 @@ function getEnvConfig() {
   return { supabaseUrl, anonKey, serviceRoleKey };
 }
 
-function parseJsonBody(req: any): Record<string, any> {
-  if (!req?.body) return {};
-  if (typeof req.body === "string") {
-    try {
-      return JSON.parse(req.body);
-    } catch {
-      return {};
-    }
-  }
-  if (typeof req.body === "object") return req.body;
-  return {};
-}
-
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
@@ -309,10 +317,10 @@ function translateAuthErrorMessage(rawMessage: string): string {
     lower.includes("user already exists") ||
     lower.includes("duplicate")
   ) {
-    return "Email công vụ này đã được đăng ký trên hệ thống. Vui lòng kiểm tra trạng thái phê duyệt hoặc đăng nhập.";
+    return "Email công vụ này đã được đăng ký trên hệ thống. Vui lòng đăng nhập hoặc liên hệ Ban Điều hành Khu phố 3 để kiểm tra trạng thái.";
   }
-  if (lower.includes("password") && lower.includes("6")) {
-    return "Mật khẩu khởi tạo phải có tối thiểu 6 ký tự.";
+  if (lower.includes("password") && (lower.includes("6") || lower.includes("8"))) {
+    return "Mật khẩu khởi tạo phải có tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số.";
   }
   if (lower.includes("rate limit")) {
     return "Hệ thống đang giới hạn tần suất yêu cầu tạm thời. Vui lòng thử lại sau ít phút.";
@@ -320,21 +328,10 @@ function translateAuthErrorMessage(rawMessage: string): string {
   if (lower.includes("invalid") && lower.includes("email")) {
     return "Địa chỉ Email công vụ không đúng định dạng hợp lệ.";
   }
-  return rawMessage || "Không thể xử lý yêu cầu tài khoản cán bộ.";
+  return "Không thể xử lý yêu cầu tài khoản cán bộ.";
 }
 
 const registerRateMap = new Map<string, { count: number; resetAt: number }>();
-
-function extractClientIp(req: any): string {
-  const realIp = String(req?.headers?.["x-real-ip"] || "").trim();
-  if (realIp) return realIp;
-  const xff = String(req?.headers?.["x-forwarded-for"] || "").trim();
-  if (xff) {
-    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
-    return parts[parts.length - 1] || "local";
-  }
-  return String(req?.socket?.remoteAddress || "local");
-}
 
 function checkRegisterRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -385,13 +382,17 @@ export async function verifyApprovedCaller(
     };
   }
 
-  const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: "GET",
-    headers: {
-      apikey: anonKey || serviceRoleKey,
-      Authorization: `Bearer ${accessToken}`,
+  const userRes = await fetchWithTimeout(
+    `${supabaseUrl}/auth/v1/user`,
+    {
+      method: "GET",
+      headers: {
+        apikey: anonKey || serviceRoleKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
     },
-  });
+    10_000
+  );
 
   if (!userRes.ok) {
     return {
@@ -410,7 +411,7 @@ export async function verifyApprovedCaller(
     };
   }
 
-  const profRes = await fetch(
+  const profRes = await fetchWithTimeout(
     `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(authUser.id)}&select=*`,
     {
       method: "GET",
@@ -419,13 +420,14 @@ export async function verifyApprovedCaller(
         Authorization: `Bearer ${serviceRoleKey}`,
         Accept: "application/json",
       },
-    }
+    },
+    10_000
   );
 
   if (!profRes.ok) {
     return {
       ok: false,
-      status: 500,
+      status: 503,
       error: "Không thể truy xuất hồ sơ phân quyền của người dùng.",
     };
   }
@@ -454,11 +456,11 @@ async function handlePublicCadreRegister(
   serviceRoleKey: string,
   res: any
 ) {
-  const fullName = String(body.fullName || "").trim();
-  const email = String(body.email || "").trim().toLowerCase();
-  const phone = String(body.phone || "").trim();
+  const fullName = String(body.fullName || "").trim().slice(0, 120);
+  const email = String(body.email || "").trim().toLowerCase().slice(0, 160);
+  const phone = String(body.phone || "").trim().slice(0, 24);
   const position =
-    String(body.position || "").trim() || "Cán bộ Ban Điều hành KP3";
+    String(body.position || "").trim().slice(0, 120) || "Cán bộ Ban Điều hành KP3";
   const password = String(body.password || "");
 
   if (!fullName || fullName.length < 2) {
@@ -483,16 +485,16 @@ async function handlePublicCadreRegister(
     });
   }
 
-  if (!password || password.length < 6) {
+  if (!password || !isStrongCadrePassword(password)) {
     return res.status(400).json({
       ok: false,
-      error: "Mật khẩu khởi tạo phải có tối thiểu 6 ký tự.",
+      error: "Mật khẩu khởi tạo phải có tối thiểu 8 ký tự, bao gồm cả chữ cái và chữ số.",
     });
   }
 
-  // 1. Kiểm tra hồ sơ đã tồn tại trong bảng user_profiles chưa
-  const existingProfRes = await fetch(
-    `${supabaseUrl}/rest/v1/user_profiles?email=ilike.${encodeURIComponent(email)}&select=*`,
+  // 1. Kiểm tra hồ sơ đã tồn tại trong bảng user_profiles chưa (trả thông báo đồng nhất, không phân biệt pending/approved/rejected để chống dò trạng thái)
+  const existingProfRes = await fetchWithTimeout(
+    `${supabaseUrl}/rest/v1/user_profiles?email=ilike.${encodeURIComponent(email)}&select=id,email`,
     {
       method: "GET",
       headers: {
@@ -500,7 +502,8 @@ async function handlePublicCadreRegister(
         Authorization: `Bearer ${serviceRoleKey}`,
         Accept: "application/json",
       },
-    }
+    },
+    10_000
   );
 
   if (existingProfRes.ok) {
@@ -509,51 +512,39 @@ async function handlePublicCadreRegister(
       (r) => (r.email || "").trim().toLowerCase() === email
     );
     if (existing) {
-      if (existing.approval_status === "pending") {
-        return res.status(409).json({
-          ok: false,
-          code: "ALREADY_PENDING",
-          error:
-            "Email công vụ này đã gửi hồ sơ đăng ký trước đó và hiện đang chờ Ban Điều hành Khu phố 3 phê duyệt.",
-        });
-      }
-      if (existing.approval_status === "approved") {
-        return res.status(409).json({
-          ok: false,
-          code: "ALREADY_APPROVED",
-          error:
-            "Email công vụ này đã được phê duyệt cấp quyền. Vui lòng quay lại màn hình Đăng nhập để truy cập hệ thống.",
-        });
-      }
       return res.status(409).json({
         ok: false,
-        code: "ALREADY_REJECTED",
+        code: "ACCOUNT_EXISTS",
         error:
-          "Hồ sơ gắn với Email công vụ này đang ở trạng thái tạm khóa/từ chối. Vui lòng liên hệ Thường trực Ban Điều hành KP3 để được cấp lại quyền.",
+          "Email công vụ này đã được đăng ký trước đó trên hệ thống. Vui lòng đăng nhập hoặc liên hệ Thường trực Ban Điều hành Khu phố 3 để kiểm tra trạng thái.",
       });
     }
   }
 
-  // 2. Tạo tài khoản Auth trên GoTrue Admin API (email_confirm: true để tránh kẹt xác thực email & tránh tạo session rác trên trình duyệt)
-  const createAuthRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
-    method: "POST",
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        full_name: fullName,
-        phone,
-        position,
-        role: "cadre",
+  // 2. Tạo tài khoản Auth trên GoTrue Admin API ở trạng thái chưa xác nhận (email_confirm: false) — chỉ kích hoạt khi Admin phê duyệt!
+  const createAuthRes = await fetchWithTimeout(
+    `${supabaseUrl}/auth/v1/admin/users`,
+    {
+      method: "POST",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        "Content-Type": "application/json",
       },
-    }),
-  });
+      body: JSON.stringify({
+        email,
+        password,
+        email_confirm: false,
+        user_metadata: {
+          full_name: fullName,
+          phone,
+          position,
+          role: "cadre",
+        },
+      }),
+    },
+    10_000
+  );
 
   const createAuthJson = await createAuthRes.json().catch(() => ({}));
   const targetUserId: string | undefined = createAuthJson?.id || createAuthJson?.user?.id;
@@ -571,9 +562,9 @@ async function handlePublicCadreRegister(
     });
   }
 
-  // 3. Đồng bộ đầy đủ thông tin vào bảng public.user_profiles (trạng thái pending)
+  // 3. Đồng bộ thông tin vào bảng public.user_profiles (trạng thái pending); tự động rollback xóa auth.users nếu thất bại để tránh orphan user
   const nowIso = new Date().toISOString();
-  const upsertProfRes = await fetch(
+  const upsertProfRes = await fetchWithTimeout(
     `${supabaseUrl}/rest/v1/user_profiles?on_conflict=id`,
     {
       method: "POST",
@@ -593,11 +584,24 @@ async function handlePublicCadreRegister(
         position,
         updated_at: nowIso,
       }),
-    }
+    },
+    10_000
   );
 
   if (!upsertProfRes.ok) {
     console.error("Failed to create staff profile:", upsertProfRes.status);
+    // Rollback orphan auth.users record
+    await fetchWithTimeout(
+      `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(targetUserId)}`,
+      {
+        method: "DELETE",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+        },
+      },
+      10_000
+    ).catch(() => {});
     return res.status(500).json({
       ok: false,
       error: "Không thể khởi tạo hồ sơ công tác Cán bộ. Vui lòng thử lại sau.",
@@ -605,40 +609,20 @@ async function handlePublicCadreRegister(
   }
 
   const savedRows: StaffProfileRow[] = await upsertProfRes.json();
+  const saved = savedRows?.[0];
 
-  // 4. Tự động đối khớp & lưu liên kết Hồ sơ Cư dân / Chi hội KP3 cho tài khoản vừa đăng ký
-  const residentCccd = String(body.residentCccd || "").replace(/\D/g, "");
-  let matchedIdentity: StaffResidentLinkMeta | null = null;
-  try {
-    matchedIdentity = await lookupCadreAndResidentIdentity(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        cccd: residentCccd,
-        phone,
-        fullName,
-      }
-    );
-    if (matchedIdentity) {
-      const linksMap = await readStaffLinksMap(supabaseUrl, serviceRoleKey);
-      linksMap[targetUserId] = matchedIdentity;
-      await saveStaffLinksMap(supabaseUrl, serviceRoleKey, linksMap);
-    }
-  } catch {
-    // ignore non-critical linkage failure
-  }
-
+  // Chống CCCD Existence Oracle & rò rỉ PII (BUG-004):
+  // TUYỆT ĐỐI không tra cứu hay trả linkedResident / CCCD / địa chỉ cư dân trên endpoint đăng ký công khai!
+  // Việc liên kết hồ sơ cư dân sẽ được Admin thực hiện sau khi phê duyệt thông qua PATCH action=link_resident.
   return res.status(201).json({
     ok: true,
-    linkedResident: matchedIdentity,
-    profile: savedRows?.[0] || {
-      id: targetUserId,
-      email,
-      full_name: fullName,
-      phone,
+    profile: {
+      id: saved?.id || targetUserId,
+      email: saved?.email || email,
+      full_name: saved?.full_name || fullName,
       role: "cadre",
       approval_status: "pending",
-      position,
+      position: saved?.position || position,
     },
   });
 }
@@ -730,8 +714,12 @@ export default async function handler(req: any, res: any) {
   try {
     // 1. Đăng ký tài khoản Cán bộ mới hoặc đối khớp CCCD Cán bộ - Cư dân KP3
     if (method === "POST") {
-      const body = parseJsonBody(req);
-      const clientIp = extractClientIp(req);
+      const bodyResult = safeReadJsonBody(req);
+      if (!bodyResult.ok) {
+        return res.status(400).json({ ok: false, error: bodyResult.error });
+      }
+      const body = bodyResult.data;
+      const clientIp = extractTrustedClientIp(req);
       if (!checkRegisterRateLimit(clientIp)) {
         return res.status(429).json({
           ok: false,
@@ -782,10 +770,7 @@ export default async function handler(req: any, res: any) {
           });
         }
 
-        const maskedCccd =
-          matched.residentCccd && matched.residentCccd.length >= 8
-            ? `${matched.residentCccd.slice(0, 3)}*****${matched.residentCccd.slice(-4)}`
-            : "";
+        const maskedCccd = maskCccdStrict(matched.residentCccd) || "";
 
         return res.status(200).json({
           ok: true,
@@ -803,6 +788,45 @@ export default async function handler(req: any, res: any) {
                 }`
               : null,
           },
+        });
+      }
+
+      if (body.action === "sync_orphan_users") {
+        const callerCheck = await verifyApprovedCaller(
+          req,
+          supabaseUrl,
+          anonKey,
+          serviceRoleKey
+        );
+        if (!callerCheck.ok || !callerCheck.profile) {
+          return res.status(callerCheck.status || 401).json({
+            ok: false,
+            error: callerCheck.error || "Không có quyền truy cập.",
+          });
+        }
+        if (callerCheck.profile.role !== "admin") {
+          return res.status(403).json({
+            ok: false,
+            error: "Chỉ Quản trị viên (Admin) mới được phép đồng bộ tài khoản Auth.",
+          });
+        }
+        const listRes = await fetchWithTimeout(
+          `${supabaseUrl}/rest/v1/user_profiles?select=*&order=created_at.desc`,
+          {
+            method: "GET",
+            headers: {
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              Accept: "application/json",
+            },
+          },
+          10_000
+        );
+        const rawProfiles: StaffProfileRow[] = listRes.ok ? await listRes.json() : [];
+        const synced = await syncOrphanAuthUsers(supabaseUrl, serviceRoleKey, rawProfiles);
+        return res.status(200).json({
+          ok: true,
+          syncedCount: Math.max(0, synced.length - rawProfiles.length),
         });
       }
 
@@ -836,9 +860,9 @@ export default async function handler(req: any, res: any) {
 
     const caller = callerCheck.profile;
 
-    // 2. Lấy danh sách toàn bộ tài khoản Cán bộ (chờ duyệt, đã duyệt, từ chối)
+    // 2. Lấy danh sách tài khoản Cán bộ — THUẦN ĐỌC (không ghi DB trong GET) và che CCCD (BUG-004, BUG-017)
     if (method === "GET") {
-      const listRes = await fetch(
+      const listRes = await fetchWithTimeout(
         `${supabaseUrl}/rest/v1/user_profiles?select=*&order=created_at.desc`,
         {
           method: "GET",
@@ -847,67 +871,72 @@ export default async function handler(req: any, res: any) {
             Authorization: `Bearer ${serviceRoleKey}`,
             Accept: "application/json",
           },
-        }
+        },
+        10_000
       );
 
       if (!listRes.ok) {
-        return res.status(500).json({
+        return res.status(503).json({
           ok: false,
           error: "Không thể tải danh sách hồ sơ tài khoản Cán bộ.",
         });
       }
 
       const rawProfiles: StaffProfileRow[] = await listRes.json();
-      const syncedProfiles = await syncOrphanAuthUsers(
-        supabaseUrl,
-        serviceRoleKey,
-        rawProfiles
-      );
-
-      // Bổ sung thông tin liên kết Cư dân & Chi hội cho từng tài khoản Cán bộ (tự động đối khớp cho các tài khoản hiện hữu như Bí thư Nghiêm Xuân Quỳnh)
       const linksMap = await readStaffLinksMap(supabaseUrl, serviceRoleKey);
-      let linksChanged = false;
-      const enrichedProfiles: StaffProfileRow[] = [];
+      const isAdminCaller = caller.role === "admin";
 
-      for (const prof of syncedProfiles) {
-        let link = linksMap[prof.id];
-        if (!link) {
-          const autoMatched = await lookupCadreAndResidentIdentity(
-            supabaseUrl,
-            serviceRoleKey,
-            {
-              cccd: prof.resident_cccd || undefined,
-              phone: prof.phone || undefined,
-              fullName: prof.full_name,
-              allowTrustedProfileName: true,
-            }
-          );
-          if (autoMatched) {
-            link = autoMatched;
-            linksMap[prof.id] = autoMatched;
-            linksChanged = true;
-          }
+      const enrichedProfiles: StaffProfileRow[] = rawProfiles.map((prof) => {
+        const link = linksMap[prof.id];
+        const isSelf = prof.id === caller.id;
+        const maskedCccd = maskCccdStrict(link?.residentCccd || prof.resident_cccd);
+
+        if (!isAdminCaller && !isSelf) {
+          // Nguyên tắc tối thiểu (least privilege): cán bộ thường không đọc email/SĐT/CCCD/địa chỉ nhà của cán bộ khác
+          return {
+            id: prof.id,
+            email: "",
+            full_name: prof.full_name,
+            phone: null,
+            role: prof.role,
+            approval_status: prof.approval_status,
+            position: prof.position,
+            avatar_url: prof.avatar_url,
+            approved_by: null,
+            approved_at: prof.approved_at,
+            created_at: prof.created_at,
+            updated_at: prof.updated_at,
+            resident_id: null,
+            resident_cccd: null,
+            association_id: link?.associationId || prof.association_id || null,
+            linked_resident_id: null,
+            linked_resident_cccd: null,
+            linked_resident_name: null,
+            linked_resident_address: null,
+            linked_resident_status: null,
+            linked_association_id: link?.associationId || prof.association_id || null,
+            linked_association_name: link?.associationName || null,
+            linked_official_role: link?.officialRole || null,
+          };
         }
-        enrichedProfiles.push({
+
+        return {
           ...prof,
+          resident_cccd: maskedCccd,
           linked_resident_id: link?.residentId || prof.resident_id || null,
-          linked_resident_cccd: link?.residentCccd || prof.resident_cccd || null,
+          linked_resident_cccd: maskedCccd,
           linked_resident_name: link?.residentName || null,
-          linked_resident_address: link?.residentAddress || null,
+          linked_resident_address: isAdminCaller ? link?.residentAddress || null : null,
           linked_resident_status: link?.residentStatus || null,
           linked_association_id: link?.associationId || prof.association_id || null,
           linked_association_name: link?.associationName || null,
           linked_official_role: link?.officialRole || null,
-        });
-      }
-
-      if (linksChanged) {
-        await saveStaffLinksMap(supabaseUrl, serviceRoleKey, linksMap).catch(() => {});
-      }
+        };
+      });
 
       return res.status(200).json({
         ok: true,
-        canManage: caller.role === "admin",
+        canManage: isAdminCaller,
         callerRole: caller.role,
         callerId: caller.id,
         profiles: enrichedProfiles,
@@ -916,7 +945,11 @@ export default async function handler(req: any, res: any) {
 
     // 3. Phê duyệt / Từ chối / Thu hồi / Liên kết Cư dân
     if (method === "PATCH") {
-      const body = parseJsonBody(req);
+      const bodyResult = safeReadJsonBody(req);
+      if (!bodyResult.ok) {
+        return res.status(400).json({ ok: false, error: bodyResult.error });
+      }
+      const body = bodyResult.data;
       const cadreId = String(body.cadreId || "").trim();
       const action = String(body.action || "").trim();
 
@@ -943,7 +976,7 @@ export default async function handler(req: any, res: any) {
         if (!matched || !matched.residentId) {
           return res.status(404).json({
             ok: false,
-            error: `Không tìm thấy cư dân có CCCD ${cccd} trong CSDL Dân cư Khu phố 3.`,
+            error: "Không tìm thấy hồ sơ cư dân tương ứng trong CSDL Dân cư Khu phố 3.",
           });
         }
         const linksMap = await readStaffLinksMap(supabaseUrl, serviceRoleKey);
@@ -951,7 +984,7 @@ export default async function handler(req: any, res: any) {
         await saveStaffLinksMap(supabaseUrl, serviceRoleKey, linksMap);
 
         // Thử cập nhật thêm cột trên user_profiles nếu migration 2026111801 đã chạy (bỏ qua nếu cột chưa có)
-        await fetch(
+        await fetchWithTimeout(
           `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(cadreId)}`,
           {
             method: "PATCH",
@@ -966,12 +999,16 @@ export default async function handler(req: any, res: any) {
               resident_cccd: matched.residentCccd,
               association_id: matched.associationId || null,
             }),
-          }
+          },
+          10_000
         ).catch(() => {});
 
         return res.status(200).json({
           ok: true,
-          linked: matched,
+          linked: {
+            ...matched,
+            residentCccd: maskCccdStrict(matched.residentCccd) || "",
+          },
         });
       }
 
@@ -1059,8 +1096,8 @@ export default async function handler(req: any, res: any) {
           updated_at: nowIso,
         };
       } else if (action === "reject" || action === "revoke") {
-        // Khóa phiên GoTrue ngay lập tức để vô hiệu hóa refresh token đang mở
-        await fetch(
+        // Khóa phiên GoTrue ngay lập tức và đăng xuất toàn cầu để vô hiệu hóa các phiên đang mở (BUG-044)
+        await fetchWithTimeout(
           `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(cadreId)}`,
           {
             method: "PUT",
@@ -1070,7 +1107,21 @@ export default async function handler(req: any, res: any) {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({ ban_duration: "876000h" }),
-          }
+          },
+          10_000
+        ).catch(() => {});
+        await fetchWithTimeout(
+          `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(cadreId)}/logout`,
+          {
+            method: "POST",
+            headers: {
+              apikey: serviceRoleKey,
+              Authorization: `Bearer ${serviceRoleKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ scope: "global" }),
+          },
+          10_000
         ).catch(() => {});
 
         patchPayload = {

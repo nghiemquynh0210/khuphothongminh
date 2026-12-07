@@ -28,6 +28,7 @@ export interface CitizenScheduleSectionProps {
   onAddEvent?: () => void;
   onEditEvent?: (event: CommunityEvent) => void;
   onDeleteEvent?: (event: CommunityEvent) => void;
+  headingAs?: "h1" | "h2";
 }
 
 function formatScheduleDateVN(raw?: string): string {
@@ -50,6 +51,7 @@ export default function CitizenScheduleSection({
   onAddEvent,
   onEditEvent,
   onDeleteEvent,
+  headingAs = "h2",
 }: CitizenScheduleSectionProps) {
   const canManage = isStaff === true || isAdmin === true;
   const [selectedSchedule, setSelectedSchedule] = useState<ScheduleEvent | null>(null);
@@ -70,6 +72,7 @@ export default function CitizenScheduleSection({
         <SectionHeader
           icon={<Briefcase size={20} />}
           title="Lịch Tiếp dân & Công tác Công khai Ban Điều hành KP3"
+          as={headingAs}
           action={
             canManage ? (
               <button
@@ -250,7 +253,7 @@ export default function CitizenScheduleSection({
                       <button
                         type="button"
                         onClick={() => setEventDetail(ev)}
-                        className="text-gov-blue font-bold hover:underline cursor-pointer"
+                        className="inline-flex items-center min-h-[28px] min-w-[28px] px-2 py-1 rounded-md text-gov-blue font-bold hover:underline hover:bg-blue-50/70 transition-colors cursor-pointer"
                       >
                         Chi tiết →
                       </button>

@@ -5,6 +5,7 @@ import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { BANK_CONFIG, getVietQRUrl } from "./VietQrModal";
 import { formatVNNumber } from "../../utils/numberFormat";
+import { escapeHtml, sanitizeUrl } from "../../utils/sanitizeHtml";
 
 export interface BatchHouseholdVietQrModalProps {
   isOpen: boolean;
@@ -93,18 +94,20 @@ export function BatchHouseholdVietQrModal({
     const cardsHtml = sample
       .map((h) => {
         const memo = `KP3 ${h.code} ${shortTag}`.toUpperCase();
-        const url = getVietQRUrl(
-          suggestedAmount,
-          memo,
-          selectedCategory.bankAccountNo || BANK_CONFIG.accountNo,
-          selectedCategory.bankId || BANK_CONFIG.bankId
+        const url = sanitizeUrl(
+          getVietQRUrl(
+            suggestedAmount,
+            memo,
+            selectedCategory.bankAccountNo || BANK_CONFIG.accountNo,
+            selectedCategory.bankId || BANK_CONFIG.bankId
+          )
         );
         return `<div class="card">
-          <div class="fund">${selectedCategory.name}</div>
-          <div class="owner">${h.ownerName} (${h.code})</div>
-          <div class="addr">${h.address}</div>
-          <img src="${url}" alt="${h.code}" />
-          <div class="memo">Nội dung CK tự động: <strong>${memo}</strong></div>
+          <div class="fund">${escapeHtml(selectedCategory.name)}</div>
+          <div class="owner">${escapeHtml(h.ownerName)} (${escapeHtml(h.code)})</div>
+          <div class="addr">${escapeHtml(h.address)}</div>
+          <img src="${escapeHtml(url)}" alt="${escapeHtml(h.code)}" />
+          <div class="memo">Nội dung CK tự động: <strong>${escapeHtml(memo)}</strong></div>
         </div>`;
       })
       .join("");

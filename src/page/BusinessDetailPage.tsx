@@ -43,6 +43,8 @@ import {
   Resident,
   TargetGisItem,
 } from "../types";
+import { sanitizeSpreadsheetRow } from "../utils/kp3Utils";
+import { recordAuditLog } from "../utils/auditLogger";
 import {
   getBusinessIndustryGroup,
   getSectorMeta,
@@ -347,7 +349,7 @@ export default function BusinessDetailPage({
     const reader = new FileReader();
     reader.onload = async () => {
       const localUrl = (reader.result as string) || "";
-      let finalUrl = localUrl;
+      let finalUrl: string;
       try {
         finalUrl = await uploadFileToStorageBucket(
           file,
@@ -392,7 +394,7 @@ export default function BusinessDetailPage({
     const reader = new FileReader();
     reader.onload = async () => {
       const localImg = (reader.result as string) || "";
-      let newImg = localImg;
+      let newImg: string;
       try {
         newImg = await uploadFileToStorageBucket(
           file,
@@ -487,11 +489,18 @@ export default function BusinessDetailPage({
       };
     });
 
-    const ws = XLSX.utils.json_to_sheet(exportRows);
+    const ws = XLSX.utils.json_to_sheet(exportRows.map(sanitizeSpreadsheetRow));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Danh_sach_cu_dan_luu_tru");
     const fileName = `DS_LuuTru_${bus.name.replace(/[^a-zA-Z0-9]/g, "_")}.xlsx`;
     XLSX.writeFile(wb, fileName);
+    recordAuditLog({
+      actorName: "Cán bộ Quản lý Cơ sở lưu trú KP3",
+      actorRole: "Cán bộ BĐH Khu phố 3",
+      category: "DATA_EXPORT",
+      actionTitle: `Xuất Excel danh sách cư dân lưu trú cơ sở "${bus.name}"`,
+      targetSummary: `${exportRows.length} người lưu trú (${fileName})`,
+    });
   };
 
   const handleOpenAddChangeLog = () => {
@@ -2066,7 +2075,7 @@ export default function BusinessDetailPage({
 
       {/* Modal Ghi nhận Biến động */}
       {showAddChangeLogModal && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-150"
           onClick={() => setShowAddChangeLogModal(false)}
         >
@@ -2173,7 +2182,7 @@ export default function BusinessDetailPage({
 
       {/* Modal Thêm Biên bản Kiểm tra định kỳ */}
       {showAddInspectionModal && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-3 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowAddInspectionModal(false)}
         >
@@ -2346,7 +2355,7 @@ export default function BusinessDetailPage({
 
       {/* Modal Chỉnh sửa Biên bản Kiểm tra */}
       {showEditInspectionModal && editingInspection && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center z-50 p-3 sm:p-4 animate-in fade-in duration-150"
           onClick={() => {
             setShowEditInspectionModal(false);
@@ -2503,7 +2512,7 @@ export default function BusinessDetailPage({
 
       {/* Delete Inspection Confirmation Dialog */}
       {inspectionToDelete && (
-        <div className="fixed inset-0 bg-slate-900/65 flex items-center justify-center z-50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/65 flex items-center justify-center z-50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-150 p-5 space-y-4 border border-slate-200">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
@@ -2558,7 +2567,7 @@ export default function BusinessDetailPage({
 
       {/* DOCUMENT PREVIEW MODAL (SỔ ĐỎ PDF / ẢNH) */}
       {viewingDoc && (
-        <div className="fixed inset-0 bg-slate-900/80 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-900/80 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 border border-slate-200">
             <div className="bg-slate-950 text-white p-4 sm:px-6 flex flex-wrap justify-between items-center gap-2 shrink-0">
               <div className="flex items-center gap-3 min-w-0">

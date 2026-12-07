@@ -9,13 +9,15 @@ export interface CitizenFormsSectionProps {
   onNavigateToTab: (tab: any) => void;
   setPreviewForm: (form: AdministrativeForm | null) => void;
   handleDownloadForm: (form: AdministrativeForm) => void;
+  headingAs?: "h1" | "h2";
 }
 
 export default function CitizenFormsSection({
   forms,
   onNavigateToTab,
   setPreviewForm,
-  handleDownloadForm
+  handleDownloadForm,
+  headingAs = "h2",
 }: CitizenFormsSectionProps) {
   const [formCategory, setFormCategory] = useState("Tất cả");
   const [formQuery, setFormQuery] = useState("");
@@ -38,6 +40,7 @@ export default function CitizenFormsSection({
         <SectionHeader
           icon={<FileText size={20} />}
           title="Kho biểu mẫu"
+          as={headingAs}
           action={
             <button type="button" onClick={() => onNavigateToTab("forms")} className={btnGhost}>
               Mở trang biểu mẫu đầy đủ <ChevronRight size={16} aria-hidden="true" />

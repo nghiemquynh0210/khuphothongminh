@@ -435,7 +435,7 @@ export default function CitizenLandingPage({
               <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-slate-600">
                 <Link
                   to={ROUTES.HOME}
-                  className="hover:text-emerald-700 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="hover:text-emerald-700 inline-flex items-center gap-1 min-h-[28px] py-1 px-1 -ml-1 rounded-md cursor-pointer transition-colors"
                 >
                   <Home size={13} aria-hidden="true" /> Trang chủ
                 </Link>
@@ -479,7 +479,16 @@ export default function CitizenLandingPage({
         {activeRoute === "all" ? (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
             {/* Dải Tác nghiệp & Tra cứu Toàn cổng hợp nhất (Thay thế 2 hộp tiêu đề rời rạc trước đây) */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:px-6 sm:py-4 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:px-6 sm:py-4 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                <h1 className="text-base sm:text-lg font-black text-gov-navy tracking-tight">
+                  {landingConfig.siteTitle || "Cổng Dịch vụ Cư dân số — Khu phố 3, Phường An Phú"}
+                </h1>
+                <span className="text-xs font-medium text-slate-600">
+                  {landingConfig.siteSubtitle || "TP. Hồ Chí Minh • Phục vụ cư dân 24/7"}
+                </span>
+              </div>
+              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-extrabold uppercase tracking-wide text-slate-500 mr-1">
                   Dịch vụ nhanh:
@@ -649,6 +658,7 @@ export default function CitizenLandingPage({
                     )}
                   </div>
                 )}
+              </div>
               </div>
             </div>
 
@@ -934,6 +944,7 @@ export default function CitizenLandingPage({
                 reports={reports}
                 onAddReport={onAddReport}
                 showToast={showToast}
+                headingAs="h1"
               />
             )}
 
@@ -943,6 +954,7 @@ export default function CitizenLandingPage({
                 onNavigateToTab={onNavigateToTab}
                 setPreviewForm={setPreviewForm}
                 handleDownloadForm={handleDownloadForm}
+                headingAs="h1"
               />
             )}
 
@@ -969,7 +981,7 @@ export default function CitizenLandingPage({
             )}
 
             {activeRoute === "leadership" && (
-              <CitizenLeadershipSection landingConfig={landingConfig} />
+              <CitizenLeadershipSection landingConfig={landingConfig} headingAs="h1" />
             )}
 
             {activeRoute === "schedule" && (
@@ -981,6 +993,7 @@ export default function CitizenLandingPage({
                 onNavigateToTab={onNavigateToTab}
                 isAdmin={isAdmin}
                 isStaff={canManage}
+                headingAs="h1"
                 onAddEvent={canManage ? () => setEventEditorState({ open: true, item: null }) : undefined}
                 onEditEvent={canManage ? (ev) => setEventEditorState({ open: true, item: ev }) : undefined}
                 onDeleteEvent={

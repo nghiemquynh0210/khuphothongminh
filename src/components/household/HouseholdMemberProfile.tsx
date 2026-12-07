@@ -39,7 +39,7 @@ export default function HouseholdMemberProfile({
           </div>
         </div>
         <span className="text-[10px] font-mono font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded tracking-widest">
-          {cccd || "0790XXXXXXXX"}
+          Mã định danh nội bộ: {cccd || "Chưa cập nhật"}
         </span>
       </div>
     );
@@ -51,6 +51,9 @@ export default function HouseholdMemberProfile({
       className="fixed inset-0 bg-slate-950/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-in fade-in duration-150"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Hồ sơ điện tử cư dân ${displayName}`}
         onClick={(e) => e.stopPropagation()}
         className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 border border-slate-200"
       >
@@ -61,7 +64,7 @@ export default function HouseholdMemberProfile({
             <ShieldCheck size={18} className="text-emerald-300" />
             <div>
               <h3 className="font-bold text-sm">Hồ sơ điện tử Cư dân</h3>
-              <p className="text-[10px] text-emerald-100 font-mono tracking-wide">Xác thực bởi Chính phủ số</p>
+              <p className="text-[10px] text-emerald-100 font-mono tracking-wide">Tra cứu nội bộ • Ban Điều hành Khu phố 3</p>
             </div>
           </div>
           <button 

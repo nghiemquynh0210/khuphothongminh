@@ -149,6 +149,9 @@ export default function HouseholdManagement({
     }
   }, [search, onActiveTabChange]);
   
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+
   // Basic states
   const [searchTerm, setSearchTerm] = useState("");
   const handleSearchChange = useCallback((val: string) => {
@@ -185,8 +188,6 @@ export default function HouseholdManagement({
     }
   }, [search]);
   
-  // Pagination
-  const [currentPage, setCurrentPage] = useState(1);
   const [internalViewMode, setInternalViewMode] = useState<"list" | "card">("card");
   const viewMode = controlledViewMode ?? internalViewMode;
   const setViewMode = useCallback((mode: "list" | "card") => {

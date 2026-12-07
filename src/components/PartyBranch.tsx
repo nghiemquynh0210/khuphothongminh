@@ -65,7 +65,18 @@ import CadreZaloLinkModal, {
   CadreZaloItem,
   ZaloFollowerItem,
 } from "./settings/CadreZaloLinkModal";
-import { Resident, PartyMember, Association, AssociationMember, TaskItem } from "../types";
+import {
+  Resident,
+  PartyMember,
+  Association,
+  AssociationMember,
+  TaskItem,
+  PartyResolution,
+} from "../types";
+import { sanitizeSpreadsheetCell } from "../utils/kp3Utils";
+import { recordAuditLog } from "../utils/auditLogger";
+
+export type { PartyResolution };
 import Pagination from "./Pagination";
 import { DetailRow, DetailGrid } from "./common/DetailRow";
 import { StatCard } from "./common/StatCard";
@@ -97,19 +108,6 @@ import {
   getStoredAssociations,
   saveStoredAssociations
 } from "../data/associationsData";
-
-export interface PartyResolution {
-  id: string;
-  sessionTitle: string;
-  meetingDate: string;
-  attendance: string;
-  title: string;
-  summary: string;
-  assigneeUnit: string;
-  assigneeName: string;
-  deadline: string;
-  taskCreated?: boolean;
-}
 
 const PARTY_RESOLUTIONS_KEY = "kp3_party_resolutions_v1";
 
@@ -2412,8 +2410,8 @@ export default function PartyBranch({
         return [
           idx + 1,
           item.resident.fullName,
-          `="${item.resident.cccd}"`,
-          `="${item.resident.phone || "N/A"}"`,
+          String(item.resident.cccd || ""),
+          String(item.resident.phone || "N/A"),
           item.resident.address,
           item.rolesCount,
           rolesDetail,
@@ -2422,9 +2420,9 @@ export default function PartyBranch({
       });
 
     const csvContent = [
-      headers.join(","),
+      headers.map((h) => `"${String(sanitizeSpreadsheetCell(h)).replace(/"/g, '""')}"`).join(","),
       ...rows.map(row => row.map(val => {
-        const escaped = String(val).replace(/"/g, '""');
+        const escaped = String(sanitizeSpreadsheetCell(val)).replace(/"/g, '""');
         return `"${escaped}"`;
       }).join(","))
     ].join("\n");
@@ -2438,6 +2436,14 @@ export default function PartyBranch({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    recordAuditLog({
+      actorName: "Cán bộ Chi bộ & Đoàn thể KP3",
+      actorRole: "Cán bộ BĐH Khu phố 3",
+      category: "DATA_EXPORT",
+      actionTitle: "Xuất Danh sách phân công đa vai trò cán bộ (.csv)",
+      targetSummary: `${rows.length} nhân sự Chi bộ & Đoàn thể`,
+    });
     showToast("Đã xuất danh sách phân công đa vai trò ra file Excel!", "success");
   };
 

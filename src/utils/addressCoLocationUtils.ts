@@ -70,7 +70,7 @@ export function extractKp3AddressKeys(rawAddress?: string | null): string[] {
     ""
   );
   text = text.replace(
-    /\b(?:tang|lau|phong|p\.|ki-ot|kiot|o so|mat bang|can ho)\s*[a-z0-9\-]+\s*[, -]*/gi,
+    /\b(?:tang|lau|phong|p\.|ki-ot|kiot|o so|mat bang|can ho)\s*[a-z0-9-]+\s*[, -]*/gi,
     " "
   );
 
@@ -79,7 +79,7 @@ export function extractKp3AddressKeys(rawAddress?: string | null): string[] {
     /\b(?:,?\s*khu pho\s*3|,?\s*kp\s*3|,?\s*kp3|,?\s*phuong\s*an\s*phu|,?\s*p\.?\s*an\s*phu|,?\s*quan\s*2|,?\s*thanh\s*pho\s*ho\s*chi\s*minh|,?\s*tp\.?\s*hcm)\b/i
   )[0];
 
-  let core = (adminCut || text)
+  const core = (adminCut || text)
     .replace(/\b(?:so nha|so|sn|duong)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -190,7 +190,7 @@ export function extractVerifiedCadastralKeys(
       parcels.length >= 2 ||
       !(to === "272" && thua === "55");
 
-    if (to && thua && isVerifiedParcel && /^\d+[a-z0-9\-]*$/i.test(thua)) {
+    if (to && thua && isVerifiedParcel && /^\d+[a-z0-9-]*$/i.test(thua)) {
       keys.push(`parcel:${to.toLowerCase()}_${thua.toLowerCase()}`);
     }
   }

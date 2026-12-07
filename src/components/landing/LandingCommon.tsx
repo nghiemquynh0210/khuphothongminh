@@ -5,19 +5,22 @@ export function SectionHeader({
   icon,
   title,
   subtitle,
-  action
+  action,
+  as = "h2"
 }: {
   icon: React.ReactNode;
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
+  as?: "h1" | "h2";
 }) {
+  const HeadingTag = as;
   return (
     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-4">
       <div>
         <div className="flex items-center gap-2">
           <span className="text-gov-blue" aria-hidden="true">{icon}</span>
-          <h2 className="text-lg sm:text-xl font-black text-gov-navy tracking-tight">{title}</h2>
+          <HeadingTag className="text-lg sm:text-xl font-black text-gov-navy tracking-tight">{title}</HeadingTag>
         </div>
         {subtitle && <p className="text-sm text-slate-600 mt-1">{subtitle}</p>}
       </div>

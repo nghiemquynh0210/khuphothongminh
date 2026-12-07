@@ -1,5 +1,5 @@
-import * as XLSX from "xlsx";
 import { FundCategory, FundContribution, FundExpenditure } from "../../types";
+import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
 
 export const FUND_CATEGORIES_STORAGE_KEY = "kp3_fund_categories_v2";
 export const FUND_EXPENDITURES_STORAGE_KEY = "kp3_fund_expenditures_v2";
@@ -376,7 +376,7 @@ export function docSoTiengViet(number: number): string {
   return `${number < 0 ? "Âm " : ""}${text.charAt(0).toUpperCase() + text.slice(1)} đồng chẵn`;
 }
 
-export function exportFundsWorkbookXlsx({
+export async function exportFundsWorkbookXlsx({
   categories,
   contributions,
   expenditures,
@@ -385,6 +385,7 @@ export function exportFundsWorkbookXlsx({
   contributions: FundContribution[];
   expenditures: FundExpenditure[];
 }) {
+  const XLSX = await import("xlsx");
   const wb = XLSX.utils.book_new();
 
   // Sheet 1: Cân đối Thu Chi từng Quỹ
@@ -414,7 +415,7 @@ export function exportFundsWorkbookXlsx({
         cat.annualTarget > 0 ? Math.round((thuPaid / cat.annualTarget) * 100) : 0,
     };
   });
-  const wsBalance = XLSX.utils.json_to_sheet(balanceRows);
+  const wsBalance = XLSX.utils.json_to_sheet(balanceRows.map(sanitizeSpreadsheetRow));
   XLSX.utils.book_append_sheet(wb, wsBalance, "CanDoi_TheoQuy");
 
   // Sheet 2: Danh mục Quỹ
@@ -429,7 +430,7 @@ export function exportFundsWorkbookXlsx({
     "Trạng thái": cat.status,
     "Mô tả / Mục đích": cat.description || "",
   }));
-  const wsCat = XLSX.utils.json_to_sheet(catRows);
+  const wsCat = XLSX.utils.json_to_sheet(catRows.map(sanitizeSpreadsheetRow));
   XLSX.utils.book_append_sheet(wb, wsCat, "DanhMuc_Quy");
 
   // Sheet 3: Sổ Thu Quỹ
@@ -448,7 +449,7 @@ export function exportFundsWorkbookXlsx({
       "Ngày Nộp": c.paidAt || "Chưa nộp",
     };
   });
-  const wsThu = XLSX.utils.json_to_sheet(thuRows);
+  const wsThu = XLSX.utils.json_to_sheet(thuRows.map(sanitizeSpreadsheetRow));
   XLSX.utils.book_append_sheet(wb, wsThu, "SoChiTiet_Thu");
 
   // Sheet 4: Sổ Chi Quyết Toán
@@ -462,7 +463,7 @@ export function exportFundsWorkbookXlsx({
     "Chứng Từ / Hóa Đơn": e.evidence || "",
     "Người Phê Duyệt": e.approvedBy,
   }));
-  const wsChi = XLSX.utils.json_to_sheet(chiRows);
+  const wsChi = XLSX.utils.json_to_sheet(chiRows.map(sanitizeSpreadsheetRow));
   XLSX.utils.book_append_sheet(wb, wsChi, "SoChiTiet_Chi");
 
   const todayTag = new Date().toISOString().slice(0, 10);

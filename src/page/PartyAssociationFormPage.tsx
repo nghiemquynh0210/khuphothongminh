@@ -186,7 +186,7 @@ export default function PartyAssociationFormPage({
       const presets = getAssociationRolePresets(targetAssoc);
       const effectiveHeadRole = leaderRole.trim() || presets.headRole;
 
-      let updatedMembers: AssociationMember[] = (targetAssoc.members || []).map((m) => {
+      const updatedMembers: AssociationMember[] = (targetAssoc.members || []).map((m) => {
         if (pickedCandidate && m.cccd !== pickedCandidate.cccd && classifyMemberRoleTier(m.role) === "head") {
           return { ...m, role: presets.handoverFallbackRole };
         }

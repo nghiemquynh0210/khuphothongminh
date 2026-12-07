@@ -949,7 +949,7 @@ export function buildTemporaryHouseholdsFromResidents(
 
     const members = group.map((m) => {
       const isOwner = m.id === owner.id || (m.cccd && m.cccd === owner.cccd);
-      let relation = "Thành viên tạm trú";
+      let relation: string;
       if (isOwner) {
         relation = hostelInfo.isHostel && group.length > 1 ? "Đại diện lưu trú" : "Chủ hộ tạm trú";
       } else {

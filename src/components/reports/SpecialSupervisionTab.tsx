@@ -831,7 +831,7 @@ export const SpecialSupervisionTab: React.FC<SpecialSupervisionTabProps> = ({
       {showCreateModal &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
               {/* Fixed Header */}
               <div className="shrink-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between gap-3">
@@ -1139,7 +1139,7 @@ export const SpecialSupervisionTab: React.FC<SpecialSupervisionTabProps> = ({
       {selectedRecord &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-[120] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden">
               <div className="shrink-0 bg-white border-b border-slate-200 px-5 py-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">

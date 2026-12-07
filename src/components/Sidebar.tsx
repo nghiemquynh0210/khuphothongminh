@@ -23,6 +23,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { AnimateUIProvider } from "@animate-ui/react/provider";
 import { spring } from "@animate-ui/react/utils/motion";
 import { ActiveTab } from "../types";
 import { Link, getDashboardExtensionPath } from "../routes";
@@ -120,16 +121,12 @@ export default function Sidebar({
       label: "Trợ lý AI",
       icon: Bot,
     },
-    ...(currentUser?.role === "nguoidan"
-      ? [
-          {
-            id: "forms" as ActiveTab,
-            group: "Điều hành",
-            label: "Biểu mẫu hành chính",
-            icon: FileText,
-          },
-        ]
-      : []),
+    {
+      id: "forms",
+      group: "Điều hành",
+      label: "Biểu mẫu hành chính",
+      icon: FileText,
+    },
     { id: "residents", group: "Dân cư & Địa bàn", label: "Quản lý Dân cư", icon: Users },
     { id: "households", group: "Dân cư & Địa bàn", label: "Quản lý Hộ khẩu", icon: Home },
     { id: "gis", group: "Dân cư & Địa bàn", label: "Bản đồ GIS", icon: Map },
@@ -164,7 +161,7 @@ export default function Sidebar({
   const showLabels = mobileOpen || !isCollapsed;
 
   return (
-    <>
+    <AnimateUIProvider tempo={1}>
       {/* Mobile & Tablet (< 1024px) Toggle Button */}
       <button
         id="sidebar-toggle"
@@ -367,6 +364,6 @@ export default function Sidebar({
           </div>
         </div>
       </aside>
-    </>
+    </AnimateUIProvider>
   );
 }

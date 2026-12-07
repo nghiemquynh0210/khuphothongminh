@@ -1248,7 +1248,7 @@ export default function EnterpriseDetailPage({
 
       {/* MODAL THÊM BIẾN ĐỘNG DOANH NGHIỆP */}
       {showChangeLogModal && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200"
           onClick={() => setShowChangeLogModal(false)}
         >
@@ -1364,7 +1364,7 @@ export default function EnterpriseDetailPage({
 
       {/* MODAL GHIM / ĐỒNG BỘ TỌA ĐỘ GIS DOANH NGHIỆP */}
       {showPinModal && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4 animate-in fade-in duration-200"
           onClick={() => setShowPinModal(false)}
         >

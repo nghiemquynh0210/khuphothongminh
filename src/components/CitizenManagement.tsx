@@ -824,7 +824,7 @@ export default function CitizenManagement({
       if (!resolvedCurrent && address) resolvedCurrent = address;
     }
 
-    let resolvedActiveAddress = resolvedCurrent || resolvedPermanent || "Khu phố 3, Phường An Phú";
+    const resolvedActiveAddress = resolvedCurrent || resolvedPermanent || "Khu phố 3, Phường An Phú";
 
     // Tự suy luận quan hệ chủ hộ từ tên chủ hộ (phân biệt Thường trú vs Tạm trú)
     let resolvedRelation =

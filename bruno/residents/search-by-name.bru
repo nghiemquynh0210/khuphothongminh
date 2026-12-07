@@ -5,14 +5,14 @@ meta {
 }
 
 get {
-  url: {{SUPABASE_URL}}/rest/v1/residents?name=ilike.*{{search_name}}*&limit=20&select=id,name,cccd,gender,date_of_birth,residency_type,current_address,temporary_exp_date
+  url: {{SUPABASE_URL}}/rest/v1/residents?full_name=ilike.*{{search_name}}*&limit=20&select=id,full_name,cccd,gender,birth_date,status,current_address,temporary_exp_date
   body: none
   auth: none
 }
 
 headers {
   apikey: {{SUPABASE_ANON_KEY}}
-  Authorization: Bearer {{SUPABASE_ANON_KEY}}
+  Authorization: Bearer {{STAFF_ACCESS_TOKEN}}
   Content-Type: application/json
 }
 
@@ -22,7 +22,7 @@ params:query {
 
 docs {
   # Tìm kiếm cư dân
-  Tra cứu danh sách cư dân theo tên (hỗ trợ tìm kiếm gần đúng).
+  Tra cứu danh sách cư dân theo họ tên (`full_name`, hỗ trợ tìm kiếm gần đúng).
   
-  **Phân quyền:** Yêu cầu token cán bộ đã duyệt (is_approved_staff)
+  **Phân quyền:** Bắt buộc gửi `Bearer {{STAFF_ACCESS_TOKEN}}` của tài khoản Cán bộ đã duyệt (`is_approved_staff`). Không dùng `SUPABASE_ANON_KEY` cho dữ liệu PII.
 }

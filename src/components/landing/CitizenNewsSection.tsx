@@ -96,11 +96,18 @@ export default function CitizenNewsSection({
   };
 
   const urlNewsId = useMemo(() => {
+    const safeDecode = (s: string) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    };
     if (currentPath.startsWith("/news/detail/")) {
-      return decodeURIComponent(currentPath.replace(/^\/news\/detail\//, ""));
+      return safeDecode(currentPath.replace(/^\/news\/detail\//, ""));
     }
     if (currentPath.startsWith("/dashboard/cultural/news/detail/")) {
-      return decodeURIComponent(
+      return safeDecode(
         currentPath.replace(/^\/dashboard\/cultural\/news\/detail\//, "")
       );
     }

@@ -15,7 +15,11 @@ import { StatusBadge } from "../ui/StatusBadge";
 import { EmptyState } from "../ui/EmptyState";
 import VietQrModal from "./VietQrModal";
 import { findCategoryByFundName, formatReceiptCode } from "./fundCatalog";
-import { loadPortalSetting, savePortalSetting } from "../../utils/supabaseSync";
+import {
+  getVerifiedStaffSession,
+  loadPortalSetting,
+  savePortalSetting,
+} from "../../utils/supabaseSync";
 
 interface PendingFundConfirmation {
   id: string;
@@ -249,13 +253,18 @@ export default function HouseholdFundLookup({
     } catch {
       // ignore
     }
-    savePortalSetting("pending_fund_confirmations", nextList, true);
+    void (async () => {
+      const staffSession = await getVerifiedStaffSession();
+      if (staffSession) {
+        await savePortalSetting("pending_fund_confirmations", nextList, false);
+      }
+    })();
     setConfirmBannerMessage(
       `Đã ghi nhận báo chuyển khoản VietQR (${cont.amount.toLocaleString(
         "vi-VN"
       )}đ — ${cont.fundName}) cho hộ ${
         currentHousehold.code
-      }. Thủ quỹ Khu phố 3 sẽ đối soát sao kê và cập nhật biên lai!`
+      }. Vui lòng lưu mã giao dịch "${memo}" để Thủ quỹ Khu phố 3 đối soát sao kê và cập nhật biên lai!`
     );
   };
 

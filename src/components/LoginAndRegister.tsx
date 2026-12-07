@@ -31,6 +31,45 @@ import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { getStoredAssociations } from "../data/associationsData";
 import { extractKeyLeadersSummary } from "../utils/leadershipSync";
 import { VerifiedStaffSession } from "../utils/supabaseSync";
+import { recordAuditLog } from "../utils/auditLogger";
+
+const LOGIN_LOCKOUT_STORAGE_KEY = "kp3_login_lockout_v1";
+
+/**
+ * Validates Vietnamese mobile/landline phone numbers (10 digits starting with 03/05/07/08/09,
+ * or 10-11 digits starting with 02 for landlines).
+ */
+export function isValidVietnamesePhone(rawPhone: string): boolean {
+  const digits = String(rawPhone || "").replace(/[\s.-]/g, "");
+  return /^(?:0[35789]\d{8}|02\d{8,9})$/.test(digits);
+}
+
+function readStoredLoginLockout(): { failedCount: number; cooldownUntil: number } {
+  if (typeof window === "undefined") return { failedCount: 0, cooldownUntil: 0 };
+  try {
+    const raw = window.sessionStorage.getItem(LOGIN_LOCKOUT_STORAGE_KEY);
+    if (!raw) return { failedCount: 0, cooldownUntil: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      failedCount: Number(parsed?.failedCount) || 0,
+      cooldownUntil: Number(parsed?.cooldownUntil) || 0,
+    };
+  } catch {
+    return { failedCount: 0, cooldownUntil: 0 };
+  }
+}
+
+function writeStoredLoginLockout(failedCount: number, cooldownUntil: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      LOGIN_LOCKOUT_STORAGE_KEY,
+      JSON.stringify({ failedCount, cooldownUntil })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 interface LoginAndRegisterProps {
   onLoginSuccess: (user: {
@@ -100,8 +139,12 @@ export default function LoginAndRegister({
   const [cadrePhone, setCadrePhone] = useState("");
   const [cadreCccd, setCadreCccd] = useState("");
   const [cadrePosition, setCadrePosition] = useState("Cán bộ Ban Điều hành KP3");
-  const [failedLoginCount, setFailedLoginCount] = useState(0);
-  const [loginCooldownUntil, setLoginCooldownUntil] = useState<number>(0);
+  const [failedLoginCount, setFailedLoginCount] = useState(
+    () => readStoredLoginLockout().failedCount
+  );
+  const [loginCooldownUntil, setLoginCooldownUntil] = useState<number>(
+    () => readStoredLoginLockout().cooldownUntil
+  );
 
   // Resident Register form state
   const [regFullName, setRegFullName] = useState("");
@@ -152,10 +195,14 @@ export default function LoginAndRegister({
 
                   if (authError) {
                     const nextFailed = failedLoginCount + 1;
-                    setFailedLoginCount(nextFailed);
                     if (nextFailed >= 5) {
-                      setLoginCooldownUntil(Date.now() + 30_000);
+                      const nextUntil = Date.now() + 30_000;
+                      setLoginCooldownUntil(nextUntil);
                       setFailedLoginCount(0);
+                      writeStoredLoginLockout(0, nextUntil);
+                    } else {
+                      setFailedLoginCount(nextFailed);
+                      writeStoredLoginLockout(nextFailed, loginCooldownUntil);
                     }
                     const lowerMsg = (authError.message || "").toLowerCase();
                     if (lowerMsg.includes("invalid login credentials")) {
@@ -173,6 +220,7 @@ export default function LoginAndRegister({
                   if (authData?.user) {
                     setFailedLoginCount(0);
                     setLoginCooldownUntil(0);
+                    writeStoredLoginLockout(0, 0);
                     // Kiểm tra trạng thái phê duyệt trong bảng user_profiles
                     const { data: profile, error: profileError } = await (supabase as any)
                       .from("user_profiles")
@@ -254,6 +302,14 @@ export default function LoginAndRegister({
                         localStorage.removeItem("kp3_saved_login_user");
                       } catch (e) {}
                     }
+
+                    recordAuditLog({
+                      actorName: staffSession.fullName,
+                      actorRole: staffSession.role === "admin" ? "Quản trị viên (Admin)" : "Cán bộ KP3",
+                      category: "AUTH_LOGIN",
+                      actionTitle: "Đăng nhập Cổng Điều hành Cán bộ KP3",
+                      targetSummary: staffEmail,
+                    });
 
                     onLoginSuccess(authenticatedUser);
                     return;
@@ -427,14 +483,18 @@ export default function LoginAndRegister({
     setLoading(true);
 
     try {
-      if (isSupabaseConfigured && supabase) {
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
-          redirectTo: window.location.origin
-        });
+      if (!isSupabaseConfigured || !supabase) {
+        throw new Error(
+          "Dịch vụ khôi phục mật khẩu hiện không khả dụng ở chế độ ngoại tuyến. Vui lòng liên hệ Ban Điều hành Khu phố 3 để được hỗ trợ đặt lại mật khẩu."
+        );
+      }
 
-        if (resetError) {
-          throw new Error(resetError.message);
-        }
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(forgotEmail.trim(), {
+        redirectTo: window.location.origin
+      });
+
+      if (resetError) {
+        throw new Error(resetError.message);
       }
 
       setSuccessMsg(`Hệ thống đã gửi hướng dẫn khôi phục mật khẩu tới địa chỉ ${forgotEmail}. Vui lòng kiểm tra hộp thư đến (Inbox) hoặc Spam.`);
@@ -451,23 +511,30 @@ export default function LoginAndRegister({
     e.preventDefault();
     setError("");
 
-    if (!regFullName || !regCCCD || !regPhone || !regBirthDate || !regOccupation) {
+    if (!regFullName.trim() || !regCCCD.trim() || !regPhone.trim() || !regBirthDate || !regOccupation.trim()) {
       setError("Vui lòng điền đầy đủ các thông tin bắt buộc (*)");
       return;
     }
 
-    if (regCCCD.length !== 12) {
+    const cleanCccd = regCCCD.trim();
+    if (!/^\d{12}$/.test(cleanCccd)) {
       setError("Số CCCD phải gồm đúng 12 chữ số!");
+      return;
+    }
+
+    const cleanPhone = regPhone.trim();
+    if (!isValidVietnamesePhone(cleanPhone)) {
+      setError("Số điện thoại không hợp lệ! Vui lòng nhập đúng SĐT Việt Nam (10 chữ số, bắt đầu bằng 03/05/07/08/09).");
       return;
     }
 
     const registration: PendingRegistration = {
       id: "REG-" + Date.now(),
-      fullName: regFullName,
+      fullName: regFullName.trim(),
       gender: regGender,
       birthDate: regBirthDate,
-      cccd: regCCCD,
-      phone: regPhone,
+      cccd: cleanCccd,
+      phone: cleanPhone,
       status: regStatus,
       occupation: regOccupation,
       address: regAddress,
@@ -492,11 +559,18 @@ export default function LoginAndRegister({
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 sm:p-6 relative font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg focus:border focus:border-slate-300 focus:text-slate-900 focus:font-bold"
+      >
+        Bỏ qua đến nội dung chính
+      </a>
+
       {/* Subtle Flat Hairline Grid Backdrop */}
       <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:24px_24px] opacity-35 pointer-events-none" aria-hidden="true"></div>
 
       {/* TOP HEADER BAR */}
-      <div className="w-full max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 relative z-10 pt-1 pb-4">
+      <header className="w-full max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 relative z-10 pt-1 pb-4">
         {onBackToLanding ? (
           <button
             type="button"
@@ -514,11 +588,13 @@ export default function LoginAndRegister({
           <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true"></span>
           <span>HỆ THỐNG XÁC THỰC SỐ KP3</span>
         </div>
-      </div>
+      </header>
 
       {/* MAIN CENTERPIECE CARD */}
-      <div
-        className={`w-full ${
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`w-full outline-none ${
           authMode === "register_resident" && !pendingUser ? "max-w-xl" : "max-w-md"
         } mx-auto relative z-10 my-auto py-2 transition-all duration-200`}
       >
@@ -1199,10 +1275,10 @@ export default function LoginAndRegister({
 
         </div>
 
-      </div>
+      </main>
 
       {/* FOOTER */}
-      <div
+      <footer
         className={`w-full ${
           authMode === "register_resident" && !pendingUser ? "max-w-xl" : "max-w-md"
         } mx-auto text-center relative z-10 py-3 space-y-1`}
@@ -1213,7 +1289,7 @@ export default function LoginAndRegister({
         <p className="text-xs text-slate-600">
           Hệ thống bảo vệ dữ liệu theo Luật An ninh mạng & Đề án 06/CP Chuyển đổi số quốc gia
         </p>
-      </div>
+      </footer>
 
     </div>
   );

@@ -13,16 +13,84 @@ import notificationsHandler from "./api/notifications";
 dotenv.config({ path: [".env.local", ".env"] });
 
 const PROD_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' https://maps.googleapis.com https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com https://maps.gstatic.com https://maps.googleapis.com https://unpkg.com https://danguy.phuonganphu.gov.vn https://*.phuonganphu.gov.vn https://zalo-article-photo.zadn.vn https://*.zadn.vn https://*.zdn.vn https://img.vietqr.io https://api.qrserver.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://nominatim.openstreetmap.org https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://generativelanguage.googleapis.com; frame-src 'self' https://www.google.com https://maps.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' https://maps.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://images.unsplash.com https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com https://maps.gstatic.com https://maps.googleapis.com https://danguy.phuonganphu.gov.vn https://*.phuonganphu.gov.vn https://zalo-article-photo.zadn.vn https://*.zadn.vn https://*.zdn.vn https://img.vietqr.io https://api.qrserver.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://maps.googleapis.com https://nominatim.openstreetmap.org https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com; frame-src 'self' https://www.google.com https://maps.google.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests";
 
-// Chống sập tiến trình khi gặp lỗi mạng bất khả kháng (ECONNRESET, ConnectTimeoutError)
+let activeHttpServer: import("http").Server | null = null;
+
+function gracefulShutdownOnFatal(label: string, error: unknown) {
+  console.error(`[Server] Fatal ${label}:`, error instanceof Error ? error.name : "UnknownError");
+  const forceExitTimer = setTimeout(() => {
+    process.exit(1);
+  }, 5000);
+  forceExitTimer.unref?.();
+  if (activeHttpServer) {
+    activeHttpServer.close(() => {
+      process.exit(1);
+    });
+  } else {
+    process.exit(1);
+  }
+}
+
 process.on("unhandledRejection", (reason) => {
-  console.warn("⚠️ [Server] Unhandled Rejection được bắt và xử lý an toàn:", reason);
+  console.warn("[Server] Unhandled Rejection caught safely:", reason instanceof Error ? reason.name : "UnknownReason");
 });
 
 process.on("uncaughtException", (error) => {
-  console.error("⚠️ [Server] Uncaught Exception được bắt và xử lý an toàn:", error);
+  gracefulShutdownOnFatal("uncaughtException", error);
 });
+
+export function handleMalformedUriResponse(req: any, res: any) {
+  const rawUrl = String(req?.originalUrl || req?.url || "");
+  const pathOnly = rawUrl.split("?")[0] || "/";
+  const method = String(req?.method || "GET").toUpperCase();
+  res?.setHeader?.("Cache-Control", "no-cache, no-store, must-revalidate");
+
+  if (pathOnly.startsWith("/api/")) {
+    return res.status(400).json({
+      ok: false,
+      error: "Đường dẫn API chứa ký tự mã hóa URL không hợp lệ.",
+    });
+  }
+
+  if ((method === "GET" || method === "HEAD") && /^\/dashboard(\/|$)/i.test(pathOnly)) {
+    return res.redirect(302, "/login");
+  }
+
+  return res.status(400).json({
+    ok: false,
+    error: "Đường dẫn URL chứa ký tự mã hóa không hợp lệ.",
+  });
+}
+
+export function malformedUriMiddleware(req: any, res: any, next: any) {
+  const rawUrl = String(req?.originalUrl || req?.url || "");
+  const pathOnly = rawUrl.split("?")[0] || "/";
+  try {
+    decodeURIComponent(pathOnly);
+    return next();
+  } catch (err) {
+    if (err instanceof URIError) {
+      return handleMalformedUriResponse(req, res);
+    }
+    return next(err);
+  }
+}
+
+export function globalErrorMiddleware(err: any, req: any, res: any, next: any) {
+  if (res.headersSent) return next(err);
+  if (err instanceof URIError || err?.name === "URIError") {
+    return handleMalformedUriResponse(req, res);
+  }
+  if (err instanceof SyntaxError && "body" in err) {
+    return res.status(400).json({ ok: false, error: "Dữ liệu JSON gửi lên không hợp lệ." });
+  }
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({ ok: false, error: "Kích thước dữ liệu vượt quá giới hạn cho phép." });
+  }
+  console.error("[Server] Unhandled route error:", err?.name || "UnknownError");
+  return res.status(500).json({ ok: false, error: "Lỗi máy chủ nội bộ." });
+}
 
 async function startServer() {
   const app = express();
@@ -43,6 +111,7 @@ async function startServer() {
     }
     next();
   });
+  app.use(malformedUriMiddleware);
 
   const smallJson = express.json({ limit: "1mb" });
   const mediaJson = express.json({ limit: "12mb" });
@@ -79,6 +148,10 @@ async function startServer() {
 
   // Serve static files or Vite in development
   if (!isProd) {
+    app.get("/privacy", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.sendFile(path.join(process.cwd(), "public", "privacy-policy.html"));
+    });
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -95,31 +168,25 @@ async function startServer() {
       })
     );
     app.get("/privacy", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, "privacy-policy.html"));
     });
-    app.use(express.static(distPath));
+    // index: false để route "/" luôn đi qua app.get("*") và nhận Cache-Control: no-store (BUG-054)
+    app.use(express.static(distPath, { index: false }));
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.sendFile(path.join(distPath, "index.html"));
     });
   }
 
-  // Xử lý lỗi JSON malformed & lỗi nội bộ an toàn (không rò rỉ stack trace)
-  app.use((err: any, _req: any, res: any, next: any) => {
-    if (res.headersSent) return next(err);
-    if (err instanceof SyntaxError && "body" in err) {
-      return res.status(400).json({ ok: false, error: "Dữ liệu JSON gửi lên không hợp lệ." });
-    }
-    if (err?.type === "entity.too.large") {
-      return res.status(413).json({ ok: false, error: "Kích thước dữ liệu vượt quá giới hạn cho phép." });
-    }
-    console.error("[Server] Unhandled route error:", err?.name || "UnknownError");
-    return res.status(500).json({ ok: false, error: "Lỗi máy chủ nội bộ." });
-  });
+  // Xử lý lỗi URIError, JSON malformed & lỗi nội bộ an toàn (không rò rỉ stack trace)
+  app.use(globalErrorMiddleware);
 
-  app.listen(PORT, "0.0.0.0", () => {
+  activeHttpServer = app.listen(PORT, "0.0.0.0", () => {
     console.info(`Server is running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer();
+if (!process.env.VITEST) {
+  void startServer();
+}

@@ -16,7 +16,7 @@ export function normalizeAddress(addr: string): string {
   return addr
     .toLowerCase()
     .normalize("NFC")
-    .replace(/[\s,.\-\/]+/g, " ") // replace punctuation/slashes with space
+    .replace(/[\s,.\-/]+/g, " ") // replace punctuation/slashes with space
     .replace(/\b(đường|phố|p|q|tp|thành phố|phường|quận|tổ|tổ dân phố|hẻm|số)\b/g, "") // remove keywords
     .trim()
     .replace(/\s+/g, " "); // consolidate spaces
@@ -312,7 +312,7 @@ export default function HouseholdDuplicates({
 
       {/* Merge Wizard Modal */}
       {selectedMergePair && (
-        <div className="fixed inset-0 bg-slate-950/70 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 flex items-center justify-center z-50 p-4 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="p-4 bg-slate-900 text-white flex justify-between items-center shrink-0">

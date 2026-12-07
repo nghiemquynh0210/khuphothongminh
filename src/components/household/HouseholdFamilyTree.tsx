@@ -46,7 +46,7 @@ export default function HouseholdFamilyTree({ household, onClose, onSelectMember
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/75 flex items-center justify-center z-50 p-4 backdrop-blur-md animate-in fade-in duration-150">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/75 flex items-center justify-center z-50 p-4 backdrop-blur-md animate-in fade-in duration-150">
       <div className="bg-slate-900 border border-slate-800 text-slate-100 rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
         
         {/* Header */}

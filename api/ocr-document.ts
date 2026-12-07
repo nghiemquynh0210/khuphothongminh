@@ -1,5 +1,30 @@
 import { GoogleGenAI } from "@google/genai";
-import { applyApiCors } from "./_cors.js";
+import {
+  applyApiCors,
+  extractTrustedClientIp,
+  fetchWithTimeout,
+  safeReadJsonBody,
+} from "./_cors.js";
+
+const OCR_TIMEOUT_MS = 20_000;
+
+async function withOcrTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error("OCR_TIMEOUT");
+          err.name = "TimeoutError";
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 async function verifyApprovedCaller(
   req: any,
@@ -21,13 +46,17 @@ async function verifyApprovedCaller(
   if (!accessToken) {
     return { ok: false, status: 401, error: "Không tìm thấy mã xác thực phiên làm việc." };
   }
-  const userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-    method: "GET",
-    headers: {
-      apikey: anonKey || serviceRoleKey,
-      Authorization: `Bearer ${accessToken}`,
+  const userRes = await fetchWithTimeout(
+    `${supabaseUrl}/auth/v1/user`,
+    {
+      method: "GET",
+      headers: {
+        apikey: anonKey || serviceRoleKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
     },
-  });
+    10_000
+  );
   if (!userRes.ok) {
     return { ok: false, status: 401, error: "Phiên đăng nhập Cán bộ không hợp lệ hoặc đã hết hạn." };
   }
@@ -35,7 +64,7 @@ async function verifyApprovedCaller(
   if (!authUser?.id) {
     return { ok: false, status: 401, error: "Không xác định được danh tính tài khoản." };
   }
-  const profRes = await fetch(
+  const profRes = await fetchWithTimeout(
     `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,role,approval_status`,
     {
       method: "GET",
@@ -44,10 +73,11 @@ async function verifyApprovedCaller(
         Authorization: `Bearer ${serviceRoleKey}`,
         Accept: "application/json",
       },
-    }
+    },
+    10_000
   );
   if (!profRes.ok) {
-    return { ok: false, status: 500, error: "Không thể truy xuất hồ sơ phân quyền." };
+    return { ok: false, status: 503, error: "Không thể truy xuất hồ sơ phân quyền." };
   }
   const rows = await profRes.json();
   const profile = rows?.[0];
@@ -63,7 +93,7 @@ async function verifyApprovedCaller(
 
 const ipOcrRateMap = new Map<string, { count: number; resetAt: number }>();
 
-const STAFF_ONLY_DOC_TYPES = new Set([
+const ALLOWED_DOC_TYPES = new Set([
   "business_license",
   "land_certificate",
   "ward_schedule",
@@ -78,17 +108,6 @@ const ALLOWED_OCR_MIMES = new Set([
   "image/webp",
   "application/pdf",
 ]);
-
-function extractClientIp(req: any): string {
-  const realIp = String(req?.headers?.["x-real-ip"] || "").trim();
-  if (realIp) return realIp;
-  const xff = String(req?.headers?.["x-forwarded-for"] || "").trim();
-  if (xff) {
-    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
-    return parts[parts.length - 1] || "local";
-  }
-  return String(req?.socket?.remoteAddress || "local");
-}
 
 function checkOcrRateLimit(ip: string): boolean {
   const now = Date.now();
@@ -117,61 +136,73 @@ export default async function ocrDocumentHandler(req: any, res: any) {
   }
 
   try {
-    const clientIp = extractClientIp(req);
+    const clientIp = extractTrustedClientIp(req);
     if (!checkOcrRateLimit(clientIp)) {
       return res.status(429).json({
+        ok: false,
         available: false,
         reason: "rate_limited",
         error: "Tần suất quét AI OCR vượt ngưỡng cho phép, vui lòng đợi ít giây.",
       });
     }
 
-    let parsedBody: any = req.body;
-    if (typeof parsedBody === "string") {
-      try {
-        parsedBody = JSON.parse(parsedBody);
-      } catch {
-        return res.status(400).json({ available: false, reason: "invalid_json" });
-      }
+    const bodyResult = safeReadJsonBody(req);
+    if (!bodyResult.ok) {
+      return res.status(400).json({ ok: false, available: false, reason: "invalid_json", error: bodyResult.error });
     }
-    if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
-      parsedBody = {};
-    }
+    const parsedBody = bodyResult.data;
 
     const { docType, fileBase64, mimeType, fileName } = parsedBody;
     const normalizedDocType = String(docType || "land_certificate").trim();
 
-    // Các nghiệp vụ OCR nội bộ Cán bộ yêu cầu xác thực JWT TRƯỚC KHI xử lý payload
+    // Whitelist nghiêm ngặt: từ chối mọi docType không nằm trong danh mục hỗ trợ (chống bypass auth)
+    if (!ALLOWED_DOC_TYPES.has(normalizedDocType)) {
+      return res.status(400).json({
+        ok: false,
+        available: false,
+        reason: "invalid_doc_type",
+        error: "Loại tài liệu OCR không hợp lệ hoặc không được hỗ trợ.",
+      });
+    }
+
+    // Mọi nghiệp vụ AI OCR đều yêu cầu xác thực JWT Cán bộ TRƯỚC KHI xử lý payload (default-deny & fail-closed)
     const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "").replace(/\/+$/, "");
     const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
     const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 
-    if (STAFF_ONLY_DOC_TYPES.has(normalizedDocType)) {
-      const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
-      if (!authHeader.toLowerCase().startsWith("bearer ") || !authHeader.slice(7).trim()) {
-        return res.status(401).json({
-          available: false,
-          reason: "unauthorized",
-          error: "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
-        });
-      }
-      if (supabaseUrl && serviceRoleKey) {
-        const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
-        if (!callerCheck.ok) {
-          return res.status(callerCheck.status || 401).json({
-            available: false,
-            reason: "unauthorized",
-            error: callerCheck.error || "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
-          });
-        }
-      }
+    const authHeader = String(req?.headers?.authorization || req?.headers?.Authorization || "").trim();
+    if (!authHeader.toLowerCase().startsWith("bearer ") || !authHeader.slice(7).trim()) {
+      return res.status(401).json({
+        ok: false,
+        available: false,
+        reason: "unauthorized",
+        error: "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
+      });
+    }
+    if (!supabaseUrl || !serviceRoleKey) {
+      return res.status(503).json({
+        ok: false,
+        available: false,
+        reason: "auth_service_unavailable",
+        error: "Dịch vụ xác thực Cán bộ chưa sẵn sàng trên máy chủ (fail-closed).",
+      });
+    }
+    const callerCheck = await verifyApprovedCaller(req, supabaseUrl, anonKey, serviceRoleKey);
+    if (!callerCheck.ok) {
+      return res.status(callerCheck.status || 401).json({
+        ok: false,
+        available: false,
+        reason: "unauthorized",
+        error: callerCheck.error || "Yêu cầu đăng nhập tài khoản Cán bộ để sử dụng AI OCR văn bản nội bộ.",
+      });
     }
 
     if (!fileBase64 || typeof fileBase64 !== "string") {
-      return res.status(400).json({ available: false, reason: "missing_file" });
+      return res.status(400).json({ ok: false, available: false, reason: "missing_file" });
     }
     if (fileBase64.length > 6_000_000) {
       return res.status(413).json({
+        ok: false,
         available: false,
         reason: "payload_too_large",
         error: "Tệp gửi quét OCR vượt quá 4.2 MB, vui lòng chọn tệp nén nhẹ hơn.",
@@ -180,7 +211,12 @@ export default async function ocrDocumentHandler(req: any, res: any) {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey || apiKey === "MY_GEMINI_API_KEY" || apiKey.trim() === "") {
-      return res.status(200).json({ available: false, reason: "no_api_key" });
+      return res.status(503).json({
+        ok: false,
+        available: false,
+        reason: "no_api_key",
+        error: "Dịch vụ AI OCR chưa được cấu hình khóa API trên máy chủ.",
+      });
     }
 
     const cleanedBase64 = fileBase64.replace(/^data:[^;]+;base64,/, "");
@@ -309,30 +345,38 @@ Chỉ trả về trường đọc được thực tế từ tài liệu, trườ
 }
 Chỉ trả về trường đọc được thực tế từ tài liệu, trường không có thì trả về chuỗi rỗng "".`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: prompt },
-            {
-              inlineData: {
-                mimeType: resolvedMime,
-                data: cleanedBase64,
+    const response = await withOcrTimeout(
+      ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: prompt },
+              {
+                inlineData: {
+                  mimeType: resolvedMime,
+                  data: cleanedBase64,
+                },
               },
-            },
-          ],
+            ],
+          },
+        ],
+        config: {
+          responseMimeType: "application/json",
         },
-      ],
-      config: {
-        responseMimeType: "application/json",
-      },
-    });
+      }),
+      OCR_TIMEOUT_MS
+    );
 
     const rawText = (response.text || "").trim();
     if (!rawText) {
-      return res.status(200).json({ available: false, reason: "empty_response" });
+      return res.status(502).json({
+        ok: false,
+        available: false,
+        reason: "empty_response",
+        error: "Dịch vụ AI OCR không trả về dữ liệu hợp lệ.",
+      });
     }
 
     const cleanedJson = rawText
@@ -341,17 +385,39 @@ Chỉ trả về trường đọc được thực tế từ tài liệu, trườ
       .replace(/\s*```$/i, "")
       .trim();
 
-    const parsed = JSON.parse(cleanedJson);
+    let parsed: any;
+    try {
+      parsed = JSON.parse(cleanedJson);
+    } catch {
+      return res.status(502).json({
+        ok: false,
+        available: false,
+        reason: "invalid_vision_json",
+        error: "Kết quả AI OCR không đúng định dạng JSON.",
+      });
+    }
+
     return res.status(200).json({
+      ok: true,
       available: true,
       source: "gemini_vision",
       data: parsed,
     });
   } catch (error: any) {
-    console.warn("OCR Vision fallback:", error?.message || error);
-    return res.status(200).json({
+    if (error?.name === "TimeoutError" || error?.message === "OCR_TIMEOUT") {
+      return res.status(504).json({
+        ok: false,
+        available: false,
+        reason: "vision_timeout",
+        error: "Yêu cầu AI OCR vượt quá thời gian chờ.",
+      });
+    }
+    console.warn("OCR Vision error:", error?.name || "UnknownError");
+    return res.status(502).json({
+      ok: false,
       available: false,
       reason: "vision_error",
+      error: "Lỗi khi xử lý nhận dạng AI OCR.",
     });
   }
 }

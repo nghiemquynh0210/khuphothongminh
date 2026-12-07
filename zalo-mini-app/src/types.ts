@@ -35,6 +35,4 @@ export interface ResidentLookupResult {
   temporaryExpDate?: string;
   expiryStatus?: "valid" | "warning_30d" | "expired";
   daysLeft?: number;
-  householdCode?: string;
-  managementStatus?: string;
 }

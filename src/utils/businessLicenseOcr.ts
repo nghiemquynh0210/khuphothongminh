@@ -27,16 +27,16 @@ export function parseBusinessLicenseText(
     );
 
   const codeMatch = text.match(
-    /(?:Mã\s*số\s*(?:doanh\s*nghiệp|hộ\s*kinh\s*doanh|thuế)|Số\s*(?:GCN|giấy\s*phép|ĐKKD|đăng\s*ký))\s*[:;]?\s*([A-Z0-9\-\/.]{6,25})/i
+    /(?:Mã\s*số\s*(?:doanh\s*nghiệp|hộ\s*kinh\s*doanh|thuế)|Số\s*(?:GCN|giấy\s*phép|ĐKKD|đăng\s*ký))\s*[:;]?\s*([A-Z0-9./-]{6,25})/i
   );
 
   const taxMatch = text.match(
-    /(?:Mã\s*số\s*thuế|MST)\s*[:;]?\s*([0-9\-]{10,14})/i
+    /(?:Mã\s*số\s*thuế|MST)\s*[:;]?\s*([0-9-]{10,14})/i
   );
 
   const issueDateMatch =
     text.match(
-      /(?:Đăng\s*ký\s*lần\s*đầu|Ngày\s*cấp)\s*[,:;]?\s*(?:ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(\d{4})|(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}))/i
+      /(?:Đăng\s*ký\s*lần\s*đầu|Ngày\s*cấp)\s*[,:;]?\s*(?:ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(\d{4})|(\d{1,2}[/-]\d{1,2}[/-]\d{4}))/i
     );
 
   let issueDate = "";

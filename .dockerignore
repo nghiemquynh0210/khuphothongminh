@@ -1,0 +1,37 @@
+# VCS & local env secrets (NEVER copy into Docker context)
+.git
+.gitignore
+.github
+.env
+.env.*
+!.env.example
+.vercel
+.vscode
+.agents
+
+# Dependencies & build outputs
+node_modules
+dist
+build-server
+coverage
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Mobile native projects, QA audit artifacts, scripts & collections
+android
+ios
+zalo-mini-app
+QA_AUDIT
+bruno
+scripts
+supabase
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+keystore.properties
+*.mp4
+*.xlsx
+*.csv

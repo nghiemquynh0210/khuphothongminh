@@ -30,6 +30,17 @@ export function installNativeRuntimeSupport(): void {
     if (input instanceof URL && input.origin === window.location.origin && input.pathname.startsWith("/api/")) {
       return originalFetch(`${PRODUCTION_API_BASE}${input.pathname}${input.search}`, init);
     }
+    if (typeof Request !== "undefined" && input instanceof Request) {
+      try {
+        const reqUrl = new URL(input.url, window.location.origin);
+        if (reqUrl.origin === window.location.origin && reqUrl.pathname.startsWith("/api/")) {
+          const rewritten = new Request(`${PRODUCTION_API_BASE}${reqUrl.pathname}${reqUrl.search}`, input);
+          return originalFetch(rewritten, init);
+        }
+      } catch {
+        // Fallback to original Request if URL parsing fails
+      }
+    }
     return originalFetch(input, init);
   };
 

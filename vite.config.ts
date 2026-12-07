@@ -31,14 +31,40 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('leaflet')) return 'vendor-gis';
-            if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
-            if (id.includes('xlsx')) return 'vendor-xlsx';
-            if (id.includes('@supabase')) return 'vendor-supabase';
-            if (id.includes('motion') || id.includes('framer-motion') || id.includes('@animate-ui')) {
+            const normId = id.replace(/\\/g, '/');
+            if (
+              normId.includes('/node_modules/clsx/') ||
+              normId.includes('/node_modules/tailwind-merge/') ||
+              normId.includes('/node_modules/class-variance-authority/')
+            ) {
+              return 'vendor-react';
+            }
+            if (normId.includes('/node_modules/leaflet/')) return 'vendor-gis';
+            if (
+              normId.includes('/node_modules/recharts/') ||
+              normId.includes('/node_modules/d3-') ||
+              normId.includes('/node_modules/victory-vendor/') ||
+              normId.includes('/node_modules/decimal.js-light/')
+            ) {
+              return 'vendor-charts';
+            }
+            if (normId.includes('/node_modules/xlsx/')) return 'vendor-xlsx';
+            if (normId.includes('/node_modules/docx/')) return 'vendor-docx';
+            if (normId.includes('/node_modules/@supabase/')) return 'vendor-supabase';
+            if (
+              normId.includes('/node_modules/motion/') ||
+              normId.includes('/node_modules/motion-dom/') ||
+              normId.includes('/node_modules/motion-utils/') ||
+              normId.includes('/node_modules/framer-motion/') ||
+              normId.includes('/node_modules/@animate-ui/')
+            ) {
               return 'vendor-motion';
             }
-            if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('\\react\\') || id.includes('\\react-dom\\') || id.includes('scheduler')) {
+            if (
+              normId.includes('/node_modules/react/') ||
+              normId.includes('/node_modules/react-dom/') ||
+              normId.includes('/node_modules/scheduler/')
+            ) {
               return 'vendor-react';
             }
             return undefined;

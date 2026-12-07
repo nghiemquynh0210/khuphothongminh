@@ -17,6 +17,7 @@ import {
   NewsLinkAttachment,
 } from "../../types";
 import { formatShortRecordId } from "../../utils/kp3Utils";
+import { sanitizeHtml, sanitizeUrl } from "../../utils/sanitizeHtml";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
@@ -462,9 +463,9 @@ export default function CitizenModals({
                   <MessageCircle size={15} className="text-blue-600 fill-current" />
                   <span>Nguồn: Zalo OA Ban Điều Hành Khu Phố 3</span>
                 </div>
-                {newsDetail.zaloLinkView && (
+                {newsDetail.zaloLinkView && sanitizeUrl(newsDetail.zaloLinkView) && (
                   <a
-                    href={newsDetail.zaloLinkView}
+                    href={sanitizeUrl(newsDetail.zaloLinkView)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold inline-flex items-center gap-1 transition-colors"
@@ -483,7 +484,7 @@ export default function CitizenModals({
             {/<[a-z][\s\S]*>/i.test(newsDetail.content) ? (
               <div
                 className="text-sm text-slate-800 leading-relaxed p-4 rounded-xl bg-slate-50 border border-slate-200 prose prose-slate max-w-none [&_img]:rounded-xl [&_img]:max-h-[450px] [&_img]:mx-auto [&_p]:mb-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-bold"
-                dangerouslySetInnerHTML={{ __html: newsDetail.content }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(newsDetail.content) }}
               />
             ) : (
               <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-line p-4 rounded-xl bg-slate-50 border border-slate-200">
@@ -517,18 +518,22 @@ export default function CitizenModals({
                   Liên kết &amp; Tài liệu trực tuyến
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {newsDetail.links.map((lnk) => (
-                    <a
-                      key={lnk.id}
-                      href={lnk.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 flex items-center justify-between gap-2 text-xs font-semibold text-blue-900 transition-colors"
-                    >
-                      <span className="truncate">{lnk.label}</span>
-                      <ExternalLink size={14} className="shrink-0 text-blue-700" />
-                    </a>
-                  ))}
+                  {newsDetail.links.map((lnk) => {
+                    const safeHref = sanitizeUrl(lnk.url);
+                    if (!safeHref) return null;
+                    return (
+                      <a
+                        key={lnk.id}
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 flex items-center justify-between gap-2 text-xs font-semibold text-blue-900 transition-colors"
+                      >
+                        <span className="truncate">{lnk.label}</span>
+                        <ExternalLink size={14} className="shrink-0 text-blue-700" />
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             )}

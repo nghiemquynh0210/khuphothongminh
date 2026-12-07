@@ -694,7 +694,7 @@ export const MultiParcelEditor: React.FC<MultiParcelEditorProps> = ({
 
       {/* Lightbox xem Sổ đỏ */}
       {previewFile && (
-        <div
+        <div role="dialog" aria-modal="true"
           className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6"
           onClick={() => setPreviewFile(null)}
         >

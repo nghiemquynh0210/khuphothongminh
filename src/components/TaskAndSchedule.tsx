@@ -26,7 +26,13 @@ import {
 } from "lucide-react";
 import { Association, RecurringReminder, ScheduleEvent, TaskAttachment, TaskItem } from "../types";
 import { getStoredAssociations } from "../data/associationsData";
-import { KP3_AREA_LIST, extractKp3Area, formatShortRecordId, formatVNDate } from "../utils/kp3Utils";
+import {
+  KP3_AREA_LIST,
+  extractKp3Area,
+  formatShortRecordId,
+  formatVNDate,
+  sanitizeSpreadsheetRow,
+} from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 import {
   loadRemindersFromDb,
@@ -558,7 +564,7 @@ export default function TaskAndSchedule({
     }));
 
     const wb = XLSX.utils.book_new();
-    const wsTasks = XLSX.utils.json_to_sheet(taskRows);
+    const wsTasks = XLSX.utils.json_to_sheet(taskRows.map(sanitizeSpreadsheetRow));
     wsTasks["!cols"] = [
       { wch: 12 },
       { wch: 38 },
@@ -574,7 +580,7 @@ export default function TaskAndSchedule({
     ];
     XLSX.utils.book_append_sheet(wb, wsTasks, "NhiemVu_KP3");
 
-    const wsSchedules = XLSX.utils.json_to_sheet(scheduleRows);
+    const wsSchedules = XLSX.utils.json_to_sheet(scheduleRows.map(sanitizeSpreadsheetRow));
     wsSchedules["!cols"] = [
       { wch: 14 },
       { wch: 14 },
@@ -589,7 +595,7 @@ export default function TaskAndSchedule({
     ];
     XLSX.utils.book_append_sheet(wb, wsSchedules, "LichCongTac_KP3");
 
-    const wsReminders = XLSX.utils.json_to_sheet(reminderRows);
+    const wsReminders = XLSX.utils.json_to_sheet(reminderRows.map(sanitizeSpreadsheetRow));
     XLSX.utils.book_append_sheet(wb, wsReminders, "BaoCaoDinhKy");
 
     const fileName = `Nhiem_vu_va_Lich_cong_tac_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;

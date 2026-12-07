@@ -5,20 +5,20 @@ meta {
 }
 
 get {
-  url: {{SUPABASE_URL}}/rest/v1/businesses?is_accommodation=eq.true&select=id,name,address,owner,phone,room_count,guest_count,pccc_passed
+  url: {{SUPABASE_URL}}/rest/v1/businesses?is_accommodation=eq.true&select=id,name,address,owner_name,phone,room_count,guest_count,pccc_passed
   body: none
   auth: none
 }
 
 headers {
   apikey: {{SUPABASE_ANON_KEY}}
-  Authorization: Bearer {{SUPABASE_ANON_KEY}}
+  Authorization: Bearer {{STAFF_ACCESS_TOKEN}}
   Content-Type: application/json
 }
 
 docs {
   # Danh sách nhà trọ/cơ sở lưu trú
-  Lấy toàn bộ 108 cơ sở lưu trú đã đồng bộ vào Supabase.
+  Lấy danh sách cơ sở lưu trú đã đồng bộ vào Supabase (cột chuẩn `owner_name`).
   
-  Trả về: tên, địa chỉ, chủ hộ, SĐT, số phòng, số khách, trạng thái PCCC.
+  **Phân quyền:** Sử dụng `Bearer {{STAFF_ACCESS_TOKEN}}` của Cán bộ đã duyệt.
 }

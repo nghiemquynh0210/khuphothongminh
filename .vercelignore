@@ -1,5 +1,29 @@
+# Native mobile projects & artifacts
 android/
 ios/
 *.apk
 *.aab
+*.ipa
+*.jks
+*.keystore
+keystore.properties
+
+# Local audit, docs, scripts, tests, collections & mini-app
+QA_AUDIT/
+scripts/
+supabase/
+bruno/
+zalo-mini-app/
+design-system/
+coverage/
+.github/
+.vscode/
+.agents/
+Dockerfile
+.dockerignore
+docker-compose.yml
 *.mp4
+*.xlsx
+*.csv
+*.md
+!README.md

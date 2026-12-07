@@ -302,14 +302,14 @@ export function reconcileScheduleWithAssociations(
   }
 
   let changed = false;
-  let nextHost = reconcileHostLabel(schedule.host, associations);
+  const nextHost = reconcileHostLabel(schedule.host, associations);
   if (nextHost !== schedule.host) {
     changed = true;
   }
 
   if (!schedule.assignedOfficers || schedule.assignedOfficers.length === 0) {
     // Reconcile attendees text trực tiếp khi không có assignedOfficers
-    let nextAttendees = reconcileAttendeesText(schedule.attendees, associations);
+    const nextAttendees = reconcileAttendeesText(schedule.attendees, associations);
     if (nextAttendees !== schedule.attendees) {
       changed = true;
     }

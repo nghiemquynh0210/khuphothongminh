@@ -1,0 +1,20 @@
+meta {
+  name: API Health Check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{PROD_URL}}/api/health
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/json
+}
+
+docs {
+  # Kiểm tra tình trạng API (/api/health)
+  Endpoint nhẹ không chạm CSDL, trả về HTTP 200 `{ ok: true, status: "ok" }` kèm Security Headers.
+}

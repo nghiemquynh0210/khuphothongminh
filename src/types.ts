@@ -144,6 +144,7 @@ export interface Household {
   expiredMemberCount?: number;
   nearestExpiryDate?: string;
   ownerPermanentAddress?: string;
+  notes?: string;
 }
 
 export interface InspectionLog {
@@ -840,4 +841,18 @@ export interface LandingConfig {
   leadershipSyncedV1?: boolean;
   about?: LandingAboutConfig;
 }
+
+export interface PartyResolution {
+  id: string;
+  sessionTitle: string;
+  meetingDate: string;
+  attendance: string;
+  title: string;
+  summary: string;
+  assigneeUnit: string;
+  assigneeName: string;
+  deadline: string;
+  taskCreated?: boolean;
+}
+
 

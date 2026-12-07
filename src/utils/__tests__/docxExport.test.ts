@@ -1,8 +1,17 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { downloadOfficialDocx, DocxOfficialFormOptions } from "../docxExport";
 
 describe("docxExport Utility (Nghị định 30/2020/NĐ-CP & docx Skill)", () => {
+  beforeEach(() => {
+    // Prevent jsdom "Not implemented: navigation (except hash changes)" warnings on anchor click
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("khởi tạo và đóng gói thành công file .docx chuẩn hành chính", async () => {
     // Mock URL.createObjectURL and HTML anchor click for jsdom environment
     const revokeMock = vi.fn();

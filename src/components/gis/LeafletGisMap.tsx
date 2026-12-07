@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { Compass, Layers, Crosshair, X, Radar } from "lucide-react";
 import { KP3_CENTER } from "../../utils/gisUtils";
 import { BoundaryStyle } from "./GisBoundaryManagerModal";

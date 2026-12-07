@@ -23,6 +23,27 @@
       line-height: 1.7;
       padding: 0 0 48px;
     }
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      z-index: 1000;
+      background: #ffffff;
+      color: var(--primary-dark);
+      border: 2px solid var(--primary);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 14px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
+    .skip-link:focus {
+      left: 12px;
+      outline: 3px solid #facc15;
+      outline-offset: 2px;
+    }
     header {
       background: linear-gradient(125deg, #991b1b 0%, #b91c1c 50%, #7f1d1d 100%);
       color: #ffffff;
@@ -49,6 +70,7 @@
       max-width: 860px;
       margin: -20px auto 0;
       padding: 0 16px;
+      outline: none;
     }
     .card {
       background: var(--card);
@@ -66,6 +88,14 @@
       margin-bottom: 24px;
     }
     .meta strong { color: var(--primary-dark); }
+    .dpo-box {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #047857;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 12px 0 16px;
+    }
     h2 {
       font-size: 18px;
       font-weight: 800;
@@ -91,27 +121,52 @@
       font-size: 13px;
       color: var(--muted);
     }
-    a { color: var(--primary); text-decoration: none; font-weight: 600; }
-    a:hover { text-decoration: underline; }
+    a {
+      color: var(--primary);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      min-width: 28px;
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+    a:hover { background: rgba(185, 28, 28, 0.08); }
+    a:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Bỏ qua đến nội dung chính</a>
+
   <header>
     <div class="badge">Chính thức • Chính sách Quyền riêng tư</div>
     <h1>Ứng dụng KP3 An Phú</h1>
     <p>Ban Điều hành Khu phố 3, Phường An Phú, Thành phố Hồ Chí Minh</p>
   </header>
 
-  <main>
+  <main id="main-content" tabindex="-1">
     <article class="card">
       <div class="meta">
         <strong>Tên ứng dụng:</strong> KP3 An Phú (Gói ứng dụng / Bundle ID: <code>vn.tphcm.anphu.khupho3</code>)<br />
-        <strong>Đơn vị vận hành:</strong> Ban Điều hành Khu phố 3, Phường An Phú, Thành phố Hồ Chí Minh<br />
-        <strong>Cập nhật lần cuối:</strong> 27/11/2026 • <strong>Liên hệ hỗ trợ:</strong> <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a>
+        <strong>Đơn vị kiểm soát dữ liệu:</strong> Ban Điều hành Khu phố 3, Phường An Phú, Thành phố Hồ Chí Minh<br />
+        <strong>Cập nhật lần cuối:</strong> 07/12/2026 • <strong>Liên hệ hỗ trợ:</strong> <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a>
       </div>
 
       <p>
-        Chính sách Quyền riêng tư này giải thích minh bạch cách ứng dụng di động <strong>KP3 An Phú</strong> và Cổng Dịch vụ Cư dân Số (<a href="https://bdhkp3.vercel.app">https://bdhkp3.vercel.app</a>) thu thập, sử dụng, bảo vệ và xử lý dữ liệu người dùng, tuân thủ nghiêm ngặt <strong>Nghị định 13/2023/NĐ-CP</strong> của Chính phủ về bảo vệ dữ liệu cá nhân và Chính sách Dữ liệu Người dùng của Google Play.
+        Chính sách Quyền riêng tư này giải thích minh bạch cách ứng dụng di động <strong>KP3 An Phú</strong> và Cổng Dịch vụ Cư dân Số (<a href="https://bdhkp3.vercel.app">https://bdhkp3.vercel.app</a>) thu thập, sử dụng, bảo vệ và xử lý dữ liệu người dùng, tuân thủ nghiêm ngặt <strong>Nghị định 13/2023/NĐ-CP</strong> của Chính phủ về bảo vệ dữ liệu cá nhân, Đề án 06/CP và Chính sách Dữ liệu Người dùng của Google Play.
       </p>
 
       <h2>1. Dữ liệu chúng tôi thu thập và mục đích sử dụng</h2>
@@ -129,52 +184,57 @@
         <li><strong>Kết nối mạng (INTERNET / ACCESS_NETWORK_STATE):</strong> Dùng để đồng bộ tin tức, biểu mẫu và gửi/nhận dữ liệu qua giao thức mã hóa HTTPS.</li>
       </ul>
 
-      <h2>3. Chia sẻ dữ liệu và Dịch vụ Hạ tầng bên thứ ba</h2>
+      <h2>3. Chia sẻ dữ liệu và Bên xử lý Dữ liệu Hạ tầng bên thứ ba</h2>
       <p>
         Ban Điều hành Khu phố 3 <strong>cam kết tuyệt đối không bán, không cho thuê và không chia sẻ dữ liệu cá nhân của người dùng cho bất kỳ bên thứ ba nào phục vụ quảng cáo hoặc mục đích thương mại</strong>.
       </p>
-      <p>Hệ thống chỉ sử dụng các hạ tầng kỹ thuật đạt chuẩn bảo mật quốc tế để lưu trữ và vận hành dịch vụ:</p>
+      <p>Hệ thống chỉ sử dụng các bên xử lý dữ liệu và hạ tầng kỹ thuật đạt chuẩn bảo mật quốc tế theo phạm vi tối thiểu cần thiết để vận hành dịch vụ:</p>
       <ul>
         <li><strong>Supabase Cloud (PostgreSQL &amp; Storage):</strong> Lưu trữ dữ liệu mã hóa đường truyền (TLS/HTTPS) và kiểm soát truy cập cấp dòng (Row-Level Security — RLS).</li>
-        <li><strong>Vercel:</strong> Vận hành giao diện web và các cổng API bảo mật.</li>
-        <li><strong>Zalo Official Account (Ban Điều hành Khu phố 3 Phường An Phú):</strong> Chỉ gửi thông báo công vụ khi người dân hoặc cán bộ chủ động Quan tâm kênh OA chính thức.</li>
+        <li><strong>Vercel:</strong> Vận hành giao diện web và các cổng API máy chủ bảo mật.</li>
+        <li><strong>Google Gemini AI (Google Cloud / Gemini API):</strong> Xử lý câu hỏi của người dùng tại Trợ lý AI hỏi đáp thủ tục hành chính và nhận diện ký tự quang học (OCR) khi cán bộ chủ động tải lên văn bản/giấy tờ nghiệp vụ. Không truyền tự động danh sách dữ liệu nhạy cảm nếu không có yêu cầu trực tiếp.</li>
+        <li><strong>Resend:</strong> Hạ tầng gửi thư điện tử (email) công vụ cho các thông báo phê duyệt tài khoản, khôi phục mật khẩu và phản hồi hệ thống.</li>
+        <li><strong>Zalo Official Account (Ban Điều hành Khu phố 3 Phường An Phú):</strong> Chỉ gửi thông báo công vụ và nhắc lịch khi người dân hoặc cán bộ chủ động Quan tâm kênh OA chính thức.</li>
       </ul>
 
-      <h2>4. Bảo mật và Thời gian lưu trữ dữ liệu</h2>
+      <h2>4. Bảo mật, Lưu trữ và Quy trình Ứng phó Sự cố 72 giờ (NĐ 13/2023/NĐ-CP)</h2>
       <ul>
         <li>Mọi kết nối giữa ứng dụng và máy chủ đều được mã hóa bắt buộc bằng <strong>HTTPS / TLS</strong>; ứng dụng tắt hoàn toàn chế độ nội dung hỗn hợp (<code>allowMixedContent: false</code>) và tắt tự động sao lưu phiên cục bộ (<code>allowBackup: false</code>).</li>
         <li>Dữ liệu nhạy cảm (số CCCD, hồ sơ nghiệp vụ nội bộ) chỉ hiển thị với cán bộ đã được phê duyệt tài khoản và phân quyền cụ thể; tuyệt đối không công khai lên trang cư dân.</li>
+        <li><strong>Ứng phó sự cố rò rỉ dữ liệu trong vòng 72 giờ:</strong> Trường hợp phát sinh sự cố xâm phạm hoặc rò rỉ dữ liệu cá nhân, Ban Điều hành Khu phố 3 sẽ lập tức cô lập hệ thống, đánh giá mức độ ảnh hưởng và thông báo tới cơ quan chuyên trách bảo vệ dữ liệu cá nhân (Cục An ninh mạng và phòng, chống tội phạm sử dụng công nghệ cao — Bộ Công an) cũng như chủ thể dữ liệu bị ảnh hưởng chậm nhất trong vòng <strong>72 giờ</strong> kể từ khi xảy ra vi phạm theo Điều 23 Nghị định 13/2023/NĐ-CP.</li>
         <li>Dữ liệu được lưu trữ trong thời gian phục vụ công tác quản lý hành chính tại địa bàn hoặc cho đến khi người dùng gửi yêu cầu xóa dữ liệu hợp lệ.</li>
       </ul>
 
-      <h2>5. Quyền riêng tư đối với Trẻ em</h2>
+      <h2>5. Bảo vệ Dữ liệu cá nhân của Trẻ em dưới 16 tuổi (Điều 20 NĐ 13/2023/NĐ-CP)</h2>
       <p>
-        Ứng dụng KP3 An Phú hướng đến đối tượng là cư dân trưởng thành và cán bộ quản lý địa bàn, không thu thập dữ liệu cá nhân trực tiếp từ trẻ em dưới 13 tuổi.
+        Ứng dụng KP3 An Phú hướng đến đối tượng là cư dân trưởng thành và cán bộ quản lý địa bàn, <strong>không thu thập dữ liệu cá nhân trực tiếp từ trẻ em dưới 16 tuổi</strong>. Theo <strong>Điều 20 Nghị định 13/2023/NĐ-CP</strong>, mọi hoạt động xử lý dữ liệu cá nhân của trẻ em dưới 16 tuổi (bao gồm hồ sơ nhân khẩu, an sinh hoặc khuyến học) phải có sự đồng ý của cha, mẹ hoặc người giám hộ hợp pháp (và sự đồng ý của chính trẻ em nếu từ đủ 7 tuổi trở lên). Nếu phát hiện dữ liệu của trẻ em dưới 16 tuổi được gửi mà chưa có sự chấp thuận hợp lệ, chúng tôi sẽ lập tức ngừng xử lý và xóa bỏ dữ liệu đó.
       </p>
 
-      <h2>6. Quyền kiểm tra, chỉnh sửa và yêu cầu xóa dữ liệu</h2>
+      <h2>6. Quyền của Chủ thể Dữ liệu &amp; Bộ phận Bảo vệ Dữ liệu Cá nhân (DPO)</h2>
       <p>
-        Người dùng có toàn quyền yêu cầu tra cứu, chỉnh sửa hoặc <strong>xóa tài khoản / xóa dữ liệu cá nhân</strong> mà mình đã gửi qua ứng dụng bất cứ lúc nào bằng cách liên hệ trực tiếp với Ban Điều hành Khu phố 3:
+        Theo Nghị định 13/2023/NĐ-CP, người dùng có đầy đủ quyền được biết, đồng ý, truy cập, chỉnh sửa, rút lại sự đồng ý, hạn chế xử lý và yêu cầu <strong>xóa tài khoản / xóa dữ liệu cá nhân</strong> bất cứ lúc nào.
       </p>
-      <ul>
-        <li><strong>Email chính thức:</strong> <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a> (ghi rõ tiêu đề: <em>"Yêu cầu xóa/chỉnh sửa dữ liệu — Ứng dụng KP3 An Phú"</em>)</li>
-        <li><strong>Trụ sở tiếp nhận trực tiếp:</strong> 01 Đường D2, Khu phố 3, Phường An Phú, Thành phố Hồ Chí Minh</li>
-        <li><strong>Thời hạn xử lý:</strong> Trong vòng 03 – 07 ngày làm việc kể từ khi xác minh yêu cầu chính chủ.</li>
-      </ul>
+      <div class="dpo-box">
+        <strong>Đầu mối Bộ phận / Cán bộ Bảo vệ Dữ liệu Cá nhân (DPO — Khu phố 3, Phường An Phú):</strong><br />
+        • <strong>Đơn vị phụ trách:</strong> Tổ Công tác Chuyển đổi số &amp; Bảo vệ Dữ liệu — Ban Điều hành Khu phố 3<br />
+        • <strong>Email DPO chính thức:</strong> <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a> (tiêu đề: <em>"Yêu cầu Bảo vệ / Xóa Dữ liệu Cá nhân — KP3 An Phú"</em>)<br />
+        • <strong>Trụ sở tiếp nhận trực tiếp:</strong> 01 Đường D2, Khu phố 3, Phường An Phú, Thành phố Hồ Chí Minh<br />
+        • <strong>Thời hạn xử lý yêu cầu:</strong> Trong vòng <strong>72 giờ</strong> kể từ khi nhận và xác minh yêu cầu hợp lệ của chủ thể dữ liệu theo quy định Nghị định 13/2023/NĐ-CP.
+      </div>
 
       <div class="en-box">
-        <h2>English Summary (For Google Play Review)</h2>
+        <h2>English Summary (For Google Play Review &amp; Decree 13/2023/ND-CP)</h2>
         <p>
           <strong>KP3 An Phú</strong> (<code>vn.tphcm.anphu.khupho3</code>) is the official civic service &amp; neighborhood management application for Quarter 3, An Phu Ward, Ho Chi Minh City, Vietnam.
         </p>
         <p>
-          <strong>Data Collected:</strong> Citizens can browse public news, forms, and announcements without login. Optional contact details, photos, and location coordinates are collected only when users voluntarily submit civic incident reports (1022) or temporary stay declarations. Staff accounts require email/password authentication approved by administrators.
+          <strong>Data Collected &amp; Processors:</strong> Citizens can browse public news, forms, and announcements without login. Optional contact details, photos, and location coordinates are collected only when users voluntarily submit civic incident reports (1022) or temporary stay declarations. Infrastructure sub-processors are strictly limited to <strong>Supabase</strong> (database/storage), <strong>Vercel</strong> (hosting/API), <strong>Google Gemini AI</strong> (on-demand civic Q&amp;A and staff OCR), <strong>Resend</strong> (transactional system emails), and <strong>Zalo OA</strong> (opt-in notifications). We do not sell user data or serve third-party ads.
         </p>
         <p>
-          <strong>Permissions &amp; Security:</strong> Camera and Location permissions are used strictly on user action (reporting incidents / GIS map) and never in the background. All traffic is encrypted via HTTPS/TLS. We do not sell user data or serve third-party ads.
+          <strong>Children's Privacy (&lt;16):</strong> In compliance with Article 20 of Vietnam Decree 13/2023/ND-CP, we do not directly collect personal data from children under 16 without verified parental/guardian consent (and the child's consent for ages 7–15).
         </p>
         <p>
-          <strong>Account &amp; Data Deletion:</strong> Users may request data access, correction, or complete deletion at any time by emailing <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a>. Requests are processed within 3–7 business days.
+          <strong>72-Hour Breach Notification, DPO &amp; Data Deletion:</strong> Data breaches are reported to authorities and affected users within <strong>72 hours</strong>. Users may contact our Data Protection Officer (DPO) to access, correct, or delete their account/personal data at <a href="mailto:bdhkhupho3.ap@gmail.com">bdhkhupho3.ap@gmail.com</a>; verified requests are fulfilled within <strong>72 hours</strong>.
         </p>
       </div>
     </article>

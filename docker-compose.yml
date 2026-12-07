@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   # =========================================
-  # App KP3 — Local Development
+  # App KP3 An Phu — Local Development
   # =========================================
   app:
     build:
@@ -10,27 +8,28 @@ services:
       target: dev
     container_name: kp3-app
     ports:
-      - '3000:3000'
+      - "3000:3000"
     volumes:
       - .:/app
       - /app/node_modules
     env_file:
-      - .env.local
+      - path: .env.local
+        required: false
     environment:
+      - NODE_ENV=development
+      - PORT=3000
       - DISABLE_HMR=false
-    restart: unless-stopped
-    depends_on:
-      - mailhog
-
-  # =========================================
-  # MailHog — Test email locally
-  # =========================================
-  mailhog:
-    image: mailhog/mailhog:latest
-    container_name: kp3-mailhog
-    ports:
-      - '1025:1025'   # SMTP
-      - '8025:8025'   # Web UI
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 networks:

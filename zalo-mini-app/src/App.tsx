@@ -70,8 +70,14 @@ export const App: React.FC = () => {
         .select("id, email, full_name, phone, role, approval_status, position")
         .eq("id", userId)
         .maybeSingle();
-      if (profile && profile.approval_status === "approved") {
+      if (
+        profile &&
+        profile.approval_status === "approved" &&
+        (profile.role === "admin" || profile.role === "cadre")
+      ) {
         setStaffProfile(profile as StaffProfile);
+      } else {
+        await supabase.auth.signOut().catch(() => {});
       }
     };
     void restoreStaffSession();

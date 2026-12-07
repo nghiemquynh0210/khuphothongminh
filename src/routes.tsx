@@ -313,12 +313,41 @@ export function getResidentDetailPath(residentId: string): string {
 /**
  * Phân tích URL hiện tại để xác định trang Form Thêm/Sửa hoặc Chi tiết cư dân từ params
  */
-function safeDecodeURIComponent(raw: string): string {
+export function safeDecodeURIComponent(raw: string): string {
   try {
     return globalThis.decodeURIComponent(raw);
   } catch {
     return raw;
   }
+}
+
+export function hasMalformedUriEncoding(pathname: string): boolean {
+  if (!pathname) return false;
+  try {
+    globalThis.decodeURI(pathname);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+export function isKnownPublicRoute(pathname: string): boolean {
+  if (!pathname) return true;
+  if (hasMalformedUriEncoding(pathname)) return false;
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (
+    clean === "/" ||
+    clean === "/login" ||
+    clean === "/privacy" ||
+    clean === "/privacy-policy.html"
+  ) {
+    return true;
+  }
+  if (isProtectedPath(clean)) return true;
+  if (clean.startsWith("/citizen/")) return true;
+  return APP_ROUTES.some(
+    (r) => clean === r.path || clean.startsWith(`${r.path}/`)
+  );
 }
 
 export function parseResidentFormRoute(

@@ -77,7 +77,7 @@ export function CT07Modal({
   }, [onClose]);
 
   const content = (
-    <div
+    <div role="dialog" aria-modal="true"
       className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4 backdrop-blur-xs"
       onClick={onClose}
     >
@@ -259,7 +259,7 @@ export function NA17Modal({
   }, [onClose]);
 
   const content = (
-    <div
+    <div role="dialog" aria-modal="true"
       className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-3 sm:p-4 backdrop-blur-xs"
       onClick={onClose}
     >
@@ -578,7 +578,7 @@ export function QuickHouseholdModal({
     : allMembers;
 
   const content = (
-    <div
+    <div role="dialog" aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200"
       onClick={onClose}
     >

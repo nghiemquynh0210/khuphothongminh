@@ -4,19 +4,6 @@
  * Tuân thủ Nghị định 30/2020/NĐ-CP về công tác văn thư & Tiêu chuẩn A4 Việt Nam
  */
 
-import {
-  Document,
-  Packer,
-  Paragraph,
-  TextRun,
-  AlignmentType,
-  Table,
-  TableRow,
-  TableCell,
-  WidthType,
-  BorderStyle,
-} from "docx";
-
 export interface DocxOfficialFormOptions {
   title: string;
   subTitle?: string;
@@ -36,6 +23,18 @@ export async function downloadOfficialDocx(
   options: DocxOfficialFormOptions,
   fileName?: string
 ): Promise<void> {
+  const {
+    Document,
+    Packer,
+    Paragraph,
+    TextRun,
+    AlignmentType,
+    Table,
+    TableRow,
+    TableCell,
+    WidthType,
+    BorderStyle,
+  } = await import("docx");
   const {
     title,
     rawContent,

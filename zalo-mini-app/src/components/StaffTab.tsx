@@ -223,12 +223,15 @@ export const StaffTab: React.FC<StaffTabProps> = ({
         return;
       }
 
-      if (profile.approval_status !== "approved") {
+      if (
+        profile.approval_status !== "approved" ||
+        (profile.role !== "admin" && profile.role !== "cadre")
+      ) {
         await supabase.auth.signOut();
         setLoginError(
           profile.approval_status === "pending"
             ? "Tài khoản đang chờ Bí thư Chi bộ phê duyệt quyền Cán bộ."
-            : "Tài khoản đã bị thu hồi quyền truy cập Cán bộ."
+            : "Tài khoản không có quyền truy cập Cán bộ Khu phố 3."
         );
         return;
       }
@@ -321,10 +324,21 @@ export const StaffTab: React.FC<StaffTabProps> = ({
         .select("id, full_name, cccd, phone, status, birth_date, current_address, permanent_address, address, temporary_exp_date, household_code")
         .limit(15);
 
+      // Chống PostgREST .or() filter injection (BUG-039): loại bỏ toàn bộ ký tự điều khiển bộ lọc (, ) ( . * % " ' \)
+      const safeTerm = q
+        .replace(/[(),.*%"'\\]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      if (safeTerm.length < 2) {
+        setResResults([]);
+        return;
+      }
+
       if (digits.length >= 9) {
         queryBuilder = queryBuilder.or(`cccd.ilike.%${digits}%,phone.ilike.%${digits}%`);
       } else {
-        queryBuilder = queryBuilder.or(`full_name.ilike.%${q}%,household_code.ilike.%${q}%`);
+        queryBuilder = queryBuilder.or(`full_name.ilike.%${safeTerm}%,household_code.ilike.%${safeTerm}%`);
       }
 
       const { data, error } = await queryBuilder;
@@ -714,7 +728,7 @@ export const StaffTab: React.FC<StaffTabProps> = ({
                       </span>
                       {rep.reporter_phone && (
                         <a
-                          href={`tel:${rep.reporter_phone}`}
+                          href={`tel:${rep.reporter_phone.replace(/[^0-9+\-]/g, "")}`}
                           className="flex items-center gap-1 text-blue-600 font-semibold"
                         >
                           <Phone size={11} />

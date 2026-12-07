@@ -32,6 +32,7 @@ import { LoadingFade } from "../components/common/LoadingFade";
 import { RecordDetailShell } from "../components/common/RecordDetailShell";
 import { ConfirmModal, InlineNotice } from "../components/ui/ConfirmModal";
 import { formatShortRecordId } from "../utils/kp3Utils";
+import { sanitizeHtml, sanitizeUrl } from "../utils/sanitizeHtml";
 import {
   ROUTES,
   getNewsDetailPath,
@@ -337,10 +338,11 @@ export default function NewsDetailPage({
         {news.content &&
         (news.content.includes("<p>") ||
           news.content.includes("<div>") ||
-          news.content.includes("<img")) ? (
+          news.content.includes("<img") ||
+          /<[a-z][\s\S]*>/i.test(news.content)) ? (
           <div
             className="prose prose-slate prose-sm max-w-none text-slate-800 text-xs leading-relaxed space-y-3"
-            dangerouslySetInnerHTML={{ __html: news.content }}
+            dangerouslySetInnerHTML={{ __html: sanitizeHtml(news.content) }}
           />
         ) : (
           <div className="max-w-none text-slate-800 text-xs leading-relaxed whitespace-pre-line space-y-3">
@@ -388,23 +390,27 @@ export default function NewsDetailPage({
               <span>Liên kết &amp; Thông tin liên quan ({news.links.length})</span>
             </span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {news.links.map((lnk, idx) => (
-                <a
-                  key={idx}
-                  href={lnk.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-colors flex items-center justify-between group text-xs"
-                >
-                  <span className="font-semibold text-slate-800 group-hover:text-emerald-900 truncate">
-                    {lnk.label || (lnk as any).title || lnk.url}
-                  </span>
-                  <ExternalLink
-                    size={13}
-                    className="text-slate-400 group-hover:text-emerald-700 shrink-0 ml-2"
-                  />
-                </a>
-              ))}
+              {news.links.map((lnk, idx) => {
+                const safeHref = sanitizeUrl(lnk.url);
+                if (!safeHref) return null;
+                return (
+                  <a
+                    key={idx}
+                    href={safeHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-3 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40 transition-colors flex items-center justify-between group text-xs"
+                  >
+                    <span className="font-semibold text-slate-800 group-hover:text-emerald-900 truncate">
+                      {lnk.label || (lnk as any).title || safeHref}
+                    </span>
+                    <ExternalLink
+                      size={13}
+                      className="text-slate-400 group-hover:text-emerald-700 shrink-0 ml-2"
+                    />
+                  </a>
+                );
+              })}
             </div>
           </div>
         )}
@@ -445,6 +451,9 @@ export default function NewsDetailPage({
       {/* Lightbox Modal */}
       {lightboxImage && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh phóng to"
           className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4 cursor-pointer"
           onClick={() => setLightboxImage(null)}
         >

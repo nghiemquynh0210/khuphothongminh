@@ -59,7 +59,13 @@ import { PageHeader } from "./common/PageHeader";
 import { ReportSelect } from "./reports/ReportSelect";
 import { ConfirmModal, InlineNotice } from "./ui/ConfirmModal";
 import { Modal } from "./ui/Modal";
-import { KP3_AREA_LIST, extractKp3Area, formatShortRecordId } from "../utils/kp3Utils";
+import {
+  KP3_AREA_LIST,
+  extractKp3Area,
+  formatShortRecordId,
+  sanitizeSpreadsheetRow,
+} from "../utils/kp3Utils";
+import { recordAuditLog } from "../utils/auditLogger";
 import { loadWelfareRecord, saveWelfareRecord } from "../utils/supabaseSync";
 import { formatVNNumber } from "../utils/numberFormat";
 import { getResidentDetailPath, navigate } from "../routes";
@@ -541,13 +547,13 @@ export default function SocialWelfare({
         .toLowerCase();
 
       let targetSub = seniorSub;
-      let supportLevel = "1.000.000đ / tháng";
+      let supportLevel: string;
       let benefits: string[] = [
         "Trợ cấp xã hội Người cao tuổi hằng tháng (NĐ 20/2021/NĐ-CP)",
         "Cấp thẻ BHYT miễn phí 100%",
         "Chúc thọ, mừng thọ dịp Lễ / Tết Nguyên Đán"
       ];
-      let noteDetail = "";
+      let noteDetail: string;
 
       if (reasonTag === "senior90") {
         supportLevel = "1.500.000đ / tháng";
@@ -1089,7 +1095,7 @@ export default function SocialWelfare({
       "Ký và ghi rõ họ tên": ""
     }));
 
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow));
     ws["!cols"] = [
       { wch: 6 },
       { wch: 26 },
@@ -1105,7 +1111,15 @@ export default function SocialWelfare({
     const dateTag = new Date().toISOString().slice(0, 10);
     const safePrefix = (options.filenamePrefix || "DS_KyNhan_AnSinh_KP3")
       .replace(/[^a-zA-Z0-9_-]/g, "_");
-    XLSX.writeFile(wb, `${safePrefix}_${dateTag}.xlsx`);
+    const fileName = `${safePrefix}_${dateTag}.xlsx`;
+    XLSX.writeFile(wb, fileName);
+    recordAuditLog({
+      actorName: "Cán bộ An sinh Xã hội KP3",
+      actorRole: "Cán bộ BĐH Khu phố 3",
+      category: "DATA_EXPORT",
+      actionTitle: `Xuất Excel danh sách ký nhận An sinh: ${options.title}`,
+      targetSummary: `${list.length} đối tượng (${fileName})`,
+    });
     showToast(`Đã xuất tệp Excel danh sách ký nhận (${list.length} đối tượng)!`, "success");
   };
 

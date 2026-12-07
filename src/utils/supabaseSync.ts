@@ -9,6 +9,7 @@ import {
   Household,
   LandingConfig,
   LocalNews,
+  PartyResolution,
   RecurringReminder,
   Resident,
   ScheduleEvent,
@@ -17,7 +18,59 @@ import {
   WelfareRecipient,
   WelfareSubCategory,
 } from "../types";
-import { PartyResolution } from "../components/PartyBranch";
+
+export interface SyncErrorRecord {
+  operation: string;
+  message: string;
+  timestamp: string;
+}
+
+let lastSyncError: SyncErrorRecord | null = null;
+
+export function getLastSyncError(): SyncErrorRecord | null {
+  return lastSyncError;
+}
+
+function reportSyncError(operation: string, err: unknown): void {
+  const message =
+    err && typeof err === "object" && "message" in err
+      ? String((err as { message?: unknown }).message || "Unknown sync error")
+      : String(err || "Unknown sync error");
+  lastSyncError = {
+    operation,
+    message,
+    timestamp: new Date().toISOString(),
+  };
+  console.error(`[supabaseSync] ${operation} failed:`, message);
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(
+        new CustomEvent("kp3-sync-error", { detail: lastSyncError })
+      );
+    } catch {
+      // ignore event dispatch errors in restricted environments
+    }
+  }
+}
+
+export const ADMIN_ONLY_PORTAL_SETTING_KEYS = new Set<string>([
+  "landing_config",
+  "area_permission_scopes",
+  "resident_permissions",
+  "zalo_oa_config_v1",
+  "gis_config",
+  "fund_categories",
+]);
+
+const SYNC_CHUNK_SIZE = 200;
+
+function chunkArray<T>(items: T[], size = SYNC_CHUNK_SIZE): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
 
 export interface VerifiedStaffSession {
   userId: string;
@@ -97,6 +150,21 @@ export async function savePortalSetting<T>(
 ): Promise<boolean> {
   if (!isSupabaseConfigured || !supabase) return false;
   try {
+    const staffSession = await getVerifiedStaffSession();
+    if (!staffSession) {
+      reportSyncError(
+        `savePortalSetting(${key})`,
+        "Yêu cầu phiên Cán bộ đã xác thực để ghi cấu hình hệ thống."
+      );
+      return false;
+    }
+    if (ADMIN_ONLY_PORTAL_SETTING_KEYS.has(key) && staffSession.role !== "admin") {
+      reportSyncError(
+        `savePortalSetting(${key})`,
+        "Chỉ Quản trị viên (Admin) mới được phép thay đổi cấu hình này."
+      );
+      return false;
+    }
     const { error } = await (supabase as any)
       .from("portal_settings")
       .upsert(
@@ -108,8 +176,13 @@ export async function savePortalSetting<T>(
         },
         { onConflict: "key" }
       );
-    return !error;
-  } catch {
+    if (error) {
+      reportSyncError(`savePortalSetting(${key})`, error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    reportSyncError(`savePortalSetting(${key})`, err);
     return false;
   }
 }
@@ -257,7 +330,7 @@ export async function loadCommunityEventsFromDb(): Promise<CommunityEvent[] | nu
 export async function upsertCommunityEventToDb(ev: CommunityEvent): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await (supabase as any).from("community_events").upsert({
+    const { error } = await (supabase as any).from("community_events").upsert({
       id: ev.id,
       title: ev.title,
       organizer: ev.organizer,
@@ -269,14 +342,20 @@ export async function upsertCommunityEventToDb(ev: CommunityEvent): Promise<void
       image_url: ev.imageUrl || null,
       updated_at: new Date().toISOString(),
     });
-  } catch {}
+    if (error) reportSyncError("upsertCommunityEventToDb", error);
+  } catch (err) {
+    reportSyncError("upsertCommunityEventToDb", err);
+  }
 }
 
 export async function deleteCommunityEventFromDb(eventId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await (supabase as any).from("community_events").delete().eq("id", eventId);
-  } catch {}
+    const { error } = await (supabase as any).from("community_events").delete().eq("id", eventId);
+    if (error) reportSyncError("deleteCommunityEventFromDb", error);
+  } catch (err) {
+    reportSyncError("deleteCommunityEventFromDb", err);
+  }
 }
 
 const KP3_FORM_FILE_META_REGEX = /^<!--KP3_FILE_META:(.*?)-->\n?/;
@@ -337,7 +416,7 @@ export async function upsertAdministrativeFormToDb(form: AdministrativeForm): Pr
           })}-->\n${cleanTemplate}`
         : cleanTemplate;
 
-    await (supabase as any).from("administrative_forms").upsert({
+    const { error } = await (supabase as any).from("administrative_forms").upsert({
       id: form.id,
       code: form.code,
       title: form.title,
@@ -353,14 +432,20 @@ export async function upsertAdministrativeFormToDb(form: AdministrativeForm): Pr
       template_content: encodedTemplate,
       updated_at: new Date().toISOString(),
     });
-  } catch {}
+    if (error) reportSyncError("upsertAdministrativeFormToDb", error);
+  } catch (err) {
+    reportSyncError("upsertAdministrativeFormToDb", err);
+  }
 }
 
 export async function deleteAdministrativeFormFromDb(formId: string): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await (supabase as any).from("administrative_forms").delete().eq("id", formId);
-  } catch {}
+    const { error } = await (supabase as any).from("administrative_forms").delete().eq("id", formId);
+    if (error) reportSyncError("deleteAdministrativeFormFromDb", error);
+  } catch (err) {
+    reportSyncError("deleteAdministrativeFormFromDb", err);
+  }
 }
 
 // ============================================================================
@@ -475,12 +560,16 @@ export async function syncTasksDiffToDb(prevTasks: TaskItem[], nextTasks: TaskIt
         updated_at: new Date().toISOString(),
       };
       if (UUID_REGEX.test(task.id)) {
-        await (supabase as any).from("tasks").upsert({ id: task.id, ...payload });
+        const { error } = await (supabase as any).from("tasks").upsert({ id: task.id, ...payload });
+        if (error) reportSyncError("syncTasksDiffToDb.upsert", error);
       } else {
-        await (supabase as any).from("tasks").insert(payload);
+        const { error } = await (supabase as any).from("tasks").insert(payload);
+        if (error) reportSyncError("syncTasksDiffToDb.insert", error);
       }
     }
-  } catch {}
+  } catch (err) {
+    reportSyncError("syncTasksDiffToDb", err);
+  }
 }
 
 const SCHEDULE_META_SENTINEL_ID = "__KP3_SCHEDULE_META_V1__";
@@ -592,9 +681,12 @@ export async function syncSchedulesToDb(prevList: ScheduleEvent[], nextList: Sch
       };
     });
     if (rows.length > 0) {
-      await (supabase as any).from("work_schedules").upsert(rows, { onConflict: "id" });
+      const { error } = await (supabase as any).from("work_schedules").upsert(rows, { onConflict: "id" });
+      if (error) reportSyncError("syncSchedulesToDb.upsert", error);
     }
-  } catch {}
+  } catch (err) {
+    reportSyncError("syncSchedulesToDb", err);
+  }
 }
 
 export async function loadRemindersFromDb(): Promise<RecurringReminder[] | null> {
@@ -627,9 +719,12 @@ export async function syncRemindersToDb(prevList: RecurringReminder[], nextList:
       updated_at: new Date().toISOString(),
     }));
     if (rows.length > 0) {
-      await (supabase as any).from("recurring_reminders").upsert(rows, { onConflict: "id" });
+      const { error } = await (supabase as any).from("recurring_reminders").upsert(rows, { onConflict: "id" });
+      if (error) reportSyncError("syncRemindersToDb.upsert", error);
     }
-  } catch {}
+  } catch (err) {
+    reportSyncError("syncRemindersToDb", err);
+  }
 }
 
 // ============================================================================
@@ -655,11 +750,14 @@ export async function saveWelfareRecord<T>(
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await (supabase as any).from("welfare_records").upsert(
+    const { error } = await (supabase as any).from("welfare_records").upsert(
       { key, payload, updated_at: new Date().toISOString() },
       { onConflict: "key" }
     );
-  } catch {}
+    if (error) reportSyncError(`saveWelfareRecord(${key})`, error);
+  } catch (err) {
+    reportSyncError(`saveWelfareRecord(${key})`, err);
+  }
 }
 
 export type WelfareBundle = {
@@ -688,11 +786,14 @@ export async function saveAssociationRecord<T>(
 ): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   try {
-    await (supabase as any).from("associations_records").upsert(
+    const { error } = await (supabase as any).from("associations_records").upsert(
       { key, payload, updated_at: new Date().toISOString() },
       { onConflict: "key" }
     );
-  } catch {}
+    if (error) reportSyncError(`saveAssociationRecord(${key})`, error);
+  } catch (err) {
+    reportSyncError(`saveAssociationRecord(${key})`, err);
+  }
 }
 
 export type AssociationBundle = {
@@ -871,6 +972,11 @@ export async function upsertResidentToDb(r: Resident): Promise<boolean> {
       .from("residents")
       .upsert(row, { onConflict: conflictTarget });
 
+    if (error) {
+      reportSyncError("upsertResidentToDb", error);
+      return false;
+    }
+
     const ext = extractResidentExtendedMeta(r);
     if (Object.keys(ext).length > 0) {
       const existing =
@@ -882,8 +988,9 @@ export async function upsertResidentToDb(r: Resident): Promise<boolean> {
         false
       );
     }
-    return !error;
-  } catch {
+    return true;
+  } catch (err) {
+    reportSyncError("upsertResidentToDb", err);
     return false;
   }
 }
@@ -893,21 +1000,24 @@ export async function deleteResidentFromDb(id: string, cccd?: string): Promise<b
   try {
     if (UUID_REGEX.test(id)) {
       const { error } = await (supabase as any).from("residents").delete().eq("id", id);
+      if (error) reportSyncError("deleteResidentFromDb.id", error);
       return !error;
     }
     if (cccd) {
       const { error } = await (supabase as any).from("residents").delete().eq("cccd", cccd);
+      if (error) reportSyncError("deleteResidentFromDb.cccd", error);
       return !error;
     }
     return false;
-  } catch {
+  } catch (err) {
+    reportSyncError("deleteResidentFromDb", err);
     return false;
   }
 }
 
 /**
  * Đồng bộ khác biệt danh sách cư dân theo O(N) tham chiếu bộ nhớ (`old !== item`),
- * tránh gọi JSON.stringify trên 11.632 bản ghi không thay đổi.
+ * tránh gọi JSON.stringify trên 11.632 bản ghi không thay đổi, chia lô an toàn thay vì bỏ sót >500 bản ghi.
  */
 export async function syncResidentsDiffToDb(
   prevList: Resident[],
@@ -929,7 +1039,7 @@ export async function syncResidentsDiffToDb(
       return !old || old !== item;
     });
 
-    if (changed.length === 0 || changed.length > 500) return;
+    if (changed.length === 0) return;
 
     const batchWithUuid = changed.filter((r) => UUID_REGEX.test(r.id)).map(buildResidentDbRow);
     const byCccdMap = new Map<string, Record<string, any>>();
@@ -940,11 +1050,17 @@ export async function syncResidentsDiffToDb(
     }
     const batchByCccd = Array.from(byCccdMap.values());
 
-    if (batchWithUuid.length > 0) {
-      await (supabase as any).from("residents").upsert(batchWithUuid, { onConflict: "id" });
+    for (const chunk of chunkArray(batchWithUuid)) {
+      const { error } = await (supabase as any)
+        .from("residents")
+        .upsert(chunk, { onConflict: "id" });
+      if (error) reportSyncError("syncResidentsDiffToDb.upsertById", error);
     }
-    if (batchByCccd.length > 0) {
-      await (supabase as any).from("residents").upsert(batchByCccd, { onConflict: "cccd" });
+    for (const chunk of chunkArray(batchByCccd)) {
+      const { error } = await (supabase as any)
+        .from("residents")
+        .upsert(chunk, { onConflict: "cccd" });
+      if (error) reportSyncError("syncResidentsDiffToDb.upsertByCccd", error);
     }
 
     const extPatch: Record<string, any> = {};
@@ -963,7 +1079,9 @@ export async function syncResidentsDiffToDb(
         false
       );
     }
-  } catch {}
+  } catch (err) {
+    reportSyncError("syncResidentsDiffToDb", err);
+  }
 }
 
 // ============================================================================
@@ -1003,11 +1121,21 @@ export function extractHouseholdMeta(h: Household) {
 }
 
 export function hydrateHouseholdFromDbRow(row: any): Household {
-  let noteEnvelope: { cadastral_meta?: any; timemark_meta?: any } = {};
-  if (typeof row.notes === "string" && row.notes.startsWith(KP3_HOUSEHOLD_META_PREFIX)) {
-    try {
-      noteEnvelope = JSON.parse(row.notes.slice(KP3_HOUSEHOLD_META_PREFIX.length));
-    } catch {}
+  let noteEnvelope: { cadastral_meta?: any; timemark_meta?: any; plainNotes?: string } = {};
+  let plainNotes: string | undefined;
+  if (typeof row.notes === "string") {
+    if (row.notes.startsWith(KP3_HOUSEHOLD_META_PREFIX)) {
+      try {
+        noteEnvelope = JSON.parse(row.notes.slice(KP3_HOUSEHOLD_META_PREFIX.length));
+        if (typeof noteEnvelope.plainNotes === "string" && noteEnvelope.plainNotes.trim()) {
+          plainNotes = noteEnvelope.plainNotes;
+        }
+      } catch (err) {
+        reportSyncError("hydrateHouseholdFromDbRow.parseNotes", err);
+      }
+    } else if (row.notes.trim()) {
+      plainNotes = row.notes;
+    }
   }
 
   const cad = {
@@ -1049,6 +1177,7 @@ export function hydrateHouseholdFromDbRow(row: any): Household {
     hostelName: cad.hostelName,
     hostelPhone: cad.hostelPhone,
     ownerPermanentAddress: cad.ownerPermanentAddress,
+    notes: plainNotes,
   };
 
   if (Array.isArray(cad.auditHistory)) {
@@ -1070,7 +1199,8 @@ export async function syncHouseholdsDiffToDb(
     const nextIds = new Set(nextList.map((h) => h.id));
     for (const old of prevList) {
       if (!nextIds.has(old.id) && UUID_REGEX.test(old.id)) {
-        await (supabase as any).from("households").delete().eq("id", old.id);
+        const { error } = await (supabase as any).from("households").delete().eq("id", old.id);
+        if (error) reportSyncError("syncHouseholdsDiffToDb.delete", error);
       }
     }
 
@@ -1079,7 +1209,10 @@ export async function syncHouseholdsDiffToDb(
       const old = prevMap.get(h.id || h.code);
       return !old || old !== h;
     });
-    if (changed.length === 0 || changed.length > 500) return;
+    if (changed.length === 0) return;
+
+    const byIdRows: Record<string, any>[] = [];
+    const byCodeRows: Record<string, any>[] = [];
 
     for (const h of changed) {
       const { cadastral_meta, timemark_meta } = extractHouseholdMeta(h);
@@ -1095,21 +1228,43 @@ export async function syncHouseholdsDiffToDb(
         address: h.address,
         member_count: h.memberCount || h.members?.length || 1,
         coordinates: h.coordinates || null,
-        notes: hasMeta
-          ? `${KP3_HOUSEHOLD_META_PREFIX}${JSON.stringify({ cadastral_meta, timemark_meta })}`
-          : null,
         updated_at: new Date().toISOString(),
       };
-      if (UUID_REGEX.test(h.id)) {
-        corePayload.id = h.id;
+
+      // Preserve plain-text household notes instead of clobbering `households.notes` with null
+      if (hasMeta) {
+        const envelope: Record<string, any> = { cadastral_meta, timemark_meta };
+        if (h.notes && h.notes.trim()) {
+          envelope.plainNotes = h.notes.trim();
+        }
+        corePayload.notes = `${KP3_HOUSEHOLD_META_PREFIX}${JSON.stringify(envelope)}`;
+      } else if (typeof h.notes === "string") {
+        corePayload.notes = h.notes.trim() || null;
       }
 
-      const conflictTarget = UUID_REGEX.test(h.id) ? "id" : "code";
-      await (supabase as any)
-        .from("households")
-        .upsert(corePayload, { onConflict: conflictTarget });
+      if (UUID_REGEX.test(h.id)) {
+        corePayload.id = h.id;
+        byIdRows.push(corePayload);
+      } else {
+        byCodeRows.push(corePayload);
+      }
     }
-  } catch {}
+
+    for (const chunk of chunkArray(byIdRows)) {
+      const { error } = await (supabase as any)
+        .from("households")
+        .upsert(chunk, { onConflict: "id" });
+      if (error) reportSyncError("syncHouseholdsDiffToDb.upsertById", error);
+    }
+    for (const chunk of chunkArray(byCodeRows)) {
+      const { error } = await (supabase as any)
+        .from("households")
+        .upsert(chunk, { onConflict: "code" });
+      if (error) reportSyncError("syncHouseholdsDiffToDb.upsertByCode", error);
+    }
+  } catch (err) {
+    reportSyncError("syncHouseholdsDiffToDb", err);
+  }
 }
 
 export function extractBusinessMeta(b: Business) {
@@ -1232,11 +1387,19 @@ export async function syncBusinessesDiffToDb(
         if (old.name) newlyDeletedIdentifiers.push(`NAME:${old.name.trim().toLowerCase()}`);
 
         if (UUID_REGEX.test(old.id)) {
-          await (supabase as any).from("businesses").delete().eq("id", old.id);
+          const { error } = await (supabase as any).from("businesses").delete().eq("id", old.id);
+          if (error) reportSyncError("syncBusinessesDiffToDb.deleteById", error);
         } else if (old.internalCode) {
-          await (supabase as any).from("businesses").delete().eq("internal_code", old.internalCode);
-        } else {
-          await (supabase as any).from("businesses").delete().eq("name", old.name);
+          const { error } = await (supabase as any).from("businesses").delete().eq("internal_code", old.internalCode);
+          if (error) reportSyncError("syncBusinessesDiffToDb.deleteByCode", error);
+        } else if (old.name && old.address) {
+          // Never delete by bare name alone; require composite (name + address) match to prevent collateral deletions
+          const { error } = await (supabase as any)
+            .from("businesses")
+            .delete()
+            .eq("name", old.name)
+            .eq("address", old.address);
+          if (error) reportSyncError("syncBusinessesDiffToDb.deleteByComposite", error);
         }
       }
     }
@@ -1283,9 +1446,10 @@ export async function syncBusinessesDiffToDb(
         corePayload.id = b.id;
       }
 
-      await (supabase as any)
+      const { error } = await (supabase as any)
         .from("businesses")
         .upsert(corePayload, { onConflict: "internal_code" });
+      if (error) reportSyncError("syncBusinessesDiffToDb.upsert", error);
 
       if (
         Object.keys(cadastral_meta).length > 0 ||
@@ -1313,6 +1477,8 @@ export async function syncBusinessesDiffToDb(
         false
       );
     }
-  } catch {}
+  } catch (err) {
+    reportSyncError("syncBusinessesDiffToDb", err);
+  }
 }
 

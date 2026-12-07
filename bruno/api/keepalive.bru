@@ -1,0 +1,21 @@
+meta {
+  name: API Keepalive (Authorized Cron)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{PROD_URL}}/api/keepalive?check_meetings=1
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{CRON_SECRET}}
+  Cache-Control: no-cache
+}
+
+docs {
+  # Keepalive & Scheduled Meeting Reminder Probe
+  Yêu cầu `Authorization: Bearer {{CRON_SECRET}}` hoặc Staff JWT để kích hoạt heartbeat & kiểm tra lịch họp.
+}

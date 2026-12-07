@@ -179,7 +179,7 @@ export default function HouseholdAutoRecognition({
         
         let allMatch = existingCccds.size === residentCccds.size;
         if (allMatch) {
-          for (let cccd of residentCccds) {
+          for (const cccd of residentCccds) {
             if (!existingCccds.has(cccd)) {
               allMatch = false;
               break;

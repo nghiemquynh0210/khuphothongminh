@@ -7,12 +7,126 @@ interface NewsDetailModalProps {
   onClose: () => void;
 }
 
-function sanitizeArticleHtml(raw: string): string {
-  return raw
-    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
-    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/javascript:/gi, "");
+const ALLOWED_HTML_TAGS = new Set([
+  "p",
+  "br",
+  "strong",
+  "b",
+  "em",
+  "i",
+  "u",
+  "ul",
+  "ol",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "blockquote",
+  "div",
+  "span",
+  "img",
+  "a",
+  "hr",
+]);
+
+function isSafeExternalUrl(raw?: string | null, allowMailTel = false): boolean {
+  const val = String(raw || "").trim();
+  if (!val) return false;
+  try {
+    const parsed = new URL(val, "https://bdhkp3.vercel.app");
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") return true;
+    if (allowMailTel && (parsed.protocol === "mailto:" || parsed.protocol === "tel:")) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function escapeTextFallback(raw: string): string {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+export function sanitizeArticleHtml(raw: string): string {
+  const input = String(raw || "");
+  if (!input.trim()) return "";
+  if (typeof DOMParser === "undefined") {
+    return escapeTextFallback(input);
+  }
+  const doc = new DOMParser().parseFromString(input, "text/html");
+  const cleanNode = (node: Node): Node | null => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return doc.createTextNode(node.textContent || "");
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return null;
+    }
+    const el = node as Element;
+    const tag = el.tagName.toLowerCase();
+    if (
+      tag === "script" ||
+      tag === "style" ||
+      tag === "iframe" ||
+      tag === "object" ||
+      tag === "embed" ||
+      tag === "svg" ||
+      tag === "math" ||
+      tag === "form" ||
+      tag === "template"
+    ) {
+      return null;
+    }
+    if (!ALLOWED_HTML_TAGS.has(tag)) {
+      const frag = doc.createDocumentFragment();
+      Array.from(el.childNodes).forEach((child) => {
+        const cleaned = cleanNode(child);
+        if (cleaned) frag.appendChild(cleaned);
+      });
+      return frag;
+    }
+
+    const out = doc.createElement(tag);
+    if (tag === "a") {
+      const href = el.getAttribute("href") || "";
+      if (isSafeExternalUrl(href, true)) {
+        out.setAttribute("href", href.trim());
+        out.setAttribute("target", "_blank");
+        out.setAttribute("rel", "noopener noreferrer");
+      }
+    } else if (tag === "img") {
+      const src = el.getAttribute("src") || "";
+      if (!isSafeExternalUrl(src, false)) {
+        return null;
+      }
+      out.setAttribute("src", src.trim());
+      out.setAttribute("alt", (el.getAttribute("alt") || "Hình ảnh bài viết").slice(0, 200));
+      out.setAttribute("loading", "lazy");
+      out.setAttribute("class", "rounded-xl shadow-md mx-auto max-h-[500px] object-cover my-2");
+    } else if (tag === "p" || tag === "div") {
+      const cls = (el.getAttribute("class") || "").replace(/[^a-zA-Z0-9\s\-_:[\]/]/g, "").slice(0, 120);
+      if (cls) out.setAttribute("class", cls);
+    }
+
+    Array.from(el.childNodes).forEach((child) => {
+      const cleaned = cleanNode(child);
+      if (cleaned) out.appendChild(cleaned);
+    });
+    return out;
+  };
+
+  const container = doc.createElement("div");
+  Array.from(doc.body.childNodes).forEach((child) => {
+    const cleaned = cleanNode(child);
+    if (cleaned) container.appendChild(cleaned);
+  });
+  return container.innerHTML;
 }
 
 export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({ news, onClose }) => {
@@ -20,9 +134,10 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({ news, onClose 
 
   const dateValue = news.created_at || news.published_at;
   const isHtmlContent = /<[a-z][\s\S]*>/i.test(news.content || "");
+  const safeCoverUrl = news.image_url && isSafeExternalUrl(news.image_url, false) ? news.image_url : "";
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={news.title} onClick={onClose}>
       <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
         {/* Top Bar */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -54,9 +169,9 @@ export const NewsDetailModal: React.FC<NewsDetailModalProps> = ({ news, onClose 
             </span>
           </div>
 
-          {news.image_url && (
+          {safeCoverUrl && (
             <img
-              src={news.image_url}
+              src={safeCoverUrl}
               alt={news.title}
               className="w-full h-44 object-cover rounded-xl mt-1 border border-slate-100"
             />

@@ -197,10 +197,10 @@ export function parseVietnameseWardScheduleText(
     : "HĐND - UBND Phường An Phú";
 
   const docNumMatch = headerSlice.match(
-    /Số\s*[:.]?\s*([0-9A-ZĐ\/\-]+\s*(?:LLV|TB|KH)[0-9A-ZĐ\/\-]*)/i
+    /Số\s*[:.]?\s*([0-9A-ZĐ/-]+\s*(?:LLV|TB|KH)[0-9A-ZĐ/-]*)/i
   );
   const rangeMatch = headerSlice.match(
-    /từ\s*(?:ngày\s*)?(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})\s*đến\s*(?:ngày\s*)?(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})/i
+    /từ\s*(?:ngày\s*)?(\d{1,2}[/-]\d{1,2}[/-]\d{4})\s*đến\s*(?:ngày\s*)?(\d{1,2}[/-]\d{1,2}[/-]\d{4})/i
   );
   const weekRangeLabel = rangeMatch
     ? `${rangeMatch[1]} - ${rangeMatch[2]}`
@@ -213,7 +213,7 @@ export function parseVietnameseWardScheduleText(
 
   // Tách theo tiêu đề Thứ + Ngày: "THỨ HAI 16/11/2026" hoặc "THỨ HAI – 16/11/2026" hoặc "CHỦ NHẬT 22/11/2026"
   const dayHeaderRegex =
-    /(?:^|\n)\s*((?:THỨ\s*(?:HAI|BA|TƯ|NĂM|SÁU|BẢY|2|3|4|5|6|7)|CHỦ\s*NHẬT))\s*[–\-:]?\s*(?:ngày\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/gi;
+    /(?:^|\n)\s*((?:THỨ\s*(?:HAI|BA|TƯ|NĂM|SÁU|BẢY|2|3|4|5|6|7)|CHỦ\s*NHẬT))\s*[–:-]?\s*(?:ngày\s*)?(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/gi;
 
   const dayBlocks: Array<{
     dayLabel: string;

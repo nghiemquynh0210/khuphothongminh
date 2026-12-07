@@ -228,7 +228,7 @@ export const ZaloZbsTab: React.FC<ZaloZbsTabProps> = ({ onNotify }) => {
       notify("Vui lòng nhập Số điện thoại Zalo người nhận (VD: 0901234567).", "warning");
       return;
     }
-    let parsedData: Record<string, string | number> = {};
+    let parsedData: Record<string, string | number>;
     try {
       parsedData = JSON.parse(testJsonData || "{}");
     } catch {

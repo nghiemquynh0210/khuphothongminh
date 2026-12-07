@@ -49,7 +49,7 @@ describe("api/staff-admin serverless handler", () => {
           fullName: "Nguyễn Văn A",
           email: "canbo@kp3.vn",
           phone: "123",
-          password: "password123",
+          password: "Password123",
         },
       },
       res
@@ -60,7 +60,7 @@ describe("api/staff-admin serverless handler", () => {
     expect(res.getBody().error).toContain("Số điện thoại");
   });
 
-  it("returns 409 ALREADY_PENDING when registering an email already pending approval", async () => {
+  it("returns 409 ACCOUNT_EXISTS when registering an email already pending approval (prevents enumeration)", async () => {
     global.fetch = vi.fn().mockResolvedValueOnce({
       ok: true,
       json: async () => [
@@ -84,14 +84,14 @@ describe("api/staff-admin serverless handler", () => {
           email: "pending@kp3.vn",
           phone: "0909123456",
           position: "Chi ủy viên / Đảng viên",
-          password: "password123",
+          password: "Password123",
         },
       },
       res
     );
 
     expect(res.getStatus()).toBe(409);
-    expect(res.getBody().code).toBe("ALREADY_PENDING");
+    expect(res.getBody().code).toBe("ACCOUNT_EXISTS");
   });
 
   it("blocks non-admin cadre from approving or revoking staff accounts on PATCH", async () => {

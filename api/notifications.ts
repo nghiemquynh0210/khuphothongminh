@@ -1,19 +1,17 @@
 import crypto from "node:crypto";
 import { GoogleGenAI } from "@google/genai";
-import { applyApiCors } from "./_cors.js";
+import {
+  applyApiCors,
+  escapeHtml,
+  extractTrustedClientIp,
+  fetchWithTimeout,
+  safeReadJsonBody,
+} from "./_cors.js";
 
 const publicActionRateMap = new Map<string, { count: number; resetAt: number }>();
-
-function extractPublicClientIp(req: any): string {
-  const realIp = String(req?.headers?.["x-real-ip"] || "").trim();
-  if (realIp) return realIp;
-  const xff = String(req?.headers?.["x-forwarded-for"] || "").trim();
-  if (xff) {
-    const parts = xff.split(",").map((s) => s.trim()).filter(Boolean);
-    return parts[parts.length - 1] || "local";
-  }
-  return String(req?.socket?.remoteAddress || "local");
-}
+const ZALO_WEBHOOK_REPLAY_WINDOW_MS = 5 * 60_000;
+const MAX_REMOTE_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_PENDING_HOSTEL_CHECKINS = 500;
 
 function checkPublicRateLimit(bucketKey: string, maxPerMin: number): boolean {
   const now = Date.now();
@@ -36,6 +34,7 @@ function isAllowedZaloMediaUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     return (
       host === "zdn.vn" ||
@@ -52,25 +51,23 @@ function isAllowedZaloMediaUrl(rawUrl: string): boolean {
   }
 }
 
-function maskPublicAddress(raw?: string | null): string {
-  const cleaned = String(raw || "")
-    .replace(/\b0\d{8,10}\b/g, "0***")
-    .replace(/\b84\d{8,10}\b/g, "84***")
-    .trim();
-  if (!cleaned) return "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh";
-  const parts = cleaned.split(",").map((p) => p.trim()).filter(Boolean);
-  if (parts.length <= 1) {
-    return "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh";
+function isSafeHttpsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+  } catch {
+    return false;
   }
-  return `***, ${parts.slice(1).join(", ")}`;
 }
 
-function verifyZaloWebhookSignature(
+export function verifyZaloWebhookSignature(
   req: any,
   body: Record<string, any>,
   appId: string,
-  appSecret: string
+  appSecret: string,
+  nowMs: number = Date.now()
 ): boolean {
+  if (!appSecret || !appId) return false;
   const rawSig = String(
     req?.headers?.["x-zevent-signature"] || req?.headers?.["X-ZEvent-Signature"] || ""
   ).trim();
@@ -78,13 +75,22 @@ function verifyZaloWebhookSignature(
   const sigHex = rawSig.replace(/^mac=/i, "").trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(sigHex)) return false;
 
+  const timestamp = String(body?.timestamp ?? "").trim();
+  if (!/^\d{10,16}$/.test(timestamp)) return false;
+  const rawTsNum = Number(timestamp);
+  if (!Number.isFinite(rawTsNum)) return false;
+  const tsMs = rawTsNum < 1_000_000_000_000 ? rawTsNum * 1000 : rawTsNum;
+  if (Math.abs(nowMs - tsMs) > ZALO_WEBHOOK_REPLAY_WINDOW_MS) {
+    return false;
+  }
+
   const rawBody =
     typeof req?.rawBody === "string"
       ? req.rawBody
       : typeof req?.body === "string"
         ? req.body
         : JSON.stringify(body);
-  const timestamp = String(body?.timestamp ?? "").trim();
+
   const expectedHex = crypto
     .createHash("sha256")
     .update(`${appId}${rawBody}${timestamp}${appSecret}`)
@@ -324,14 +330,18 @@ async function sendZbsTemplateApi(params: {
   if (params.mode === "development") {
     payload.mode = "development";
   }
-  const resp = await fetch("https://business.openapi.zalo.me/message/template", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      access_token: params.accessToken,
+  const resp = await fetchWithTimeout(
+    "https://business.openapi.zalo.me/message/template",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        access_token: params.accessToken,
+      },
+      body: JSON.stringify(payload),
     },
-    body: JSON.stringify(payload),
-  });
+    12_000
+  );
   const json: any = await resp.json().catch(() => ({}));
   if (resp.ok && json?.error === 0) {
     return {
@@ -537,13 +547,17 @@ async function verifyApprovedCallerOrCron(
   const accessToken = authHeader.slice(7).trim();
   let userRes: Response | null = null;
   try {
-    userRes = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: "GET",
-      headers: {
-        apikey: anonKey || serviceRoleKey,
-        Authorization: `Bearer ${accessToken}`,
+    userRes = await fetchWithTimeout(
+      `${supabaseUrl}/auth/v1/user`,
+      {
+        method: "GET",
+        headers: {
+          apikey: anonKey || serviceRoleKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
       },
-    });
+      10_000
+    );
   } catch {
     return {
       ok: false,
@@ -569,7 +583,7 @@ async function verifyApprovedCallerOrCron(
     return { ok: false, actorName: "", isAdmin: false, status: 401, error: "Không xác định được tài khoản." };
   }
 
-  const profRes = await fetch(
+  const profRes = await fetchWithTimeout(
     `${supabaseUrl}/rest/v1/user_profiles?id=eq.${encodeURIComponent(authUser.id)}&select=id,full_name,role,approval_status`,
     {
       method: "GET",
@@ -578,7 +592,8 @@ async function verifyApprovedCallerOrCron(
         Authorization: `Bearer ${serviceRoleKey}`,
         Accept: "application/json",
       },
-    }
+    },
+    10_000
   );
 
   const rows = profRes.ok ? await profRes.json() : [];
@@ -610,7 +625,7 @@ async function readPrivateSetting<T>(
   key: string
 ): Promise<T | null> {
   try {
-    const r = await fetch(
+    const r = await fetchWithTimeout(
       `${supabaseUrl}/rest/v1/portal_settings?key=eq.${encodeURIComponent(key)}&select=value`,
       {
         headers: {
@@ -618,7 +633,8 @@ async function readPrivateSetting<T>(
           Authorization: `Bearer ${serviceRoleKey}`,
           Accept: "application/json",
         },
-      }
+      },
+      10_000
     );
     if (!r.ok) return null;
     const rows = await r.json();
@@ -634,21 +650,25 @@ async function writePrivateSetting(
   key: string,
   value: unknown
 ): Promise<void> {
-  await fetch(`${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`, {
-    method: "POST",
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-      "Content-Type": "application/json",
-      Prefer: "resolution=merge-duplicates,return=minimal",
+  await fetchWithTimeout(
+    `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+    {
+      method: "POST",
+      headers: {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        key,
+        value,
+        is_public: false,
+        updated_at: new Date().toISOString(),
+      }),
     },
-    body: JSON.stringify({
-      key,
-      value,
-      is_public: false,
-      updated_at: new Date().toISOString(),
-    }),
-  });
+    10_000
+  );
 }
 
 export const CADRE_BUILTIN_ALIASES: Record<string, { zaloUserId: string; displayName: string }> = {
@@ -732,14 +752,18 @@ async function refreshZaloAccessTokenIfNeeded(
       app_id: appId,
       grant_type: "refresh_token",
     });
-    const r = await fetch("https://oauth.zaloapp.com/v4/oa/access_token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        secret_key: appSecret,
+    const r = await fetchWithTimeout(
+      "https://oauth.zaloapp.com/v4/oa/access_token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          secret_key: appSecret,
+        },
+        body: params.toString(),
       },
-      body: params.toString(),
-    });
+      12_000
+    );
     const j = await r.json().catch(() => ({}));
     if (j?.access_token) {
       const nextCfg: ZaloOaSavedConfig = {
@@ -767,17 +791,21 @@ async function sendZaloOaCsMessage(
     return { ok: false, detail: "missing_token_or_uid" };
   }
   const postOnce = async (token: string, url: string) => {
-    const r = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        access_token: token,
+    const r = await fetchWithTimeout(
+      url,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          access_token: token,
+        },
+        body: JSON.stringify({
+          recipient: { user_id: zaloUserId },
+          message: { text },
+        }),
       },
-      body: JSON.stringify({
-        recipient: { user_id: zaloUserId },
-        message: { text },
-      }),
-    });
+      12_000
+    );
     return await r.json().catch(() => ({}));
   };
 
@@ -838,31 +866,35 @@ async function sendZaloOaImageMessage(
     return { ok: false, detail: "missing_params" };
   }
   const postImg = async (token: string) => {
-    const r = await fetch("https://openapi.zalo.me/v2.0/oa/message", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        access_token: token,
-      },
-      body: JSON.stringify({
-        recipient: { user_id: zaloUserId },
-        message: {
-          text: caption || "Hình ảnh từ Ban Điều hành Khu phố 3 Phường An Phú",
-          attachment: {
-            type: "template",
-            payload: {
-              template_type: "media",
-              elements: [
-                {
-                  media_type: "image",
-                  url: imageUrl,
-                },
-              ],
+    const r = await fetchWithTimeout(
+      "https://openapi.zalo.me/v2.0/oa/message",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          access_token: token,
+        },
+        body: JSON.stringify({
+          recipient: { user_id: zaloUserId },
+          message: {
+            text: caption || "Hình ảnh từ Ban Điều hành Khu phố 3 Phường An Phú",
+            attachment: {
+              type: "template",
+              payload: {
+                template_type: "media",
+                elements: [
+                  {
+                    media_type: "image",
+                    url: imageUrl,
+                  },
+                ],
+              },
             },
           },
-        },
-      }),
-    });
+        }),
+      },
+      12_000
+    );
     return await r.json().catch(() => ({}));
   };
   try {
@@ -890,38 +922,133 @@ async function sendZaloOaImageMessage(
   }
 }
 
-async function uploadRemoteImageToFieldReportsStorage(
+function detectSafeImageMagic(buf: Buffer): { mime: string; ext: string } | null {
+  if (buf.length < 4) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mime: "image/jpeg", ext: "jpg" };
+  }
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { mime: "image/png", ext: "png" };
+  }
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+    return { mime: "image/gif", ext: "gif" };
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return { mime: "image/webp", ext: "webp" };
+  }
+  return null;
+}
+
+async function readBoundedResponseBuffer(res: Response, maxBytes: number): Promise<Buffer | null> {
+  const clHeader = res.headers.get("content-length");
+  if (clHeader) {
+    const parsedLen = Number(clHeader);
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      return null;
+    }
+  }
+  if (res.body && typeof (res.body as any).getReader === "function") {
+    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel().catch(() => {});
+            return null;
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+      return Buffer.concat(chunks, total);
+    } catch {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length === 0 || buf.length > maxBytes) return null;
+  return buf;
+}
+
+export async function uploadRemoteImageToFieldReportsStorage(
   supabaseUrl: string,
   serviceRoleKey: string,
   remoteUrl: string,
   zaloUserId: string
 ): Promise<string> {
-  if (!remoteUrl || !supabaseUrl || !serviceRoleKey) return remoteUrl;
-  // Chống SSRF: chỉ cho phép tải ảnh từ whitelist domain chính thức của Zalo CDN
-  if (!isAllowedZaloMediaUrl(remoteUrl)) return "";
+  if (!remoteUrl || !supabaseUrl || !serviceRoleKey) return "";
+  // Chống SSRF: chỉ cho phép tải ảnh từ whitelist domain chính thức của Zalo CDN và kiểm tra mọi redirect thủ công (BUG-040)
+  let currentUrl = remoteUrl;
+  if (!isAllowedZaloMediaUrl(currentUrl)) return "";
+
   try {
-    const imgRes = await fetch(remoteUrl);
-    if (!imgRes.ok) return remoteUrl;
-    const contentType = imgRes.headers.get("content-type") || "image/jpeg";
-    const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-    const buf = Buffer.from(await imgRes.arrayBuffer());
-    if (buf.length === 0 || buf.length > 8 * 1024 * 1024) return remoteUrl;
+    let imgRes: Response | null = null;
+    for (let hop = 0; hop < 3; hop++) {
+      const candidate = await fetchWithTimeout(
+        currentUrl,
+        { method: "GET", redirect: "manual" },
+        10_000
+      );
+      if (candidate.status >= 300 && candidate.status < 400) {
+        const loc = candidate.headers.get("location");
+        if (!loc) return "";
+        const resolved = new URL(loc, currentUrl).toString();
+        if (!isAllowedZaloMediaUrl(resolved)) return "";
+        currentUrl = resolved;
+        continue;
+      }
+      imgRes = candidate;
+      break;
+    }
+    if (!imgRes || !imgRes.ok) return "";
+
+    const rawCt = String(imgRes.headers.get("content-type") || "").toLowerCase().split(";")[0].trim();
+    if (
+      rawCt &&
+      rawCt !== "image/jpeg" &&
+      rawCt !== "image/jpg" &&
+      rawCt !== "image/png" &&
+      rawCt !== "image/webp" &&
+      rawCt !== "image/gif"
+    ) {
+      return "";
+    }
+
+    const buf = await readBoundedResponseBuffer(imgRes, MAX_REMOTE_IMAGE_BYTES);
+    if (!buf || buf.length === 0) return "";
+
+    const magic = detectSafeImageMagic(buf);
+    if (!magic) return "";
+
     const safeUid = zaloUserId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-16) || "user";
-    const filePath = `zalo-chat/${safeUid}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
-    const uploadRes = await fetch(`${supabaseUrl}/storage/v1/object/field-reports/${filePath}`, {
-      method: "POST",
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`,
-        "Content-Type": contentType,
-        "x-upsert": "true",
+    const filePath = `zalo-chat/${safeUid}/${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${magic.ext}`;
+    const uploadRes = await fetchWithTimeout(
+      `${supabaseUrl}/storage/v1/object/field-reports/${filePath}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: serviceRoleKey,
+          Authorization: `Bearer ${serviceRoleKey}`,
+          "Content-Type": magic.mime,
+          "x-upsert": "false",
+        },
+        body: buf,
       },
-      body: buf,
-    });
-    if (!uploadRes.ok) return remoteUrl;
+      12_000
+    );
+    if (!uploadRes.ok) return "";
     return `${supabaseUrl}/storage/v1/object/public/field-reports/${filePath}`;
   } catch {
-    return remoteUrl;
+    return "";
   }
 }
 
@@ -1148,19 +1275,23 @@ async function sendZaloZnsTemplate(
     return { ok: false, detail: "missing_zns_params" };
   }
   try {
-    const r = await fetch("https://business.openapi.zalo.me/message/template", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        access_token: accessToken,
+    const r = await fetchWithTimeout(
+      "https://business.openapi.zalo.me/message/template",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          access_token: accessToken,
+        },
+        body: JSON.stringify({
+          phone: phone84,
+          template_id: templateId,
+          template_data: templateData,
+          tracking_id: `kp3-${Date.now()}`,
+        }),
       },
-      body: JSON.stringify({
-        phone: phone84,
-        template_id: templateId,
-        template_data: templateData,
-        tracking_id: `kp3-${Date.now()}`,
-      }),
-    });
+      12_000
+    );
     const j = await r.json().catch(() => ({}));
     if (j?.error === 0) {
       return { ok: true, detail: `zns_msg_id:${j?.data?.msg_id || "ok"}` };
@@ -1180,19 +1311,23 @@ async function sendResendEmail(
 ): Promise<{ ok: boolean; detail: string }> {
   if (!apiKey || !toEmail) return { ok: false, detail: "missing_email_config" };
   try {
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+    const r = await fetchWithTimeout(
+      "https://api.resend.com/emails",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: senderEmail || "Ban Điều Hành Khu Phố 3 An Phú <onboarding@resend.dev>",
+          to: [toEmail],
+          subject,
+          text: textBody,
+        }),
       },
-      body: JSON.stringify({
-        from: senderEmail || "Ban Điều Hành Khu Phố 3 An Phú <onboarding@resend.dev>",
-        to: [toEmail],
-        subject,
-        text: textBody,
-      }),
-    });
+      12_000
+    );
     const j = await r.json().catch(() => ({}));
     if (r.ok && j?.id) {
       return { ok: true, detail: `email_id:${j.id}` };
@@ -1203,26 +1338,48 @@ async function sendResendEmail(
   }
 }
 
-function parseZaloBodyToContent(body: any[]): { content: string; imageUrls: string[] } {
+function sanitizeZaloArticleTextBlock(raw: string): string {
+  // Strip executable / embedded tags & convert text blocks safely into escaped HTML paragraphs (BUG-014)
+  const withoutDangerousBlocks = String(raw || "")
+    .replace(/<(script|style|iframe|object|embed|svg|math|form|template)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<p>\s*(&nbsp;)?\s*<\/p>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .trim();
+
+  if (!withoutDangerousBlocks) return "";
+  return withoutDangerousBlocks
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join("\n");
+}
+
+export function parseZaloBodyToContent(body: any[]): { content: string; imageUrls: string[] } {
   const imageUrls: string[] = [];
   const parts: string[] = [];
 
   if (Array.isArray(body)) {
     for (const block of body) {
+      if (!block || typeof block !== "object") continue;
       if (block.type === "text") {
-        const clean = (block.content || "")
-          .replace(/<p>\s*(&nbsp;)?\s*<\/p>/gi, "")
-          .trim();
-        if (clean) parts.push(clean);
-      } else if (block.type === "image" && block.url) {
-        imageUrls.push(block.url);
-        const cap = block.caption ? `*${block.caption}*` : "";
+        const safeTextHtml = sanitizeZaloArticleTextBlock(String(block.content || ""));
+        if (safeTextHtml) parts.push(safeTextHtml);
+      } else if (block.type === "image" && typeof block.url === "string") {
+        const rawUrl = block.url.trim();
+        if (!isSafeHttpsUrl(rawUrl)) continue;
+        imageUrls.push(rawUrl);
+        const safeUrl = escapeHtml(rawUrl);
+        const rawCaption = String(block.caption || "").trim().slice(0, 300);
+        const safeAlt = escapeHtml(rawCaption || "Hình ảnh bài viết");
+        const safeCaptionHtml = rawCaption
+          ? `<p class="text-xs text-slate-500 mt-1 italic">${escapeHtml(rawCaption)}</p>`
+          : "";
         parts.push(
-          `\n<div class="my-4 text-center"><img src="${block.url}" alt="${
-            block.caption || "Hình ảnh bài viết"
-          }" class="rounded-xl shadow-md mx-auto max-h-[500px] object-cover" />${
-            cap ? `<p class="text-xs text-slate-500 mt-1 italic">${block.caption}</p>` : ""
-          }</div>\n`
+          `\n<div class="my-4 text-center"><img src="${safeUrl}" alt="${safeAlt}" class="rounded-xl shadow-md mx-auto max-h-[500px] object-cover" />${safeCaptionHtml}</div>\n`
         );
       }
     }
@@ -1301,17 +1458,11 @@ export default async function notificationsHandler(req: any, res: any) {
     return res.status(405).json({ ok: false, error: "Method not allowed" });
   }
 
-  let body: any = req.body;
-  if (typeof body === "string") {
-    try {
-      body = JSON.parse(body);
-    } catch {
-      return res.status(400).json({ ok: false, error: "Dữ liệu JSON không hợp lệ." });
-    }
+  const bodyResult = safeReadJsonBody(req);
+  if (!bodyResult.ok) {
+    return res.status(400).json({ ok: false, error: bodyResult.error });
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return res.status(400).json({ ok: false, error: "Dữ liệu yêu cầu không hợp lệ." });
-  }
+  const body: any = bodyResult.data;
 
   // 1.5. Từ chối gói tin POST rỗng hoặc giả mạo không có action/event_name hợp lệ và không có xác thực
   const hasAuthHeader = Boolean(
@@ -1335,10 +1486,13 @@ export default async function notificationsHandler(req: any, res: any) {
     });
   }
 
-  // 2. Xử lý Webhook sự kiện thật gửi từ Zalo Official Account (event_name: follow, user_send_text...)
+  // 2. Xử lý Webhook sự kiện thật gửi từ Zalo Official Account (FAIL-CLOSED khi thiếu appSecret + chống replay ±5 phút — BUG-007)
   if (body.event_name && (body.oa_id || body.sender?.id || body.follower?.id)) {
     if (!supabaseUrl || !serviceRoleKey) {
-      return res.status(200).json({ ok: true, received: true });
+      return res.status(503).json({
+        ok: false,
+        error: "Dịch vụ Zalo Webhook chưa sẵn sàng cấu hình máy chủ (fail-closed).",
+      });
     }
     try {
       const savedCfg = await readPrivateSetting<ZaloOaSavedConfig>(
@@ -1347,16 +1501,20 @@ export default async function notificationsHandler(req: any, res: any) {
         CONFIG_KEY
       );
       const webhookSecret = String(savedCfg?.appSecret || process.env.ZALO_APP_SECRET || "").trim();
-      if (webhookSecret) {
-        const webhookAppId = String(
-          body.app_id || savedCfg?.appId || process.env.ZALO_APP_ID || ZALO_OA_KP3_DEFAULTS.linkedAppId
-        ).trim();
-        if (!verifyZaloWebhookSignature(req, body, webhookAppId, webhookSecret)) {
-          return res.status(401).json({
-            ok: false,
-            error: "Chữ ký xác thực Zalo Webhook (X-ZEvent-Signature) không hợp lệ.",
-          });
-        }
+      if (!webhookSecret) {
+        return res.status(503).json({
+          ok: false,
+          error: "Chưa cấu hình khóa xác thực Zalo Webhook (ZALO_APP_SECRET) — từ chối theo cơ chế fail-closed.",
+        });
+      }
+      const webhookAppId = String(
+        body.app_id || savedCfg?.appId || process.env.ZALO_APP_ID || ZALO_OA_KP3_DEFAULTS.linkedAppId
+      ).trim();
+      if (!verifyZaloWebhookSignature(req, body, webhookAppId, webhookSecret)) {
+        return res.status(401).json({
+          ok: false,
+          error: "Chữ ký xác thực Zalo Webhook (X-ZEvent-Signature) hoặc dấu thời gian (timestamp) không hợp lệ.",
+        });
       }
 
       const eventName = String(body.event_name);
@@ -1450,13 +1608,15 @@ export default async function notificationsHandler(req: any, res: any) {
               }
             } else if (eventName.includes("file") || firstAtt?.type === "file") {
               msgType = "file";
-              attachmentUrl = String(firstAtt?.payload?.url || "").trim();
+              const rawFileUrl = String(firstAtt?.payload?.url || "").trim();
+              attachmentUrl = isAllowedZaloMediaUrl(rawFileUrl) ? rawFileUrl : "";
               if (!contentText) {
-                contentText = String(firstAtt?.payload?.name || "Đã gửi tệp đính kèm");
+                contentText = String(firstAtt?.payload?.name || "Đã gửi tệp đính kèm").slice(0, 200);
               }
             } else if (eventName.includes("sticker") || firstAtt?.type === "sticker") {
               msgType = "sticker";
-              attachmentUrl = String(firstAtt?.payload?.url || "").trim();
+              const rawStickerUrl = String(firstAtt?.payload?.url || "").trim();
+              attachmentUrl = isAllowedZaloMediaUrl(rawStickerUrl) ? rawStickerUrl : "";
               if (!contentText) contentText = "[Biểu cảm Zalo]";
             }
 
@@ -1613,7 +1773,7 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
       }
       return res.status(200).json({ ok: true, received: true });
     } catch {
-      return res.status(200).json({ ok: true, received: true });
+      return res.status(500).json({ ok: false, error: "Lỗi xử lý sự kiện Zalo Webhook." });
     }
   }
 
@@ -1621,96 +1781,157 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
     // 3. Các hành động công khai từ Zalo Mini App cho Cư dân (không yêu cầu quyền Cán bộ)
     const action = String(body.action || "get_config");
 
-    // --- 3.1. ZALO MINI APP: TIẾP NHẬN PHẢN ÁNH 1022 TỪ CƯ DÂN ---
-    const publicClientIp = extractPublicClientIp(req);
+    // --- 3.1. ZALO MINI APP: TIẾP NHẬN KHAI BÁO LƯU TRÚ & PHẢN ÁNH 1022 (giới hạn độ dài & chống Queue-Eviction DoS — BUG-041) ---
+    const publicClientIp = extractTrustedClientIp(req);
     if (action === "public_submit_hostel_checkin") {
-      if (!checkPublicRateLimit(`hostel_checkin:${publicClientIp}`, 10)) {
+      if (!checkPublicRateLimit(`hostel_checkin:${publicClientIp}`, 8)) {
         return res.status(429).json({
           ok: false,
           error: "Tần suất gửi khai báo lưu trú quá nhanh. Vui lòng thử lại sau 1 phút.",
         });
       }
       if (!supabaseUrl || !serviceRoleKey) {
-        return res.status(500).json({ ok: false, error: "Chưa cấu hình máy chủ dữ liệu." });
+        return res.status(503).json({ ok: false, error: "Chưa cấu hình máy chủ dữ liệu." });
       }
-      const fullName = String(body.fullName || "").trim();
+      const rawFullName = String(body.fullName || "").trim();
+      const rawHostelName = String(body.hostelName || "").trim();
+      const rawHostelAddress = String(body.hostelAddress || "").trim();
+      const rawPermanentAddress = String(body.permanentAddress || "").trim();
       const cccd = String(body.cccd || "").replace(/\D/g, "").trim();
-      const phone = String(body.phone || "").trim();
-      const hostelName = String(body.hostelName || "").trim();
-      if (!fullName || cccd.length < 9 || !hostelName) {
+
+      if (
+        rawFullName.length > 120 ||
+        rawHostelName.length > 160 ||
+        rawHostelAddress.length > 250 ||
+        rawPermanentAddress.length > 250
+      ) {
         return res.status(400).json({
           ok: false,
-          error: "Vui lòng điền đầy đủ Họ tên, Số CCCD hợp lệ và Tên nhà trọ.",
+          error: "Độ dài thông tin khai báo vượt quá giới hạn cho phép.",
+        });
+      }
+
+      const fullName = rawFullName.slice(0, 120);
+      const phone = String(body.phone || "").trim().slice(0, 20);
+      const hostelName = rawHostelName.slice(0, 160);
+      if (!fullName || cccd.length < 9 || cccd.length > 12 || !hostelName) {
+        return res.status(400).json({
+          ok: false,
+          error: "Vui lòng điền đầy đủ Họ tên, Số CCCD hợp lệ (9–12 chữ số) và Tên nhà trọ.",
         });
       }
       const existing =
         (await readPrivateSetting<any[]>(supabaseUrl, serviceRoleKey, HOSTEL_CHECKINS_KEY)) || [];
+
+      // Chống Queue-Eviction DoS: không bao giờ để yêu cầu mới đẩy trôi hồ sơ pending hợp lệ đang chờ cán bộ duyệt!
+      const pendingItems = existing.filter((x) => x?.status === "pending");
+      const reviewedItems = existing.filter((x) => x?.status !== "pending");
+      if (pendingItems.length >= MAX_PENDING_HOSTEL_CHECKINS) {
+        return res.status(429).json({
+          ok: false,
+          error: "Hàng đợi khai báo lưu trú đang quá tải. Vui lòng thử lại sau hoặc liên hệ Ban Điều hành KP3.",
+        });
+      }
+
+      // Chống trùng lặp trong 24h theo cùng CCCD + nhà trọ
+      const nowMs = Date.now();
+      const duplicatePending = pendingItems.find(
+        (x) =>
+          String(x?.cccd || "") === cccd &&
+          String(x?.hostelName || "").toLowerCase() === hostelName.toLowerCase() &&
+          nowMs - Date.parse(String(x?.submittedAt || 0)) < 24 * 3_600_000
+      );
+      if (duplicatePending) {
+        return res.status(200).json({ ok: true, id: duplicatePending.id, deduplicated: true });
+      }
+
       const newEntry = {
         id: `CHK-${Date.now()}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
-        hostelId: String(body.hostelId || "").trim(),
+        hostelId: String(body.hostelId || "").trim().slice(0, 64),
         hostelName,
-        hostelAddress: String(body.hostelAddress || "").trim(),
-        roomNumber: String(body.roomNumber || "").trim(),
+        hostelAddress: rawHostelAddress.slice(0, 250),
+        roomNumber: String(body.roomNumber || "").trim().slice(0, 40),
         fullName,
         gender: body.gender === "Nữ" ? "Nữ" : "Nam",
-        birthDate: String(body.birthDate || "").trim(),
+        birthDate: String(body.birthDate || "").trim().slice(0, 20),
         cccd,
         phone,
-        permanentAddress: String(body.permanentAddress || "").trim(),
-        moveInDate: String(body.moveInDate || new Date().toLocaleDateString("vi-VN")).trim(),
+        permanentAddress: rawPermanentAddress.slice(0, 250),
+        moveInDate: String(body.moveInDate || new Date().toLocaleDateString("vi-VN"))
+          .trim()
+          .slice(0, 30),
         status: "pending",
         submittedAt: new Date().toISOString(),
       };
+
+      const preservedPending = [newEntry, ...pendingItems].slice(0, MAX_PENDING_HOSTEL_CHECKINS);
+      const remainingSlots = Math.max(0, MAX_PENDING_HOSTEL_CHECKINS - preservedPending.length);
+      const nextQueue = [...preservedPending, ...reviewedItems.slice(0, remainingSlots)];
+
       await writePrivateSetting(
         supabaseUrl,
         serviceRoleKey,
         HOSTEL_CHECKINS_KEY,
-        [newEntry, ...existing].slice(0, 300)
+        nextQueue
       );
       return res.status(200).json({ ok: true, id: newEntry.id });
     }
     if (action === "mini_app_submit_report") {
-      if (!checkPublicRateLimit(`mini_app_report:${publicClientIp}`, 10)) {
+      if (!checkPublicRateLimit(`mini_app_report:${publicClientIp}`, 8)) {
         return res.status(429).json({
           ok: false,
           error: "Tần suất gửi phản ánh 1022 quá nhanh. Vui lòng thử lại sau 1 phút.",
         });
       }
-      const { title, category, location, description, reporter_name, reporter_phone } = body;
-      if (!title || !location || !description) {
+      if (!supabaseUrl || !serviceRoleKey) {
+        return res.status(503).json({ ok: false, error: "Chưa cấu hình máy chủ dữ liệu." });
+      }
+      const rawTitle = String(body.title || "").trim();
+      const rawLocation = String(body.location || "").trim();
+      const rawDescription = String(body.description || "").trim();
+      if (!rawTitle || !rawLocation || !rawDescription) {
         return res.status(400).json({
           ok: false,
           error: "Vui lòng nhập đầy đủ tiêu đề, địa điểm và mô tả phản ánh.",
         });
       }
+      if (rawTitle.length > 200 || rawLocation.length > 250 || rawDescription.length > 2000) {
+        return res.status(400).json({
+          ok: false,
+          error: "Nội dung phản ánh vượt quá độ dài tối đa cho phép (tiêu đề <=200, địa điểm <=250, mô tả <=2000 ký tự).",
+        });
+      }
 
       const insertPayload = {
-        title: String(title).trim(),
-        category: String(category || "Môi trường").trim(),
-        location: String(location).trim(),
-        description: String(description).trim(),
-        reporter_name: String(reporter_name || "Cư dân KP3 (Zalo Mini App)").trim(),
-        reporter_phone: reporter_phone ? String(reporter_phone).trim() : null,
+        title: rawTitle.slice(0, 200),
+        category: String(body.category || "Môi trường").trim().slice(0, 80),
+        location: rawLocation.slice(0, 250),
+        description: rawDescription.slice(0, 2000),
+        reporter_name: String(body.reporter_name || "Cư dân KP3 (Zalo Mini App)").trim().slice(0, 120),
+        reporter_phone: body.reporter_phone ? String(body.reporter_phone).trim().slice(0, 20) : null,
         status: "Đang xử lý",
         priority: "Bình thường",
         created_at: new Date().toISOString(),
       };
 
-      const insertRes = await fetch(`${supabaseUrl}/rest/v1/field_reports`, {
-        method: "POST",
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization: `Bearer ${serviceRoleKey}`,
-          "Content-Type": "application/json",
-          Prefer: "return=representation",
+      const insertRes = await fetchWithTimeout(
+        `${supabaseUrl}/rest/v1/field_reports`,
+        {
+          method: "POST",
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify(insertPayload),
         },
-        body: JSON.stringify(insertPayload),
-      });
+        10_000
+      );
 
       if (!insertRes.ok) {
-        const errTxt = await insertRes.text();
-        console.error("Insert field_report via mini app error:", errTxt);
-        return res.status(500).json({ ok: false, error: "Không thể lưu phản ánh vào cơ sở dữ liệu." });
+        console.error("Insert field_report via mini app error:", insertRes.status);
+        return res.status(502).json({ ok: false, error: "Không thể lưu phản ánh vào cơ sở dữ liệu." });
       }
 
       const insertedData = await insertRes.json();
@@ -1723,69 +1944,88 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
       });
     }
 
-    // --- 3.2. ZALO MINI APP: TRA CỨU HỒ SƠ CƯ TRÚ AN TOÀN CHO CƯ DÂN ---
+    // --- 3.2. ZALO MINI APP: TRA CỨU HỒ SƠ CƯ TRÚ AN TOÀN 2 YẾU TỐ & CHE PII NGHIÊM NGẶT (BUG-006) ---
     if (action === "mini_app_lookup_resident") {
-      if (!checkPublicRateLimit(`mini_app_lookup:${publicClientIp}`, 12)) {
+      if (!checkPublicRateLimit(`mini_app_lookup:${publicClientIp}`, 6)) {
         return res.status(429).json({
           ok: false,
           error: "Bạn đang tra cứu quá nhanh. Vui lòng thử lại sau 1 phút.",
         });
       }
+      if (!supabaseUrl || !serviceRoleKey) {
+        return res.status(503).json({ ok: false, error: "Dịch vụ tra cứu cư trú chưa sẵn sàng." });
+      }
 
-      const rawQuery = String(body.query || body.cccd || "").trim();
-      // Chặn tuyệt đối các ký tự đặc biệt (, ) ( . * %) gây PostgREST filter injection
-      const sanitizedQuery = rawQuery.replace(/[^0-9A-Za-z-]/g, "").slice(0, 32);
-      const digits = sanitizedQuery.replace(/\D/g, "");
+      const rawCccd = String(body.cccd || body.query || "").trim();
+      const cccdDigits = rawCccd.replace(/\D/g, "");
 
-      if (
-        !sanitizedQuery ||
-        sanitizedQuery !== rawQuery.replace(/\s+/g, "") ||
-        (digits.length < 9 && sanitizedQuery.length < 3)
-      ) {
+      // Chặn hoàn toàn quét tuần tự theo Mã hộ HK-xxx hoặc SĐT đơn lẻ: BẮT BUỘC đủ 12 chữ số CCCD
+      if (!/^\d{12}$/.test(rawCccd.replace(/\s+/g, "")) || cccdDigits.length !== 12) {
         return res.status(400).json({
           ok: false,
-          error: "Vui lòng nhập Số CCCD (12 chữ số) hoặc Mã hộ gia đình hợp lệ (chỉ gồm chữ, số và dấu gạch ngang).",
+          error:
+            "Để bảo vệ dữ liệu cá nhân theo NĐ 13/2023/NĐ-CP, vui lòng nhập chính xác 12 chữ số CCCD kèm yếu tố xác minh thứ 2 (Năm sinh 4 chữ số hoặc 4 số cuối SĐT).",
         });
       }
 
-      let queryUrl = "";
-      if (digits.length === 12 && /^\d{12}$/.test(sanitizedQuery)) {
-        queryUrl = `${supabaseUrl}/rest/v1/residents?cccd=eq.${encodeURIComponent(
-          digits
-        )}&select=id,full_name,cccd,status,birth_date,address,permanent_address,current_address,temporary_reg_date,temporary_exp_date,household_code,management_status&limit=1`;
-      } else if (digits.length >= 9 && digits.length <= 11 && /^\d+$/.test(sanitizedQuery)) {
-        queryUrl = `${supabaseUrl}/rest/v1/residents?phone=eq.${encodeURIComponent(
-          digits
-        )}&select=id,full_name,cccd,status,birth_date,address,permanent_address,current_address,temporary_reg_date,temporary_exp_date,household_code,management_status&limit=1`;
-      } else {
-        queryUrl = `${supabaseUrl}/rest/v1/residents?household_code=eq.${encodeURIComponent(
-          sanitizedQuery
-        )}&select=id,full_name,cccd,status,birth_date,address,permanent_address,current_address,temporary_reg_date,temporary_exp_date,household_code,management_status&limit=1`;
+      // Bắt buộc yếu tố xác minh thứ 2 (Năm sinh 4 chữ số HOẶC 4 số cuối SĐT) để ngăn dò CCCD đơn yếu tố
+      const verifyFactorRaw = String(body.verifyFactor || body.birthYear || body.phoneLast4 || "").trim();
+      const verifyDigits = verifyFactorRaw.replace(/\D/g, "");
+      if (!/^\d{4}$/.test(verifyDigits)) {
+        return res.status(400).json({
+          ok: false,
+          error:
+            "Vui lòng nhập yếu tố xác minh thứ 2 (4 chữ số Năm sinh hoặc 4 số cuối Số điện thoại đăng ký).",
+        });
       }
 
-      const fetchRes = await fetch(queryUrl, {
-        headers: {
-          apikey: serviceRoleKey,
-          Authorization: `Bearer ${serviceRoleKey}`,
+      const queryUrl = `${supabaseUrl}/rest/v1/residents?cccd=eq.${encodeURIComponent(
+        cccdDigits
+      )}&select=id,full_name,cccd,phone,status,birth_date,temporary_reg_date,temporary_exp_date&limit=1`;
+
+      const fetchRes = await fetchWithTimeout(
+        queryUrl,
+        {
+          headers: {
+            apikey: serviceRoleKey,
+            Authorization: `Bearer ${serviceRoleKey}`,
+          },
         },
-      });
+        10_000
+      );
 
       if (!fetchRes.ok) {
-        const errTxt = await fetchRes.text();
-        console.error("Lookup resident via mini app error:", errTxt);
-        return res.status(500).json({ ok: false, error: "Lỗi kết nối CSDL dân cư." });
+        console.error("Lookup resident via mini app error:", fetchRes.status);
+        return res.status(502).json({ ok: false, error: "Lỗi kết nối CSDL dân cư." });
       }
 
       const rows = await fetchRes.json();
+      const notFoundResponse = {
+        ok: true,
+        found: false,
+        message: "Không tìm thấy hồ sơ cư trú khớp với thông tin xác minh tại Khu phố 3, Phường An Phú.",
+      };
+
       if (!rows || rows.length === 0) {
-        return res.status(200).json({
-          ok: true,
-          found: false,
-          message: "Không tìm thấy hồ sơ cư trú tương ứng tại Khu phố 3, Phường An Phú.",
-        });
+        return res.status(200).json(notFoundResponse);
       }
 
       const item = rows[0];
+
+      // Đối khớp yếu tố xác minh thứ 2 (năm sinh 4 số trong birth_date HOẶC 4 số cuối SĐT)
+      const birthDateStr = String(item.birth_date || "");
+      const birthYearMatch = birthDateStr.match(/\b(19\d{2}|20\d{2})\b/)?.[1] || "";
+      const phoneDigits = String(item.phone || "").replace(/\D/g, "");
+      const phoneLast4 = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : "";
+      const secondFactorMatches =
+        (Boolean(birthYearMatch) && verifyDigits === birthYearMatch) ||
+        (Boolean(phoneLast4) && verifyDigits === phoneLast4);
+
+      if (!secondFactorMatches) {
+        // Trả kết quả y hệt notFoundResponse để không lộ sự tồn tại của CCCD
+        return res.status(200).json(notFoundResponse);
+      }
+
       const isTamTru = item.status === "Tạm trú" || Boolean(item.temporary_exp_date);
 
       // Tính hạn tạm trú
@@ -1808,22 +2048,22 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
         }
       }
 
-      // Khử trùng danh tính PII: "CAO PHẠM KIM NGỌC" -> "CAO PHẠM KIM N***"
-      const nameParts = (item.full_name || "").trim().split(" ");
+      // Che PII nghiêm ngặt theo NĐ 13/2023: chỉ giữ chữ cái đầu mỗi từ ("CAO PHẠM KIM NGỌC" -> "C*** P*** K*** N***")
+      const nameParts = String(item.full_name || "")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
       const maskedName =
-        nameParts.length > 1
-          ? nameParts.slice(0, -1).join(" ") + " " + nameParts[nameParts.length - 1][0] + "***"
-          : item.full_name;
+        nameParts.length > 0
+          ? nameParts.map((part) => `${part[0]}***`).join(" ")
+          : "Cư dân KP3";
 
-      // Ẩn số CCCD: 042310008883 -> 042*****8883
-      const cccdStr = String(item.cccd || "");
+      // Chỉ hiển thị 3 chữ số cuối CCCD (TUYỆT ĐỐI không lộ 7/12 chữ số!)
+      const cccdStr = String(item.cccd || "").replace(/\D/g, "");
       const maskedCccd =
-        cccdStr.length >= 8 ? `${cccdStr.slice(0, 3)}*****${cccdStr.slice(-4)}` : cccdStr;
+        cccdStr.length >= 4 ? `${"*".repeat(Math.max(9, cccdStr.length - 3))}${cccdStr.slice(-3)}` : "************";
 
-      const maskedAddress = maskPublicAddress(
-        item.current_address || item.permanent_address || item.address
-      );
-
+      // Không trả địa chỉ chi tiết, không trả householdCode, TUYỆT ĐỐI không trả managementStatus (ANTT)!
       return res.status(200).json({
         ok: true,
         found: true,
@@ -1831,13 +2071,11 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
           fullName: maskedName,
           idCardMasked: maskedCccd,
           residenceType: isTamTru ? "Tạm trú" : "Thường trú",
-          address: maskedAddress,
+          address: "Khu phố 3, Phường An Phú, TP. Hồ Chí Minh",
           temporaryRegDate: item.temporary_reg_date || null,
           temporaryExpDate: item.temporary_exp_date || null,
           daysLeft,
           expiryStatus,
-          householdCode: item.household_code || null,
-          managementStatus: item.management_status || "Đang quản lý",
         },
       });
     }
@@ -1976,7 +2214,13 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
         updatedBy: savedCfg.updatedBy,
       },
       linkedFollowersCount: Array.isArray(followers) ? followers.length : 0,
-      followersSample: Array.isArray(followers) ? followers.slice(0, 20) : [],
+      followersSample: Array.isArray(followers)
+        ? followers.slice(0, 20).map((f) => ({
+            ...f,
+            phone: caller.isAdmin ? f.phone : f.phone ? "*******" + String(f.phone).slice(-3) : undefined,
+            cccd: f.cccd ? "*********" + String(f.cccd).slice(-3) : undefined,
+          }))
+        : [],
       recentLogs: Array.isArray(logs) ? logs.slice(0, 40) : [],
     });
   }
@@ -2051,6 +2295,12 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
   // 4. Quét & Gửi nhắc gia hạn tạm trú trước 15 ngày cho Chủ nhà trọ + Cư dân
   if (action === "scan_or_send_15d_reminders") {
     const dryRun = body.dryRun !== false;
+    if (!dryRun && !caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) hoặc Cron mới được phép phát đồng loạt tin nhắn nhắc hạn tạm trú.",
+      });
+    }
     const thresholdDays = Math.min(
       60,
       Math.max(1, Number(body.thresholdDays) || savedCfg.remindDaysThreshold || 15)
@@ -3168,6 +3418,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
     }
 
     // 5C. Phát Thông báo Chính thức theo Đối tượng đã chọn (Zalo OA + Email + Tin tức Cổng Cư dân)
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin / Bí thư Chi bộ) mới được phép phát thông báo đại chúng (send_broadcast).",
+      });
+    }
     const title = sanitizeAdminGeography(String(body.title || "").trim());
     const content = sanitizeAdminGeography(String(body.content || "").trim());
     const rawAudienceIds: string[] = Array.isArray(body.targetAudienceIds)
@@ -3367,6 +3623,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
   // 6. Quét & Nhắc Lịch Họp / Lịch Công Tác Cho Cán Bộ Khu Phố 3 Qua Zalo OA & Email (Hỗ trợ tự động nhắc trước 60 phút)
   if (action === "scan_or_send_cadre_meeting_reminders") {
     const dryRun = body.dryRun !== false;
+    if (!dryRun && !caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) hoặc Cron mới được phép phát đồng loạt tin nhắn nhắc lịch họp.",
+      });
+    }
     const onlyWithinLeadWindow = body.onlyWithinLeadWindow === true;
     const remindLeadMinutes = Math.min(
       240,
@@ -3904,6 +4166,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 7. Đồng bộ bài viết từ Zalo OA vào CSDL community_news
   if (action === "sync_zalo_articles") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép đồng bộ bài viết Zalo OA lên Cổng Cư dân.",
+      });
+    }
     let activeToken = await refreshZaloAccessTokenIfNeeded(
       savedCfg,
       supabaseUrl,
@@ -4267,6 +4535,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 10. Liên kết Cán bộ với Tài khoản Zalo OA
   if (action === "link_cadre_zalo") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép liên kết tài khoản Zalo OA của Cán bộ.",
+      });
+    }
     const rawKey = String(body.cadreKey || "").trim();
     const fullName = String(body.fullName || "").trim();
     const phone = String(body.phone || "").trim();
@@ -4342,6 +4616,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 11. Hủy liên kết Zalo OA của Cán bộ
   if (action === "unlink_cadre_zalo") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép hủy liên kết tài khoản Zalo OA của Cán bộ.",
+      });
+    }
     const rawKey = String(body.cadreKey || "").trim();
     const fullName = String(body.fullName || "").trim();
     const cadreKey = rawKey || normalizeCadreKey(fullName);
@@ -4400,6 +4680,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 12. Tự Động Quét & Khớp Nhanh Toàn Bộ Cán Bộ với 347 Followers Zalo OA
   if (action === "auto_match_all_cadres") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép quét khớp hàng loạt Zalo Cán bộ.",
+      });
+    }
     const [assocRows, profRows, followers, cadreMappingData] = await Promise.all([
       fetch(`${supabaseUrl}/rest/v1/associations_records?key=eq.associations&select=payload`, {
         headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}`, Accept: "application/json" },
@@ -4513,6 +4799,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 12. Gửi tin nhắn Zalo OA thử nghiệm tới Cán bộ
   if (action === "test_send_cadre_message") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép gửi tin nhắn kiểm thử Zalo OA.",
+      });
+    }
     const zaloUserId = String(body.zaloUserId || "").trim();
     const cadreName = String(body.cadreName || "Đồng chí").trim();
     const customMessage = String(body.message || "").trim();
@@ -4713,6 +5005,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
   // --- 14. QUÉT & GỬI ĐỒNG LOẠT TẤT CẢ BÁO CÁO ĐỊNH KỲ ĐẾN HẠN / QUÁ HẠN QUA ZALO OA ---
   if (action === "scan_or_send_recurring_report_reminders") {
     const mode = String(body.mode || "send");
+    if (mode !== "preview" && mode !== "dry_run" && !caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) hoặc Cron mới được phép phát đồng loạt nhắc báo cáo định kỳ.",
+      });
+    }
     const [remRes, followersRaw, cadreMapRaw, existingLogsRaw] = await Promise.all([
       fetch(`${supabaseUrl}/rest/v1/recurring_reminders?select=id,title,payload`, {
         headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
@@ -4969,6 +5267,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
   }
 
   if (action === "save_zalo_chat_ai_settings") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép thay đổi cấu hình AI tự động trả lời Zalo OA.",
+      });
+    }
     const prev =
       (await readPrivateSetting<ZaloChatAiSettings>(
         supabaseUrl,
@@ -5003,38 +5307,21 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
   }
 
   if (action === "get_zalo_browser_sync_token") {
-    if (!caller.isAdmin) {
-      return res.status(403).json({
-        ok: false,
-        error: "Chỉ Quản trị viên (Admin) mới được phép trích xuất phiên đồng bộ Zalo OA.",
-      });
-    }
-    const savedCfg = await readPrivateSetting<ZaloOaSavedConfig>(
-      supabaseUrl,
-      serviceRoleKey,
-      CONFIG_KEY
-    );
-    if (!savedCfg) {
-      return res.status(400).json({ ok: false, error: "Chưa cấu hình Zalo OA trong hệ thống." });
-    }
-    const forceRefresh = Boolean(body.forceRefresh);
-    const activeToken = await refreshZaloAccessTokenIfNeeded(
-      savedCfg,
-      supabaseUrl,
-      serviceRoleKey,
-      forceRefresh
-    );
-    if (!activeToken) {
-      return res.status(400).json({ ok: false, error: "Chưa có Access Token Zalo OA hợp lệ." });
-    }
-    return res.status(200).json({
-      ok: true,
-      accessToken: activeToken,
-      oaId: savedCfg.oaId || ZALO_OA_KP3_DEFAULTS.oaId,
+    // BUG-042: Tuyệt đối KHÔNG trả raw Zalo OA OAuth accessToken về trình duyệt (phải proxy qua backend sync_zalo_recent_chats / get_zalo_conversation_messages)
+    return res.status(410).json({
+      ok: false,
+      error:
+        "Chức năng trích xuất Zalo OA Access Token về trình duyệt đã bị vô hiệu hóa để bảo vệ bí mật OAuth. Vui lòng sử dụng cơ chế đồng bộ trực tiếp trên máy chủ.",
     });
   }
 
   if (action === "ingest_zalo_browser_messages") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép nạp bản ghi tin nhắn Zalo.",
+      });
+    }
     const rawItems = Array.isArray(body.items) ? body.items.slice(0, 120) : [];
     const oaId = String(body.oaId || ZALO_OA_KP3_DEFAULTS.oaId).trim();
     let syncedMessages = 0;
@@ -5688,6 +5975,12 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không dùng m
   }
 
   if (action === "sync_zbs_templates") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép đồng bộ mẫu ZBS / ZNS.",
+      });
+    }
     const savedCfg = await readPrivateSetting<ZaloOaSavedConfig>(
       supabaseUrl,
       serviceRoleKey,
@@ -5755,6 +6048,12 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không dùng m
   }
 
   if (action === "send_zbs_smart_message") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép gửi tin nhắn ZBS / ZNS trả phí.",
+      });
+    }
     const recipientName = String(body.recipientName || "Cư dân Khu phố 3").trim();
     const rawPhone = String(body.phone || "").trim();
     const phone84 = normalizeVnPhoneToZbs84(rawPhone);

@@ -493,7 +493,7 @@ export default function CitizenAboutKP3Section({
 
       {/* MODAL PHÓNG TO BẢN ĐỒ CHI TIẾT */}
       {showMapZoom && (
-        <div className="fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-3 sm:p-5">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-3 sm:p-5">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] overflow-hidden flex flex-col">
             <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 bg-slate-50">
               <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">

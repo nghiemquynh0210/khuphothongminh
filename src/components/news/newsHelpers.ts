@@ -253,8 +253,8 @@ function extractNormalizedEventSchedule(rawDateTime: string): {
   let dateKey: string | null = null;
   let strippedForTime = raw;
 
-  const dmyMatch = raw.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})\b/);
-  const ymdMatch = raw.match(/\b(20\d{2})[\/\-](\d{1,2})[\/\-](\d{1,2})\b/);
+  const dmyMatch = raw.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  const ymdMatch = raw.match(/\b(20\d{2})[/-](\d{1,2})[/-](\d{1,2})\b/);
   if (dmyMatch) {
     const dd = dmyMatch[1].padStart(2, "0");
     const mm = dmyMatch[2].padStart(2, "0");
