@@ -49,13 +49,11 @@ import {
 } from "lucide-react";
 import { Resident, ActiveTab, AdministrativeForm, LandingConfig, LocalNews } from "../types";
 import { getNewsDetailPath, getNewsEditPath, getResidentDetailPath, navigate } from "../routes";
-import AdministrativeForms from "./AdministrativeForms";
 import { PageHeader } from "./common/PageHeader";
 import { MobileSubpageShell } from "./mobile/MobileSubpageShell";
 import { ReportSelect } from "./reports/ReportSelect";
 import { InlineNotice } from "./ui/ConfirmModal";
 import { EmptyState } from "./ui/EmptyState";
-import { initialAdministrativeForms } from "../mockForms";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { AREA_SCOPES_KEY, loadPortalSetting, savePortalSetting } from "../utils/supabaseSync";
 import { loadAuditLogsFromCloud, recordAuditLog } from "../utils/auditLogger";
@@ -278,10 +276,6 @@ export default function SettingsAndPermissions({
   onRejectRegistration,
   residentPermissions,
   onTogglePermission,
-  forms = initialAdministrativeForms,
-  onAddForm,
-  onUpdateForm,
-  onDeleteForm,
   newsList = [],
   onAddNews: _onAddNews,
   onUpdateNews: _onUpdateNews,
@@ -301,14 +295,13 @@ export default function SettingsAndPermissions({
         q === "zalo_oa" ||
         q === "approvals" ||
         q === "portal" ||
-        q === "forms" ||
         q === "permissions" ||
         q === "audit"
       ) {
         return q;
       }
     }
-    return defaultSubTab;
+    return defaultSubTab === "forms" ? "approvals" : defaultSubTab;
   });
   const [localLandingConfig, setLocalLandingConfig] = useState<LandingConfig>(
     landingConfig || DEFAULT_LANDING_CONFIG
@@ -797,15 +790,25 @@ export default function SettingsAndPermissions({
   useEffect(() => {
     if (typeof window !== "undefined") {
       const q = new URLSearchParams(window.location.search).get("subtab");
+      if (q === "forms") {
+        onNavigate?.("forms");
+        setActiveSubTab("approvals");
+        return;
+      }
       if (q === "zalo_oa") {
         setActiveSubTab("zalo_oa");
         return;
       }
     }
+    if (defaultSubTab === "forms") {
+      onNavigate?.("forms");
+      setActiveSubTab("approvals");
+      return;
+    }
     if (defaultSubTab) {
       setActiveSubTab(defaultSubTab);
     }
-  }, [defaultSubTab]);
+  }, [defaultSubTab, onNavigate]);
 
   // Cụm địa bàn & Tuyến đường KP3 permission scope state per officer group
   const [selectedScopeGroup, setSelectedScopeGroup] = useState<string>("bandieuhanh");
@@ -1516,19 +1519,6 @@ export default function SettingsAndPermissions({
             </div>
           )}
           </div>
-        </div>
-      )}
-
-      {/* Administrative Forms tab */}
-      {activeSubTab === "forms" && (
-        <div className="space-y-4">
-          <AdministrativeForms
-            forms={forms}
-            onAddForm={onAddForm}
-            onUpdateForm={onUpdateForm}
-            onDeleteForm={onDeleteForm}
-            currentUser={currentUser}
-          />
         </div>
       )}
 

@@ -2385,6 +2385,7 @@ export default function App() {
       case "gis": return "Bản đồ số không gian GIS";
       case "tasks": return "Lịch Công Tác & Nhiệm Vụ KP3";
       case "ai": return "Hỏi đáp tự động Trợ lý AI";
+      case "forms": return "Kho Biểu mẫu Hành chính";
       case "reports": return "Tiếp nhận Phản ánh Hiện trường 1022";
       case "party": return "Công tác Đảng & Dân vận mặt trận";
       case "welfare": return "An sinh Xã hội & Trợ cấp";
@@ -3411,46 +3412,13 @@ export default function App() {
           )}
 
           {activeTab === "forms" && (
-            isAdmin ? (
-              <SettingsAndPermissions
-                defaultSubTab="forms"
-                isAdmin={isAdmin}
-                pendingRegistrations={pendingRegistrations}
-                onApproveRegistration={handleApproveRegistration}
-                onRejectRegistration={handleRejectRegistration}
-                residentPermissions={residentPermissions}
-                onTogglePermission={(key) => {
-                  setResidentPermissions(prev => ({
-                    ...prev,
-                    [key]: !prev[key]
-                  }));
-                }}
-                forms={administrativeForms}
-                onAddForm={handleAddForm}
-                onUpdateForm={handleUpdateForm}
-                onDeleteForm={handleDeleteForm}
-                newsList={newsList}
-                onAddNews={handleAddNews}
-                onUpdateNews={handleUpdateNews}
-                onDeleteNews={handleDeleteNews}
-                currentUser={currentUser}
-                landingConfig={landingConfig}
-                onUpdateLandingConfig={handleUpdateLandingConfig}
-                onResyncLeadership={handleResyncLeadershipFromAssociations}
-                onNavigate={(tab) => {
-                  setActiveTab(tab);
-                  navigate(getDashboardExtensionPath(tab));
-                }}
-              />
-            ) : (
-              <AdministrativeForms
-                forms={administrativeForms}
-                onAddForm={handleAddForm}
-                onUpdateForm={handleUpdateForm}
-                onDeleteForm={handleDeleteForm}
-                currentUser={currentUser}
-              />
-            )
+            <AdministrativeForms
+              forms={administrativeForms}
+              onAddForm={handleAddForm}
+              onUpdateForm={handleUpdateForm}
+              onDeleteForm={handleDeleteForm}
+              currentUser={currentUser}
+            />
           )}
 
           {activeTab === "party" && (
@@ -3539,10 +3507,6 @@ export default function App() {
                   [key]: !prev[key]
                 }));
               }}
-              forms={administrativeForms}
-              onAddForm={handleAddForm}
-              onUpdateForm={handleUpdateForm}
-              onDeleteForm={handleDeleteForm}
               newsList={newsList}
               onAddNews={handleAddNews}
               onUpdateNews={handleUpdateNews}
