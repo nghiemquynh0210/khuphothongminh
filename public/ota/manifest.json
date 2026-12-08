@@ -1,30 +1,30 @@
 {
   "appId": "vn.tphcm.anphu.khupho3",
-  "updatedAt": "2026-12-08T00:00:00.000Z",
+  "updatedAt": "2026-12-08T00:35:00.000Z",
   "ota": {
-    "version": "4.0.2",
-    "bundleUrl": "",
-    "sha256": "",
-    "minNativeVersion": "4.0.2",
+    "version": "4.1.0",
+    "bundleUrl": "https://bdhkp3.vercel.app/ota/kp3-ota-v4.1.0.zip",
+    "sha256": "fb5f7c0600f9e01b1df258397bf555f02723c5a798f11f5f7afacfea7204846b",
+    "minNativeVersion": "4.0.0",
     "mandatory": false,
-    "releaseNotes": "Bản phát hành chuẩn KP3 An Phú v4.0.2 hỗ trợ cập nhật tự động OTA."
+    "releaseNotes": "Báº£n cáº­p nháº­t OTA Ä‘áº§u tiÃªn v4.1.0: Ä‘á»“ng bá»™ Ä‘áº§y Ä‘á»§ SÄT & thÃ´ng tin bá»• sung CÃ¡n bá»™/NgÆ°á»i dÃ¢n, phÃ¡t video YouTube tuyÃªn truyá»n trong Tin tá»©c & Sá»± kiá»‡n, tÃ¡ch riÃªng Biá»ƒu máº«u hÃ nh chÃ­nh & Cáº¥u hÃ¬nh, tá»‘i Æ°u tá»‘c Ä‘á»™ táº£i trang."
   },
   "android": {
-    "latestNativeVersion": "4.0.2",
-    "latestVersionCode": 11,
+    "latestNativeVersion": "4.1.0",
+    "latestVersionCode": 12,
     "minNativeVersion": "4.0.0",
     "playStoreUrl": "https://play.google.com/store/apps/details?id=vn.tphcm.anphu.khupho3",
-    "directApkUrl": "",
-    "directApkSha256": "",
+    "directApkUrl": "https://github.com/nghiemquynh0210/khuphothongminh/releases/latest/download/KP3-AnPhu.apk",
+    "directApkSha256": "d7aab0a518a48d006c0301a90904b8f437b9aaee7d71400d8212bbbbfc3af7fc",
     "mandatory": false,
-    "releaseNotes": "Hỗ trợ tách bản Google Play (AAB) và bản APK nội bộ tự cập nhật."
+    "releaseNotes": "Báº£n Android v4.1.0 (versionCode 12): há»— trá»£ tá»± cáº­p nháº­t OTA nÃ³ng, tÃ¡ch báº£n Google Play (AAB) vÃ  báº£n APK ná»™i bá»™ tá»± cÃ i Ä‘Ã¨."
   },
   "ios": {
-    "latestNativeVersion": "4.0.2",
+    "latestNativeVersion": "4.1.0",
     "minNativeVersion": "4.0.0",
     "appStoreUrl": "",
     "testFlightUrl": "",
     "mandatory": false,
-    "releaseNotes": "Bản phát hành iOS Capacitor 8 hỗ trợ cập nhật tự động OTA."
+    "releaseNotes": "Báº£n iOS v4.1.0 (Capacitor 8): há»— trá»£ tá»± cáº­p nháº­t OTA nÃ³ng vÃ  phÃ¡t video YouTube tuyÃªn truyá»n."
   }
 }

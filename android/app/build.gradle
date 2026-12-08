@@ -1,7 +1,7 @@
 apply plugin: 'com.android.application'
 
-def kp3VersionCode = (project.hasProperty('kp3VersionCode') ? project.property('kp3VersionCode') : System.getenv('KP3_VERSION_CODE') ?: '11').toInteger()
-def kp3VersionName = (project.hasProperty('kp3VersionName') ? project.property('kp3VersionName') : System.getenv('KP3_VERSION_NAME') ?: '4.0.2').toString()
+def kp3VersionCode = (project.hasProperty('kp3VersionCode') ? project.property('kp3VersionCode') : System.getenv('KP3_VERSION_CODE') ?: '12').toInteger()
+def kp3VersionName = (project.hasProperty('kp3VersionName') ? project.property('kp3VersionName') : System.getenv('KP3_VERSION_NAME') ?: '4.1.0').toString()
 
 android {
     namespace = "vn.tphcm.anphu.khupho3"

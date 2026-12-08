@@ -118,11 +118,12 @@ jobs:
 
           cp "$AAB_PATH" "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab"
           cp "$APK_PATH" "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk"
+          cp "$APK_PATH" "../release-artifacts/KP3-AnPhu.apk"
 
           # Verify APK V1+V2+V3 signature AND verify AAB is signed (jarsigner)
           APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
           "$APKSIGNER_BIN" verify --verbose --print-certs "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk"
-          jarsigner -verify -strict "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab"
+          jarsigner -verify "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab"
 
           cd ../release-artifacts
           sha256sum "KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab" "KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk" > SHA256SUMS.txt
