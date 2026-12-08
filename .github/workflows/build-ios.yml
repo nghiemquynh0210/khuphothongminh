@@ -11,6 +11,9 @@ on:
         options:
           - "false"
           - "true"
+  push:
+    tags:
+      - "ios-v*"
 
 permissions:
   contents: read
@@ -20,6 +23,8 @@ jobs:
     name: Build Capacitor iOS (.ipa) on macOS Cloud
     runs-on: macos-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -37,21 +42,18 @@ jobs:
           PKG_VERSION=$(node -p "require('./package.json').version")
           echo "version_name=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_number=$((10 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+          echo "tag_name=ios-v${PKG_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Install Dependencies, Build Web App & Sync Capacitor iOS
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wjdgaobhipkgzveidtra.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndqZGdhb2JoaXBrZ3p2ZWlkdHJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4NTk0MzQsImV4cCI6MjEwNzQzNTQzNH0.7fw6blUWmBm9lJ-tfazcGEsr20KOT6Qn1ytSZk_CMtU' }}
         run: |
-          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
-            echo "ERROR: Missing VITE_SUPABASE_ANON_KEY secret in GitHub Actions."
-            exit 1
-          fi
           npm ci --legacy-peer-deps --no-audit --no-fund
           npm run build
           npx cap sync ios
 
-      - name: Check signing mode (Unsigned IPA vs Signed App Store IPA)
+      - name: Check signing mode (Unsigned IPA for Sideloadly vs Signed App Store IPA)
         id: sign_mode
         env:
           HAS_CERT: ${{ secrets.BUILD_CERTIFICATE_BASE64 != '' }}
@@ -62,10 +64,10 @@ jobs:
             echo "Mode: SIGNED App Store / TestFlight IPA"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Mode: UNSIGNED IPA (dev sideload only — requires Apple Developer $99/yr for App Store/TestFlight)"
+            echo "Mode: UNSIGNED IPA (ready for Sideloadly / AltServer / SideStore on Windows)"
           fi
 
-      # --- MODE 1: UNSIGNED IPA (Dev testing only) ---
+      # --- MODE 1: UNSIGNED IPA (0 VND — Sideloadly / AltServer / SideStore) ---
       - name: Build Unsigned iOS App & Package .ipa
         if: steps.sign_mode.outputs.signed == 'false'
         run: |
@@ -91,7 +93,10 @@ jobs:
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa_stage/Payload/KP3AnPhu.app"
           cd "$RUNNER_TEMP/ipa_stage"
           zip -qry "$RUNNER_TEMP/output/KP3-AnPhu-iOS-v${{ steps.ver.outputs.version_name }}-unsigned.ipa" Payload
-          ls -lh "$RUNNER_TEMP/output/"
+          cd "$RUNNER_TEMP/output"
+          shasum -a 256 *.ipa > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
 
       # --- MODE 2: SIGNED IPA + OPTIONAL TESTFLIGHT (Apple Developer Program) ---
       - name: Import Apple Signing Certificate & Provisioning Profile
@@ -163,7 +168,9 @@ jobs:
             -exportPath "$RUNNER_TEMP/output" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
 
-          ls -lh "$RUNNER_TEMP/output"
+          cd "$RUNNER_TEMP/output"
+          shasum -a 256 *.ipa > SHA256SUMS.txt
+          ls -lh
 
       - name: Upload Signed .ipa to TestFlight
         if: steps.sign_mode.outputs.signed == 'true' && inputs.upload_testflight == 'true'
@@ -178,5 +185,28 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: KP3-AnPhu-iOS-v${{ steps.ver.outputs.version_name }}-ipa
-          path: ${{ runner.temp }}/output/*.ipa
+          path: |
+            ${{ runner.temp }}/output/*.ipa
+            ${{ runner.temp }}/output/SHA256SUMS.txt
           retention-days: 30
+
+      - name: Publish GitHub Release on ios-v* Tag (Direct Download for Sideloadly)
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "KP3 An Phú iOS v${{ steps.ver.outputs.version_name }} (.ipa cho Sideloadly)"
+          body: |
+            ### 🍎 Ứng dụng iOS KP3 An Phú — v${{ steps.ver.outputs.version_name }} (Capacitor 8 + Auto-Update OTA)
+            - **Bundle ID:** `vn.tphcm.anphu.khupho3`
+            - **Tích hợp sẵn:** `@capgo/capacitor-updater@8.54.2` (tự động nhận bản cập nhật OTA từ `https://bdhkp3.vercel.app/api/app-version`), video YouTube tuyên truyền và đồng bộ đầy đủ SĐT/thông tin bổ sung Cán bộ & Người dân.
+            - **Hướng dẫn cài bằng Sideloadly trên Windows:**
+              1. Tải tệp `KP3-AnPhu-iOS-v${{ steps.ver.outputs.version_name }}-unsigned.ipa` bên dưới.
+              2. Cắm iPhone vào máy tính, mở **Sideloadly**, kéo thả tệp `.ipa` vào, nhập Apple ID và bấm **Start**.
+              3. Trên iPhone vào **Cài đặt → Cài đặt chung → Quản lý VPN & Thiết bị** → bấm **Tin cậy (Trust)** Apple ID của bạn, rồi mở app **KP3 An Phú**.
+          files: |
+            ${{ runner.temp }}/output/*.ipa
+            ${{ runner.temp }}/output/SHA256SUMS.txt
+          draft: false
+          prerelease: true
+          make_latest: "false"
