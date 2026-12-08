@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
@@ -38,13 +39,17 @@ describe("PRO Audit Wave 2 Lane A — Live Manifest, PWA Icons & ESLint Config",
     expect(rawText).not.toMatch(/Ã|á»|Ä‘|Æ°|áº|há»—/);
 
     const manifest = JSON.parse(rawText);
-    expect(manifest.ota.sha256).toBe(
-      "fb5f7c0600f9e01b1df258397bf555f02723c5a798f11f5f7afacfea7204846b"
-    );
+    const otaZipPath = path.join(ROOT_DIR, `public/ota/kp3-ota-v${manifest.ota.version}.zip`);
+    expect(fs.existsSync(otaZipPath)).toBe(true);
+    const actualOtaSha256 = crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(otaZipPath))
+      .digest("hex");
+    expect(manifest.ota.sha256).toBe(actualOtaSha256);
     expect(manifest.android.directApkSha256).toBe(
       "d7aab0a518a48d006c0301a90904b8f437b9aaee7d71400d8212bbbbfc3af7fc"
     );
-    expect(manifest.ota.releaseNotes).toContain("Bản cập nhật OTA đầu tiên v4.1.0");
+    expect(manifest.ota.releaseNotes).toContain(`v${manifest.ota.version}`);
     expect(manifest.android.releaseNotes).toContain("Bản Android v4.1.0");
     expect(manifest.ios.releaseNotes).toContain("Bản iOS v4.1.0");
   });

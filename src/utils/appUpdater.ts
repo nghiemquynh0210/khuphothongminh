@@ -6,7 +6,7 @@ import type { AppVersionCheckResult } from "../../api/app-version";
 
 const PRODUCTION_API_BASE = "https://bdhkp3.vercel.app";
 const CHECK_COOLDOWN_MS = 5 * 60 * 1000;
-const FALLBACK_APP_VERSION = "4.1.0";
+const FALLBACK_APP_VERSION = "4.2.0";
 
 export const APP_CURRENT_VERSION = FALLBACK_APP_VERSION;
 

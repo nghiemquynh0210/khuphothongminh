@@ -1,13 +1,13 @@
 {
   "appId": "vn.tphcm.anphu.khupho3",
-  "updatedAt": "2026-12-08T00:35:00.000Z",
+  "updatedAt": "2026-12-08T07:15:00.000Z",
   "ota": {
-    "version": "4.1.0",
-    "bundleUrl": "https://bdhkp3.vercel.app/ota/kp3-ota-v4.1.0.zip",
-    "sha256": "fb5f7c0600f9e01b1df258397bf555f02723c5a798f11f5f7afacfea7204846b",
+    "version": "4.2.0",
+    "bundleUrl": "https://bdhkp3.vercel.app/ota/kp3-ota-v4.2.0.zip",
+    "sha256": "5211ba61bed7af59ae9cf9527aa5d2f2c6e57ab352f684697806eabee86f3f0d",
     "minNativeVersion": "4.0.0",
     "mandatory": false,
-    "releaseNotes": "Bản cập nhật OTA đầu tiên v4.1.0: đồng bộ đầy đủ SĐT & thông tin bổ sung Cán bộ/Người dân, phát video YouTube tuyên truyền trong Tin tức & Sự kiện, tách riêng Biểu mẫu hành chính & Cấu hình, tối ưu tốc độ tải trang."
+    "releaseNotes": "Bản nâng cấp Pro v4.2.0: Trung tâm Điều hành Cảnh báo SLA, xuất báo cáo định kỳ A4 (Tuần/Tháng/Quý/Năm), cảnh báo tạm trú ≤15 ngày & tái kiểm PCCC >180 ngày, chống trùng hỗ trợ An sinh, tra cứu nhanh Ctrl+K 9 phân hệ, giám sát mạng offline & tự lưu bản nháp biểu mẫu, công khai thu-chi quỹ ẩn danh PII."
   },
   "android": {
     "latestNativeVersion": "4.1.0",

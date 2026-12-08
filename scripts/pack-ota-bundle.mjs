@@ -27,12 +27,28 @@ if (fs.existsSync(zipPath)) {
   fs.rmSync(zipPath, { force: true });
 }
 
-if (process.platform === "win32") {
-  // PowerShell Compress-Archive puts dist/* directly at archive root (index.html at root)
-  const psScript = `Compress-Archive -Path '${distDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -CompressionLevel Optimal -Force`;
-  execFileSync("powershell.exe", ["-NoProfile", "-Command", psScript], { stdio: "inherit" });
-} else {
-  execFileSync("zip", ["-rq", zipPath, "."], { cwd: distDir, stdio: "inherit" });
+// Stage dist/ excluding dist/ota/ so previous self-hosted OTA zips inside public/ota/
+// are never recursively nested into the new OTA bundle.
+const stageDir = path.join(outDir, `_staging_${version}`);
+fs.rmSync(stageDir, { recursive: true, force: true });
+fs.cpSync(distDir, stageDir, {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(distDir, src).replace(/\\/g, "/");
+    return rel !== "ota" && !rel.startsWith("ota/");
+  },
+});
+
+try {
+  if (process.platform === "win32") {
+    // PowerShell Compress-Archive puts staged dist/* directly at archive root (index.html at root)
+    const psScript = `Compress-Archive -Path '${stageDir.replace(/'/g, "''")}\\*' -DestinationPath '${zipPath.replace(/'/g, "''")}' -CompressionLevel Optimal -Force`;
+    execFileSync("powershell.exe", ["-NoProfile", "-Command", psScript], { stdio: "inherit" });
+  } else {
+    execFileSync("zip", ["-rq", zipPath, "."], { cwd: stageDir, stdio: "inherit" });
+  }
+} finally {
+  fs.rmSync(stageDir, { recursive: true, force: true });
 }
 
 const fileBuf = fs.readFileSync(zipPath);
