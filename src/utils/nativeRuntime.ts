@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core";
 import { App as CapApp } from "@capacitor/app";
 import { StatusBar, Style } from "@capacitor/status-bar";
+import { initNativeAppUpdater } from "./appUpdater";
 
 const PRODUCTION_API_BASE = "https://bdhkp3.vercel.app";
 
@@ -59,4 +60,7 @@ export function installNativeRuntimeSupport(): void {
       CapApp.exitApp();
     }
   }).catch(() => {});
+
+  // 4. Kích hoạt tự động kiểm tra cập nhật 2 tầng (OTA Web Bundle + Native Store / Direct APK)
+  initNativeAppUpdater();
 }

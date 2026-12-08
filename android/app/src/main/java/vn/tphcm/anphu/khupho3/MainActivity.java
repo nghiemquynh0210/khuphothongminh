@@ -13,6 +13,8 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Register flavor-scoped DirectApkUpdaterPlugin before Bridge initialization
+        registerPlugin(DirectApkUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Android 15/16 (API 35/36) compliant Edge-to-Edge handling:

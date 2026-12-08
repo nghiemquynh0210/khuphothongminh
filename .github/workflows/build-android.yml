@@ -1,23 +1,34 @@
-name: Build & Release KP3 An Phu Android App (APK + AAB)
+name: Build & Release KP3 An Phu Android App (Play Store AAB + Direct APK)
 
 on:
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Android versionCode (tăng dần mỗi lần phát hành, ví dụ 12)"
+        required: false
+        default: ""
+      publish_release:
+        description: "Xuất bản GitHub Release công khai cho file APK/AAB"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
   push:
-    branches:
-      - main
-    paths:
-      - "android/**"
-      - "capacitor.config.ts"
-      - ".github/workflows/build-android.yml"
+    tags:
+      - "android-v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-android:
-    name: Build Signed Android APK & AAB (Galaxy S25 / Android 16 Ready)
+    name: Build Signed Android PlayStore (.aab) & DirectAPK (.apk)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -35,90 +46,116 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Accept Android SDK Licenses (Built-in Ubuntu Runner SDK)
+      - name: Resolve Version Metadata from package.json
+        id: ver
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          RAW_CODE="${{ github.event.inputs.version_code }}"
+          if [ -z "$RAW_CODE" ]; then
+            RAW_CODE=$((10 + GITHUB_RUN_NUMBER))
+          fi
+          echo "version_name=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${RAW_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=android-v${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building KP3 An Phu Android v${PKG_VERSION} (versionCode=${RAW_CODE})"
+
+      - name: Accept Android SDK Licenses
+        run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
-      - name: Install dependencies & Build Web Portal (Full 14 Modules)
+      - name: Install Dependencies, Build Web Portal & Sync Capacitor Android
         env:
-          VITE_SUPABASE_URL: "https://wjdgaobhipkgzveidtra.supabase.co"
-          VITE_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndqZGdhb2JoaXBrZ3p2ZWlkdHJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4NTk0MzQsImV4cCI6MjEwNzQzNTQzNH0.7fw6blUWmBm9lJ-tfazcGEsr20KOT6Qn1ytSZk_CMtU"
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wjdgaobhipkgzveidtra.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          npm ci --legacy-peer-deps || npm install
+          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "ERROR: Missing VITE_SUPABASE_ANON_KEY secret in GitHub Actions."
+            exit 1
+          fi
+          npm ci --legacy-peer-deps --no-audit --no-fund
           npm run build
           npx cap sync android
 
-      - name: Generate Keystore in android/app & Build V1+V2+V3 Signed APK + AAB
+      - name: Decode Permanent Release Keystore from Secrets
+        id: keystore
+        env:
+          KP3_KEYSTORE_BASE64: ${{ secrets.KP3_KEYSTORE_BASE64 }}
+          KP3_KEYSTORE_PASSWORD: ${{ secrets.KP3_KEYSTORE_PASSWORD }}
+          KP3_KEY_ALIAS: ${{ secrets.KP3_KEY_ALIAS }}
+          KP3_KEY_PASSWORD: ${{ secrets.KP3_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KP3_KEYSTORE_BASE64" ] || [ -z "$KP3_KEYSTORE_PASSWORD" ] || [ -z "$KP3_KEY_ALIAS" ] || [ -z "$KP3_KEY_PASSWORD" ]; then
+            echo "ERROR: Thiếu GitHub Secrets ký số cố định (KP3_KEYSTORE_BASE64, KP3_KEYSTORE_PASSWORD, KP3_KEY_ALIAS, KP3_KEY_PASSWORD)."
+            echo "Không cho phép sinh keystore ngẫu nhiên vì sẽ làm gãy cơ chế cập nhật đè APK và bị Google Play từ chối."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/kp3-upload-release.jks"
+          echo "$KP3_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Build Signed PlayStore AAB (No REQUEST_INSTALL_PACKAGES) & DirectAPK Release
         working-directory: android
+        env:
+          KP3_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          KP3_KEYSTORE_PASSWORD: ${{ secrets.KP3_KEYSTORE_PASSWORD }}
+          KP3_KEY_ALIAS: ${{ secrets.KP3_KEY_ALIAS }}
+          KP3_KEY_PASSWORD: ${{ secrets.KP3_KEY_PASSWORD }}
+          KP3_VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          KP3_VERSION_CODE: ${{ steps.ver.outputs.version_code }}
         run: |
           chmod +x gradlew
-          rm -f app/kp3-release.jks
-          keytool -genkeypair -v \
-            -keystore app/kp3-release.jks \
-            -alias kp3anphu \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass kp3anphu2026 \
-            -keypass kp3anphu2026 \
-            -dname "CN=Ban Dieu Hanh Khu Pho 3, OU=Phuong An Phu, O=TP Ho Chi Minh, L=TP Ho Chi Minh, ST=HCM, C=VN"
-
-          test -f app/kp3-release.jks
-          ./gradlew clean assembleRelease bundleRelease
+          ./gradlew clean bundlePlayStoreRelease assembleDirectApkRelease \
+            -Pkp3VersionName="$KP3_VERSION_NAME" \
+            -Pkp3VersionCode="$KP3_VERSION_CODE"
 
           mkdir -p ../release-artifacts
-          # Chỉ lấy APK đã ký số (không lấy bản unsigned!)
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "Fallback apksigner manual signing..."
-            UNSIGNED_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-            ZIPALIGN_BIN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
-            APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-            "$ZIPALIGN_BIN" -v -p 4 "$UNSIGNED_APK" ../release-artifacts/KP3-AnPhu-aligned.apk
-            "$APKSIGNER_BIN" sign \
-              --ks app/kp3-release.jks \
-              --ks-key-alias kp3anphu \
-              --ks-pass pass:kp3anphu2026 \
-              --key-pass pass:kp3anphu2026 \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --v3-signing-enabled true \
-              --out ../release-artifacts/KP3-AnPhu.apk \
-              ../release-artifacts/KP3-AnPhu-aligned.apk
-            rm -f ../release-artifacts/KP3-AnPhu-aligned.apk
-          else
-            cp "$APK_PATH" ../release-artifacts/KP3-AnPhu.apk
-          fi
+          AAB_PATH=$(find app/build/outputs/bundle/playStoreRelease -name "*.aab" | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/directApk/release -name "*.apk" | head -n 1)
 
-          # Xác minh chữ ký số V1 + V2 + V3 bắt buộc thành công trước khi phát hành!
+          test -f "$AAB_PATH"
+          test -f "$APK_PATH"
+
+          cp "$AAB_PATH" "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab"
+          cp "$APK_PATH" "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk"
+
+          # Verify APK V1+V2+V3 signature AND verify AAB is signed (jarsigner)
           APKSIGNER_BIN=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          "$APKSIGNER_BIN" verify --verbose --print-certs ../release-artifacts/KP3-AnPhu.apk
+          "$APKSIGNER_BIN" verify --verbose --print-certs "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk"
+          jarsigner -verify -strict "../release-artifacts/KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab"
 
-          AAB_PATH=$(find app/build/outputs/bundle/release -name "*.aab" | head -n 1)
-          cp "$AAB_PATH" ../release-artifacts/KP3-AnPhu.aab
-          ls -lh ../release-artifacts/
+          cd ../release-artifacts
+          sha256sum "KP3-AnPhu-v${KP3_VERSION_NAME}-playStore.aab" "KP3-AnPhu-v${KP3_VERSION_NAME}-directApk.apk" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -lh
+
+      - name: Clean Up Temporary Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kp3-upload-release.jks"
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KP3-AnPhu-Android-Signed-v1.1.1
+          name: KP3-AnPhu-Android-v${{ steps.ver.outputs.version_name }}-b${{ steps.ver.outputs.version_code }}
           path: release-artifacts/*
+          retention-days: 30
 
-      - name: Publish Official GitHub Release (Signed KP3-AnPhu.apk v1.1.1)
+      - name: Publish Official GitHub Release
+        if: github.event.inputs.publish_release != 'false'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: android-v1.1.1
-          name: "Ứng dụng Android Khu phố 3 – Phường An Phú (Bản Đầy Đủ v1.1.1 – Signed S25 Ready)"
+          tag_name: ${{ steps.ver.outputs.tag_name }}
+          name: "KP3 An Phú Android v${{ steps.ver.outputs.version_name }} (PlayStore AAB + DirectAPK)"
           body: |
-            ### 📱 Ứng dụng Android Chính thức: Khu phố 3 – Phường An Phú, TP. Hồ Chí Minh (v1.1.1)
-            - **Package ID:** `vn.tphcm.anphu.khupho3` (`versionCode: 3`, `targetSdk: 36`)
-            - **Chữ ký số:** Đã xác thực **APK Signature Scheme V1 + V2 + V3** (tương thích hoàn toàn Samsung Galaxy S25 / Android 15–16).
-            - **Cập nhật v1.1.1:** Khắc phục triệt để tràn khung thẻ hội viên & chuẩn hóa thanh lọc phân hệ Quản lý Chi hội.
-            - **Tải cài đặt trực tiếp:** Tải file **`KP3-AnPhu.apk`** bên dưới. *(Lưu ý trên dòng Samsung S24/S25: nếu bật "Trình tự động chặn / Auto Blocker" trong Cài đặt → Bảo mật và riêng tư, vui lòng tạm tắt khi cài APK ngoài CH Play).*
+            ### 📱 Ứng dụng Android KP3 An Phú — v${{ steps.ver.outputs.version_name }} (versionCode ${{ steps.ver.outputs.version_code }})
+            - **Package ID:** `vn.tphcm.anphu.khupho3` (`targetSdk: 36`)
+            - **`playStore.aab`:** Nộp Google Play Console (đã ký bằng Release Keystore cố định, **không** chứa quyền `REQUEST_INSTALL_PACKAGES`, dùng Google Play In-App Updates + OTA).
+            - **`directApk.apk`:** Bản cài trực tiếp nội bộ cho cán bộ/cư dân (ký cùng Release Keystore, hỗ trợ tự tải & cài đè có xác thực SHA-256 + OTA).
+            - Kiểm tra mã toàn vẹn trong `SHA256SUMS.txt` để cấu hình `APP_ANDROID_DIRECT_APK_URL` và `APP_ANDROID_DIRECT_APK_SHA256`.
           files: |
-            release-artifacts/KP3-AnPhu.apk
-            release-artifacts/KP3-AnPhu.aab
+            release-artifacts/*.aab
+            release-artifacts/*.apk
+            release-artifacts/SHA256SUMS.txt
           draft: false
           prerelease: false
           make_latest: "true"

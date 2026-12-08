@@ -4,13 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       upload_testflight:
-        description: "Upload len TestFlight (can du Apple Developer Secrets)"
+        description: "Upload lên TestFlight (cần đủ Apple Developer Secrets)"
         required: false
         default: "false"
         type: choice
         options:
           - "false"
           - "true"
+
+permissions:
+  contents: read
 
 jobs:
   build-ios:
@@ -28,12 +31,23 @@ jobs:
           node-version: "22"
           cache: "npm"
 
-      - name: Install dependencies & Build Web App
+      - name: Resolve Version Metadata from package.json
+        id: ver
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          echo "version_name=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=$((10 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+      - name: Install Dependencies, Build Web App & Sync Capacitor iOS
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wjdgaobhipkgzveidtra.supabase.co' }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndqZGdhb2JoaXBrZ3p2ZWlkdHJhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE4NTk0MzQsImV4cCI6MjEwNzQzNTQzNH0.7fw6blUWmBm9lJ-tfazcGEsr20KOT6Qn1ytSZk_CMtU' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
-          npm ci --legacy-peer-deps --no-audit --no-fund || npm install --no-audit --no-fund
+          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "ERROR: Missing VITE_SUPABASE_ANON_KEY secret in GitHub Actions."
+            exit 1
+          fi
+          npm ci --legacy-peer-deps --no-audit --no-fund
           npm run build
           npx cap sync ios
 
@@ -48,10 +62,10 @@ jobs:
             echo "Mode: SIGNED App Store / TestFlight IPA"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "Mode: UNSIGNED IPA (ready for AltServer / SideStore / Sideloadly on Windows)"
+            echo "Mode: UNSIGNED IPA (dev sideload only — requires Apple Developer $99/yr for App Store/TestFlight)"
           fi
 
-      # --- MODE 1: UNSIGNED IPA (0 VND, no Apple Developer $99 required) ---
+      # --- MODE 1: UNSIGNED IPA (Dev testing only) ---
       - name: Build Unsigned iOS App & Package .ipa
         if: steps.sign_mode.outputs.signed == 'false'
         run: |
@@ -62,6 +76,8 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            MARKETING_VERSION="${{ steps.ver.outputs.version_name }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -69,16 +85,13 @@ jobs:
             build
 
           APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/App.app"
-          if [ ! -d "$APP_PATH" ]; then
-            echo "ERROR: App.app not found at $APP_PATH"
-            exit 1
-          fi
+          test -d "$APP_PATH"
 
           mkdir -p "$RUNNER_TEMP/ipa_stage/Payload" "$RUNNER_TEMP/output"
           cp -R "$APP_PATH" "$RUNNER_TEMP/ipa_stage/Payload/KP3AnPhu.app"
           cd "$RUNNER_TEMP/ipa_stage"
-          zip -qry "$RUNNER_TEMP/output/KP3-AnPhu-iOS-v4.0.2-unsigned.ipa" Payload
-          ls -lh "$RUNNER_TEMP/output/KP3-AnPhu-iOS-v4.0.2-unsigned.ipa"
+          zip -qry "$RUNNER_TEMP/output/KP3-AnPhu-iOS-v${{ steps.ver.outputs.version_name }}-unsigned.ipa" Payload
+          ls -lh "$RUNNER_TEMP/output/"
 
       # --- MODE 2: SIGNED IPA + OPTIONAL TESTFLIGHT (Apple Developer Program) ---
       - name: Import Apple Signing Certificate & Provisioning Profile
@@ -139,6 +152,8 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            MARKETING_VERSION="${{ steps.ver.outputs.version_name }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.ver.outputs.build_number }}" \
             DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
             archive
 
@@ -162,6 +177,6 @@ jobs:
       - name: Upload iOS .ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KP3-AnPhu-iOS-v4.0.2-ipa
+          name: KP3-AnPhu-iOS-v${{ steps.ver.outputs.version_name }}-ipa
           path: ${{ runner.temp }}/output/*.ipa
           retention-days: 30

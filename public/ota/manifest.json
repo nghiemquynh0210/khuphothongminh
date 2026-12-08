@@ -1,0 +1,30 @@
+{
+  "appId": "vn.tphcm.anphu.khupho3",
+  "updatedAt": "2026-12-08T00:00:00.000Z",
+  "ota": {
+    "version": "4.0.2",
+    "bundleUrl": "",
+    "sha256": "",
+    "minNativeVersion": "4.0.2",
+    "mandatory": false,
+    "releaseNotes": "Bản phát hành chuẩn KP3 An Phú v4.0.2 hỗ trợ cập nhật tự động OTA."
+  },
+  "android": {
+    "latestNativeVersion": "4.0.2",
+    "latestVersionCode": 11,
+    "minNativeVersion": "4.0.0",
+    "playStoreUrl": "https://play.google.com/store/apps/details?id=vn.tphcm.anphu.khupho3",
+    "directApkUrl": "",
+    "directApkSha256": "",
+    "mandatory": false,
+    "releaseNotes": "Hỗ trợ tách bản Google Play (AAB) và bản APK nội bộ tự cập nhật."
+  },
+  "ios": {
+    "latestNativeVersion": "4.0.2",
+    "minNativeVersion": "4.0.0",
+    "appStoreUrl": "",
+    "testFlightUrl": "",
+    "mandatory": false,
+    "releaseNotes": "Bản phát hành iOS Capacitor 8 hỗ trợ cập nhật tự động OTA."
+  }
+}

@@ -1,0 +1,95 @@
+name: Publish Self-Hosted OTA Bundle (iOS + Android)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ota_version:
+        description: "Phiên bản OTA (ví dụ 4.0.3 — phải lớn hơn phiên bản hiện tại)"
+        required: true
+      min_native_version:
+        description: "Phiên bản Native tối thiểu tương thích (ví dụ 4.0.2)"
+        required: false
+        default: "4.0.2"
+      mandatory:
+        description: "Bắt buộc cập nhật ngay?"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      release_notes:
+        description: "Ghi chú cập nhật hiển thị cho người dùng"
+        required: false
+        default: "Cải tiến giao diện, tính năng và sửa lỗi mới nhất."
+  push:
+    tags:
+      - "ota-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish-ota:
+    name: Build, Checksum & Publish Self-Hosted OTA Zip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Resolve OTA Version
+        id: ota
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VER="${GITHUB_REF_NAME#ota-v}"
+          else
+            VER="${{ github.event.inputs.ota_version }}"
+          fi
+          VER="${VER#v}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=ota-v${VER}" >> "$GITHUB_OUTPUT"
+          echo "base_url=https://github.com/${{ github.repository }}/releases/download/ota-v${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Install, Test, Build & Pack OTA Bundle
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://wjdgaobhipkgzveidtra.supabase.co' }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          OTA_VERSION: ${{ steps.ota.outputs.version }}
+          OTA_BASE_URL: ${{ steps.ota.outputs.base_url }}
+          OTA_MIN_NATIVE_VERSION: ${{ github.event.inputs.min_native_version || '4.0.2' }}
+          OTA_MANDATORY: ${{ github.event.inputs.mandatory || 'false' }}
+          OTA_RELEASE_NOTES: ${{ github.event.inputs.release_notes || 'Cập nhật OTA mới nhất cho KP3 An Phú.' }}
+        run: |
+          if [ -z "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "ERROR: Missing VITE_SUPABASE_ANON_KEY secret in GitHub Actions."
+            exit 1
+          fi
+          npm ci --legacy-peer-deps --no-audit --no-fund
+          npm run test:vitest
+          npm run build
+          node scripts/pack-ota-bundle.mjs "$OTA_VERSION"
+          cat ota-dist/ota-release.json
+
+      - name: Publish OTA Bundle to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ota.outputs.tag }}
+          name: "KP3 An Phú OTA Bundle v${{ steps.ota.outputs.version }}"
+          body: |
+            ### ⚡ Gói Cập Nhật Nóng OTA (iOS + Android) — v${{ steps.ota.outputs.version }}
+            - Xem `ota-release.json` để lấy `bundleUrl` và mã `sha256` cấu hình vào Vercel Env (`APP_OTA_VERSION`, `APP_OTA_BUNDLE_URL`, `APP_OTA_SHA256`) hoặc `public/ota/manifest.json`.
+          files: |
+            ota-dist/*.zip
+            ota-dist/ota-release.json
+          draft: false
+          prerelease: false

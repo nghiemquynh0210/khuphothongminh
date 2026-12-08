@@ -27,3 +27,5 @@ docker-compose.yml
 *.csv
 *.md
 !README.md
+
+ota-dist/

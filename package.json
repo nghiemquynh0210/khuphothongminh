@@ -25,6 +25,8 @@
     "test:coverage": "vitest run --coverage",
     "security:audit": "npm audit",
     "snapshot": "npx repomix",
+    "ota:pack": "node scripts/pack-ota-bundle.mjs",
+    "cap:sync": "npx cap sync",
     "deploy": "npm run lint:ts && npm run test:vitest && npm run build && npx vercel --prod --yes"
   },
   "dependencies": {
@@ -37,6 +39,8 @@
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.6.3",
     "@capacitor/status-bar": "^8.0.4",
+    "@capawesome/capacitor-app-update": "^8.1.1",
+    "@capgo/capacitor-updater": "^8.54.2",
     "@google/genai": "^2.4.0",
     "@stylexjs/stylex": "^0.19.1",
     "@supabase/supabase-js": "^2.117.3",

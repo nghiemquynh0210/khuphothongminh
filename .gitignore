@@ -37,3 +37,6 @@ public/business_hostel_*.png
 public/business_accommodation_*.png
 *.pyo
 .venv/
+
+# Local self-hosted OTA zip build output
+ota-dist/

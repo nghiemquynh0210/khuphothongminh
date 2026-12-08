@@ -1,14 +1,20 @@
 apply plugin: 'com.android.application'
 
+def kp3VersionCode = (project.hasProperty('kp3VersionCode') ? project.property('kp3VersionCode') : System.getenv('KP3_VERSION_CODE') ?: '11').toInteger()
+def kp3VersionName = (project.hasProperty('kp3VersionName') ? project.property('kp3VersionName') : System.getenv('KP3_VERSION_NAME') ?: '4.0.2').toString()
+
 android {
     namespace = "vn.tphcm.anphu.khupho3"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId "vn.tphcm.anphu.khupho3"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "4.0.2"
+        versionCode kp3VersionCode
+        versionName kp3VersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,6 +22,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+
+    flavorDimensions += ["distribution"]
+    productFlavors {
+        playStore {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"playStore\""
+            buildConfigField "boolean", "ALLOW_DIRECT_APK_UPDATE", "false"
+        }
+        directApk {
+            dimension "distribution"
+            buildConfigField "String", "DISTRIBUTION_CHANNEL", "\"directApk\""
+            buildConfigField "boolean", "ALLOW_DIRECT_APK_UPDATE", "true"
+        }
+    }
+
     def keystoreProps = new Properties()
     def keystorePropsFile = rootProject.file("keystore.properties")
     if (!keystorePropsFile.exists()) {

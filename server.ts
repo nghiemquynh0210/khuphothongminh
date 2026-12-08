@@ -9,6 +9,7 @@ import ocrDocumentHandler from "./api/ocr-document";
 import chatHandler from "./api/chat";
 import uploadStorageHandler from "./api/upload-storage";
 import notificationsHandler from "./api/notifications";
+import appVersionHandler from "./api/app-version";
 
 dotenv.config({ path: [".env.local", ".env"] });
 
@@ -145,6 +146,9 @@ async function startServer() {
 
   // Kết nối Zalo OA & Email tự động nhắc gia hạn tạm trú 15 ngày + AI soạn & phát thông báo cộng đồng
   app.all("/api/notifications", mediaJson, asyncRoute((req, res) => notificationsHandler(req, res)));
+
+  // Kiểm tra phiên bản & phân phối cập nhật tự động OTA / Play Store / App Store / APK nội bộ
+  app.all("/api/app-version", asyncRoute((req, res) => appVersionHandler(req, res)));
 
   // Serve static files or Vite in development
   if (!isProd) {
