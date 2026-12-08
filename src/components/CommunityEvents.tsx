@@ -183,7 +183,7 @@ export default function CommunityEvents({
     };
   }, []);
 
-  const handleToggleRsvp = (evId: string, evTitle: string) => {
+  const handleToggleRsvp = async (evId: string, evTitle: string) => {
     const current = eventRsvpMap[evId] || { registered: false, extraCount: 0 };
     const nextRegistered = !current.registered;
     const nextMap = {
@@ -197,11 +197,17 @@ export default function CommunityEvents({
     try {
       localStorage.setItem(EVENT_RSVP_KEY, JSON.stringify(nextMap));
     } catch {}
-    savePortalSetting("event_rsvp_map", nextMap, true);
+    const syncedCloud = await savePortalSetting("event_rsvp_map", nextMap, true).catch(
+      () => false
+    );
     setNotice({
       message: nextRegistered
-        ? `Đã xác nhận đăng ký tham dự sự kiện "${evTitle}" (đã đồng bộ Cloud).`
-        : `Đã hủy đăng ký tham dự sự kiện "${evTitle}".`,
+        ? syncedCloud
+          ? `Đã xác nhận đăng ký tham dự sự kiện "${evTitle}" (đã đồng bộ Cloud).`
+          : `Đã xác nhận đăng ký tham dự sự kiện "${evTitle}" (đã lưu trên thiết bị).`
+        : syncedCloud
+          ? `Đã hủy đăng ký tham dự sự kiện "${evTitle}" (đã đồng bộ Cloud).`
+          : `Đã hủy đăng ký tham dự sự kiện "${evTitle}" (đã cập nhật trên thiết bị).`,
       type: nextRegistered ? "success" : "info"
     });
   };

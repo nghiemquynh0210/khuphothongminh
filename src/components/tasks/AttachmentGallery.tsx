@@ -24,6 +24,9 @@ interface AttachmentGalleryProps {
   label?: string;
 }
 
+export const MAX_ATTACHMENT_SIZE_MB = 4;
+export const MAX_ATTACHMENT_SIZE_BYTES = MAX_ATTACHMENT_SIZE_MB * 1024 * 1024;
+
 export const AttachmentGallery: React.FC<AttachmentGalleryProps> = ({
   attachments,
   onAddFiles,
@@ -31,7 +34,7 @@ export const AttachmentGallery: React.FC<AttachmentGalleryProps> = ({
   onPreviewFile,
   onFileError,
   readOnly = false,
-  label = "Tệp đính kèm (Ảnh, Word, PDF — tối đa 20MB)",
+  label = `Tệp đính kèm (Ảnh, Word, PDF — tối đa ${MAX_ATTACHMENT_SIZE_MB}MB)`,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -45,8 +48,10 @@ export const AttachmentGallery: React.FC<AttachmentGalleryProps> = ({
 
     const validFiles: File[] = [];
     for (const file of files) {
-      if (file.size > 20 * 1024 * 1024) {
-        onFileError?.(`Tệp "${file.name}" vượt quá dung lượng tối đa 20MB.`);
+      if (file.size > MAX_ATTACHMENT_SIZE_BYTES) {
+        onFileError?.(
+          `Tệp "${file.name}" vượt quá dung lượng tối đa ${MAX_ATTACHMENT_SIZE_MB}MB.`
+        );
       } else {
         validFiles.push(file);
       }

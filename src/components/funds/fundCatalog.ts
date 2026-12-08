@@ -1,5 +1,6 @@
 import { FundCategory, FundContribution, FundExpenditure } from "../../types";
 import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
+import { escapeHtml } from "../../utils/sanitizeHtml";
 
 export const FUND_CATEGORIES_STORAGE_KEY = "kp3_fund_categories_v2";
 export const FUND_EXPENDITURES_STORAGE_KEY = "kp3_fund_expenditures_v2";
@@ -468,5 +469,279 @@ export async function exportFundsWorkbookXlsx({
 
   const todayTag = new Date().toISOString().slice(0, 10);
   XLSX.writeFile(wb, `BaoCao_TaiChinh_KP3_AnPhu_${todayTag}.xlsx`);
+}
+
+const SENSITIVE_DIGIT_SEQUENCE_RE = /\b\d{9,12}\b/g;
+
+/**
+ * Ẩn thông tin định danh cá nhân (NĐ 13/2023/NĐ-CP) cho Bảng Công khai Quỹ dán tại Nhà văn hóa:
+ * - Gỡ bỏ mọi chuỗi 9-12 chữ số (CCCD / SĐT).
+ * - Giữ nguyên tên tổ chức/doanh nghiệp tài trợ; viết tắt & che tên hộ/cá nhân (VD: "Nguyễn Văn Hùng" -> "Nguyễn V. H***").
+ */
+export function maskPublicDonorName(
+  rawName?: string,
+  payerType?: FundContribution["payerType"]
+): string {
+  const cleaned = (rawName || "")
+    .replace(SENSITIVE_DIGIT_SEQUENCE_RE, "[đã ẩn]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Hộ dân ẩn danh";
+
+  const isOrg =
+    payerType === "enterprise" ||
+    payerType === "organization" ||
+    payerType === "sponsor" ||
+    /công ty|cty|doanh nghiệp|tnhh|cổ phần|hội |ubnd|phường|tổ chức|ngân hàng|trường |bệnh viện/i.test(
+      cleaned
+    );
+  if (isOrg) return cleaned;
+
+  const words = cleaned.split(" ").filter(Boolean);
+  if (words.length === 1) {
+    return `${words[0].charAt(0)}***`;
+  }
+  if (words.length === 2) {
+    return `${words[0]} ${words[1].charAt(0)}***`;
+  }
+  const first = words[0];
+  const middles = words.slice(1, -1).map((w) => `${w.charAt(0)}.`).join(" ");
+  const last = words[words.length - 1];
+  return `${first} ${middles} ${last.charAt(0)}***`;
+}
+
+export function redactPiiDigits(text?: string): string {
+  return (text || "").replace(SENSITIVE_DIGIT_SEQUENCE_RE, "***");
+}
+
+/**
+ * Tạo HTML trang in A4 "Bảng Công khai Tài chính Quỹ Khu phố 3 (Không lộ PII)"
+ * Tuân thủ Nghị định 13/2023/NĐ-CP: không chứa số CCCD, SĐT hay địa chỉ chi tiết hộ dân, escape HTML 100%.
+ */
+export function buildPublicFundTransparencyHtml({
+  categories,
+  contributions,
+  expenditures,
+  approverName = "Ban Điều hành Khu phố 3",
+  generatedDate = new Date().toLocaleDateString("vi-VN"),
+}: {
+  categories: FundCategory[];
+  contributions: FundContribution[];
+  expenditures: FundExpenditure[];
+  approverName?: string;
+  generatedDate?: string;
+}): string {
+  const formatVnd = (n: number) =>
+    `${Math.round(n || 0).toLocaleString("vi-VN")} đ`;
+
+  const fundSummaryRows = categories.map((cat) => {
+    const thuPaid = contributions
+      .filter(
+        (c) =>
+          doesRecordMatchCategory(c.fundName, cat, categories) &&
+          c.status === "Đã nộp"
+      )
+      .reduce((sum, c) => sum + (c.amount || 0), 0);
+    const chiTotal = expenditures
+      .filter((e) => doesRecordMatchCategory(e.fundName, cat, categories))
+      .reduce((sum, e) => sum + (e.amount || 0), 0);
+    const ending = (cat.openingBalance || 0) + thuPaid - chiTotal;
+    return {
+      name: cat.name,
+      opening: cat.openingBalance || 0,
+      thuPaid,
+      chiTotal,
+      ending,
+    };
+  });
+
+  const grandOpening = fundSummaryRows.reduce((s, r) => s + r.opening, 0);
+  const grandThu = fundSummaryRows.reduce((s, r) => s + r.thuPaid, 0);
+  const grandChi = fundSummaryRows.reduce((s, r) => s + r.chiTotal, 0);
+  const grandEnding = fundSummaryRows.reduce((s, r) => s + r.ending, 0);
+
+  const paidContributions = contributions.filter((c) => c.status === "Đã nộp");
+
+  const summaryHtml = fundSummaryRows
+    .map(
+      (r, idx) => `<tr>
+        <td class="c">${idx + 1}</td>
+        <td><strong>${escapeHtml(r.name)}</strong></td>
+        <td class="r">${escapeHtml(formatVnd(r.opening))}</td>
+        <td class="r pos">${escapeHtml(formatVnd(r.thuPaid))}</td>
+        <td class="r neg">${escapeHtml(formatVnd(r.chiTotal))}</td>
+        <td class="r"><strong>${escapeHtml(formatVnd(r.ending))}</strong></td>
+      </tr>`
+    )
+    .join("");
+
+  const paidHtml =
+    paidContributions.length === 0
+      ? `<tr><td colspan="6" class="c muted">Chưa ghi nhận khoản đóng góp nào ở trạng thái Đã nộp.</td></tr>`
+      : paidContributions
+          .map((c, idx) => {
+            const maskedName = maskPublicDonorName(c.ownerName, c.payerType);
+            const receipt = formatReceiptCode(c.id, c.receiptCode, "BL");
+            return `<tr>
+              <td class="c">${idx + 1}</td>
+              <td class="mono">${escapeHtml(receipt)}</td>
+              <td>${escapeHtml(maskedName)}</td>
+              <td>${escapeHtml(c.fundName)}</td>
+              <td class="r"><strong>${escapeHtml(formatVnd(c.amount))}</strong></td>
+              <td class="c">${escapeHtml(c.paidAt || "—")}</td>
+            </tr>`;
+          })
+          .join("");
+
+  const chiHtml =
+    expenditures.length === 0
+      ? `<tr><td colspan="6" class="c muted">Chưa phát sinh khoản chi nào trong kỳ báo cáo.</td></tr>`
+      : expenditures
+          .map((e, idx) => {
+            const voucher = formatReceiptCode(e.id, e.voucherCode, "PC");
+            return `<tr>
+              <td class="c">${idx + 1}</td>
+              <td class="mono">${escapeHtml(voucher)}</td>
+              <td>${escapeHtml(e.fundName)}</td>
+              <td>${escapeHtml(redactPiiDigits(e.title))}</td>
+              <td class="r neg"><strong>${escapeHtml(formatVnd(e.amount))}</strong></td>
+              <td class="c">${escapeHtml(e.spentAt || "—")}</td>
+            </tr>`;
+          })
+          .join("");
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Bảng Công khai Quỹ Khu phố 3 (A4 — Không lộ PII)</title>
+  <style>
+    @page { size: A4 portrait; margin: 14mm 15mm; }
+    body { font-family: "Times New Roman", Georgia, serif; color: #0f172a; font-size: 12.5px; line-height: 1.45; margin: 0; padding: 16px; }
+    .hdr { display: flex; justify-content: space-between; text-align: center; margin-bottom: 14px; }
+    .hdr-left { width: 46%; }
+    .hdr-right { width: 50%; }
+    .upper { text-transform: uppercase; font-weight: bold; }
+    .line { width: 110px; border-bottom: 1px solid #0f172a; margin: 4px auto 0; }
+    h1 { text-align: center; font-size: 16px; text-transform: uppercase; margin: 14px 0 4px; }
+    .sub { text-align: center; font-style: italic; font-size: 12px; color: #334155; margin-bottom: 12px; }
+    .privacy-note { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 7px 10px; font-size: 11.5px; margin-bottom: 12px; }
+    h2 { font-size: 13px; text-transform: uppercase; margin: 14px 0 6px; border-left: 3px solid #047857; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 11.5px; }
+    th, td { border: 1px solid #94a3b8; padding: 5px 7px; vertical-align: top; }
+    th { background: #e2e8f0; font-weight: bold; text-align: center; }
+    .c { text-align: center; }
+    .r { text-align: right; white-space: nowrap; }
+    .mono { font-family: Consolas, monospace; font-size: 11px; }
+    .pos { color: #047857; }
+    .neg { color: #be123c; }
+    .muted { color: #64748b; font-style: italic; }
+    .tot td { background: #f8fafc; font-weight: bold; }
+    .signs { display: flex; justify-content: space-between; margin-top: 22px; page-break-inside: avoid; }
+    .sign-col { width: 44%; text-align: center; }
+    .sign-space { height: 58px; }
+    .no-print { text-align: right; margin-bottom: 10px; }
+    @media print { .no-print { display: none; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="no-print">
+    <button onclick="window.print()" style="padding:7px 14px;background:#047857;color:#fff;border:none;border-radius:6px;font-weight:bold;cursor:pointer;">In Bảng Công khai A4</button>
+  </div>
+  <div class="hdr">
+    <div class="hdr-left">
+      <div class="upper">UBND PHƯỜNG AN PHÚ</div>
+      <div class="upper">BAN ĐIỀU HÀNH KHU PHỐ 3</div>
+      <div class="line"></div>
+    </div>
+    <div class="hdr-right">
+      <div class="upper">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+      <div><strong>Độc lập – Tự do – Hạnh phúc</strong></div>
+      <div class="line"></div>
+      <div style="font-style:italic;margin-top:4px;">TP. Hồ Chí Minh, ngày ${escapeHtml(generatedDate)}</div>
+    </div>
+  </div>
+
+  <h1>BẢNG CÔNG KHAI THU – CHI CÁC QUỸ KHU PHỐ 3</h1>
+  <div class="sub">(Bản niêm yết công khai tại Nhà Văn hóa Khu phố — Đã ẩn dữ liệu định danh cá nhân theo NĐ 13/2023/NĐ-CP)</div>
+
+  <div class="privacy-note">
+    <strong>Lưu ý bảo vệ dữ liệu cá nhân:</strong> Danh sách niêm yết công khai này chỉ hiển thị tổng hợp thu–chi từng quỹ, mã biên lai rút gọn và tên người đóng góp đã viết tắt/ẩn định danh; tuyệt đối <strong>không</strong> hiển thị số CCCD, số điện thoại hay số nhà chi tiết. Cư dân có nhu cầu đối chiếu biên lai gốc vui lòng liên hệ Thủ quỹ Ban Điều hành Khu phố 3.
+  </div>
+
+  <h2>I. Tổng hợp cân đối Thu – Chi – Tồn quỹ (${categories.length} quỹ)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:34px;">STT</th>
+        <th>Tên Quỹ</th>
+        <th>Tồn đầu kỳ</th>
+        <th>Thực thu đã nộp</th>
+        <th>Tổng chi quyết toán</th>
+        <th>Tồn quỹ hiện tại</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${summaryHtml}
+      <tr class="tot">
+        <td colspan="2" class="c">TỔNG CỘNG TOÀN KHU PHỐ</td>
+        <td class="r">${escapeHtml(formatVnd(grandOpening))}</td>
+        <td class="r pos">${escapeHtml(formatVnd(grandThu))}</td>
+        <td class="r neg">${escapeHtml(formatVnd(grandChi))}</td>
+        <td class="r">${escapeHtml(formatVnd(grandEnding))}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>II. Bảng kê đóng góp đã tiếp nhận (${paidContributions.length} lượt — Đã ẩn danh tính cá nhân)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:34px;">STT</th>
+        <th style="width:92px;">Số biên lai</th>
+        <th>Người / Đơn vị đóng góp (Ẩn PII)</th>
+        <th>Loại Quỹ</th>
+        <th style="width:105px;">Số tiền</th>
+        <th style="width:82px;">Ngày nộp</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${paidHtml}
+    </tbody>
+  </table>
+
+  <h2>III. Bảng kê các khoản chi quyết toán (${expenditures.length} phiếu chi)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:34px;">STT</th>
+        <th style="width:92px;">Số phiếu chi</th>
+        <th>Quỹ trích chi</th>
+        <th>Nội dung chi tiêu</th>
+        <th style="width:105px;">Số tiền chi</th>
+        <th style="width:82px;">Ngày chi</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${chiHtml}
+    </tbody>
+  </table>
+
+  <div class="signs">
+    <div class="sign-col">
+      <div class="upper">THỦ QUỸ KHU PHỐ 3</div>
+      <div style="font-style:italic;font-size:11px;">(Ký, ghi rõ họ tên)</div>
+      <div class="sign-space"></div>
+      <div><strong>Ban Điều hành KP3</strong></div>
+    </div>
+    <div class="sign-col">
+      <div class="upper">TM. BAN ĐIỀU HÀNH KHU PHỐ 3</div>
+      <div style="font-style:italic;font-size:11px;">(Ký duyệt công khai niêm yết)</div>
+      <div class="sign-space"></div>
+      <div><strong>${escapeHtml(approverName)}</strong></div>
+    </div>
+  </div>
+</body>
+</html>`;
 }
 

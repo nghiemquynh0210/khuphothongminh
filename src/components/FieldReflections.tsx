@@ -34,7 +34,7 @@ import { PageHeader } from "./common/PageHeader";
 import { StatCard } from "./common/StatCard";
 import { Button, EmptyState } from "./ui";
 import Pagination from "./Pagination";
-import { formatShortRecordId } from "../utils/kp3Utils";
+import { formatShortRecordId, sanitizeSpreadsheetRow } from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 import { ReportSelect } from "./reports/ReportSelect";
 import { ReportCard } from "./reports/ReportCard";
@@ -282,7 +282,7 @@ export default function FieldReflections({
       };
     });
 
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow));
     ws["!cols"] = [
       { wch: 14 },
       { wch: 38 },

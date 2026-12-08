@@ -317,14 +317,21 @@ export interface ResidenceExpiryStatus {
   label: string;
   badgeClass: string;
   isWarning: boolean; // Cảnh báo hết hạn tạm trú trước 01 tháng (30 ngày)
+  isUrgent15: boolean; // Mốc khẩn cấp ≤ 15 ngày cần gia hạn ngay (Điều 28 Luật Cư trú 2020)
   isExpired: boolean;
   formattedDate: string;
 }
 
 /**
- * Kiểm tra trạng thái hết hạn tạm trú, cảnh báo trước 01 tháng (30 ngày)
+ * Kiểm tra trạng thái hết hạn tạm trú:
+ * - Quá hạn (< 0 ngày): isExpired = true
+ * - Khẩn cấp (0..15 ngày — Điều 28 Luật Cư trú 2020): isUrgent15 = true, isWarning = true
+ * - Sắp hết hạn (16..30 ngày): isUrgent15 = false, isWarning = true
  */
-export function getTemporaryResidenceExpiryStatus(expDateStr?: string): ResidenceExpiryStatus {
+export function getTemporaryResidenceExpiryStatus(
+  expDateStr?: string,
+  now: Date = new Date()
+): ResidenceExpiryStatus {
   if (!expDateStr || !expDateStr.trim()) {
     return {
       status: "unknown",
@@ -332,6 +339,7 @@ export function getTemporaryResidenceExpiryStatus(expDateStr?: string): Residenc
       label: "Chưa rõ thời hạn",
       badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
       isWarning: false,
+      isUrgent15: false,
       isExpired: false,
       formattedDate: "Chưa cập nhật"
     };
@@ -345,12 +353,13 @@ export function getTemporaryResidenceExpiryStatus(expDateStr?: string): Residenc
       label: expDateStr,
       badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
       isWarning: false,
+      isUrgent15: false,
       isExpired: false,
       formattedDate: expDateStr
     };
   }
 
-  const today = new Date();
+  const today = new Date(now);
   today.setHours(0, 0, 0, 0);
   expDate.setHours(0, 0, 0, 0);
 
@@ -365,7 +374,22 @@ export function getTemporaryResidenceExpiryStatus(expDateStr?: string): Residenc
       label: `Đã hết hạn tạm trú (${Math.abs(daysLeft)} ngày trước)`,
       badgeClass: "bg-rose-50 text-rose-700 border-rose-300 font-bold",
       isWarning: false,
+      isUrgent15: false,
       isExpired: true,
+      formattedDate: dayStr
+    };
+  } else if (daysLeft <= 15) {
+    return {
+      status: "expiring_soon",
+      daysLeft,
+      label:
+        daysLeft === 0
+          ? "Khẩn: hết hạn tạm trú hôm nay"
+          : `Khẩn ≤15N: sắp hết hạn tạm trú (còn ${daysLeft} ngày)`,
+      badgeClass: "bg-orange-100 text-orange-900 border-orange-400 font-bold animate-pulse",
+      isWarning: true,
+      isUrgent15: true,
+      isExpired: false,
       formattedDate: dayStr
     };
   } else if (daysLeft <= 30) {
@@ -375,6 +399,7 @@ export function getTemporaryResidenceExpiryStatus(expDateStr?: string): Residenc
       label: `Sắp hết hạn tạm trú (còn ${daysLeft} ngày)`,
       badgeClass: "bg-amber-100 text-amber-900 border-amber-300 font-bold animate-pulse",
       isWarning: true,
+      isUrgent15: false,
       isExpired: false,
       formattedDate: dayStr
     };
@@ -385,6 +410,7 @@ export function getTemporaryResidenceExpiryStatus(expDateStr?: string): Residenc
       label: `Tạm trú còn hạn đến ${dayStr}`,
       badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
       isWarning: false,
+      isUrgent15: false,
       isExpired: false,
       formattedDate: dayStr
     };

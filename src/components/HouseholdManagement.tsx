@@ -34,7 +34,7 @@ import { StatCard } from "./common/StatCard";
 import { ReportSelect } from "./reports/ReportSelect";
 import { InlineNotice } from "./ui/ConfirmModal";
 import { formatVNNumber } from "../utils/numberFormat";
-import { KP3_AREA_LIST, computeKp3PopulationMetrics, extractKp3Area } from "../utils/kp3Utils";
+import { KP3_AREA_LIST, computeKp3PopulationMetrics, extractKp3Area, sanitizeSpreadsheetRow } from "../utils/kp3Utils";
 import { formatCompactKp3Address } from "../utils/householdRecognitionUtils";
 import { recordAuditLog } from "../utils/auditLogger";
 import {
@@ -395,7 +395,7 @@ export default function HouseholdManagement({
       };
     });
 
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "So_Ho_Khau_KP3");
     const fileName = `Danh_Sach_Ho_Khau_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;

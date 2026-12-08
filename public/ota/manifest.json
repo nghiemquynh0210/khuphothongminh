@@ -7,7 +7,7 @@
     "sha256": "fb5f7c0600f9e01b1df258397bf555f02723c5a798f11f5f7afacfea7204846b",
     "minNativeVersion": "4.0.0",
     "mandatory": false,
-    "releaseNotes": "Báº£n cáº­p nháº­t OTA Ä‘áº§u tiÃªn v4.1.0: Ä‘á»“ng bá»™ Ä‘áº§y Ä‘á»§ SÄT & thÃ´ng tin bá»• sung CÃ¡n bá»™/NgÆ°á»i dÃ¢n, phÃ¡t video YouTube tuyÃªn truyá»n trong Tin tá»©c & Sá»± kiá»‡n, tÃ¡ch riÃªng Biá»ƒu máº«u hÃ nh chÃ­nh & Cáº¥u hÃ¬nh, tá»‘i Æ°u tá»‘c Ä‘á»™ táº£i trang."
+    "releaseNotes": "Bản cập nhật OTA đầu tiên v4.1.0: đồng bộ đầy đủ SĐT & thông tin bổ sung Cán bộ/Người dân, phát video YouTube tuyên truyền trong Tin tức & Sự kiện, tách riêng Biểu mẫu hành chính & Cấu hình, tối ưu tốc độ tải trang."
   },
   "android": {
     "latestNativeVersion": "4.1.0",
@@ -17,7 +17,7 @@
     "directApkUrl": "https://github.com/nghiemquynh0210/khuphothongminh/releases/latest/download/KP3-AnPhu.apk",
     "directApkSha256": "d7aab0a518a48d006c0301a90904b8f437b9aaee7d71400d8212bbbbfc3af7fc",
     "mandatory": false,
-    "releaseNotes": "Báº£n Android v4.1.0 (versionCode 12): há»— trá»£ tá»± cáº­p nháº­t OTA nÃ³ng, tÃ¡ch báº£n Google Play (AAB) vÃ  báº£n APK ná»™i bá»™ tá»± cÃ i Ä‘Ã¨."
+    "releaseNotes": "Bản Android v4.1.0 (versionCode 12): hỗ trợ tự cập nhật OTA nóng, tách bản Google Play (AAB) và bản APK nội bộ tự cài đè."
   },
   "ios": {
     "latestNativeVersion": "4.1.0",
@@ -25,6 +25,6 @@
     "appStoreUrl": "",
     "testFlightUrl": "",
     "mandatory": false,
-    "releaseNotes": "Báº£n iOS v4.1.0 (Capacitor 8): há»— trá»£ tá»± cáº­p nháº­t OTA nÃ³ng vÃ  phÃ¡t video YouTube tuyÃªn truyá»n."
+    "releaseNotes": "Bản iOS v4.1.0 (Capacitor 8): hỗ trợ tự cập nhật OTA nóng và phát video YouTube tuyên truyền."
   }
 }

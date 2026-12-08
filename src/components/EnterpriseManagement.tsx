@@ -62,7 +62,7 @@ import { MobileSubpageShell } from "./mobile/MobileSubpageShell";
 import StatCard from "./common/StatCard";
 import { ReportSelect } from "./reports/ReportSelect";
 import { InlineNotice } from "./ui/ConfirmModal";
-import { KP3_AREA_LIST, extractKp3Area, isEnterpriseRecord } from "../utils/kp3Utils";
+import { KP3_AREA_LIST, extractKp3Area, isEnterpriseRecord, sanitizeSpreadsheetRow } from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 import {
   getEnterpriseCreatePath,
@@ -385,8 +385,16 @@ export default function EnterpriseManagement({
     ];
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sheet1Rows), "Danh_Muc_Doanh_Nghiep");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "Tong_Hop_Kinh_Te_KP3");
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(sheet1Rows.map(sanitizeSpreadsheetRow)),
+      "Danh_Muc_Doanh_Nghiep"
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(summaryRows.map(sanitizeSpreadsheetRow)),
+      "Tong_Hop_Kinh_Te_KP3"
+    );
 
     const fileName = `Bao_Cao_Doanh_Nghiep_DNNVV_KP3_${new Date().toISOString().split("T")[0]}.xlsx`;
     XLSX.writeFile(wb, fileName);

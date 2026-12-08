@@ -1,4 +1,4 @@
-import React, { useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   Award,
@@ -21,14 +21,25 @@ import {
   Megaphone,
   MessageCircle,
   QrCode,
+  RefreshCw,
   Settings,
   Shield,
   ShieldAlert,
+  Smartphone,
   Users,
 } from "lucide-react";
 import { ActiveTab } from "../../types";
 import { canAccessSpecialSupervision } from "../../utils/specialSupervisionUtils";
 import { triggerLightHaptic } from "../../utils/mobileHaptics";
+import {
+  APP_CURRENT_VERSION,
+  checkForAppUpdates,
+  formatAppChannelLabel,
+  getAppUpdateState,
+  getNativeRuntimeVersionInfo,
+  subscribeAppUpdate,
+  type AppUpdateUiState,
+} from "../../utils/appUpdater";
 import { ROUTES, navigate } from "../../routes";
 
 export interface MobileUtilityAction {
@@ -70,6 +81,34 @@ export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const canViewAnTT = isStaff && canAccessSpecialSupervision(currentUser);
+  const [runtimeVersion, setRuntimeVersion] = useState<{
+    version: string;
+    channelLabel: string;
+  }>({
+    version: APP_CURRENT_VERSION,
+    channelLabel: "Web",
+  });
+  const [updateState, setUpdateState] = useState<AppUpdateUiState>(() =>
+    getAppUpdateState()
+  );
+
+  useEffect(() => {
+    let active = true;
+    void getNativeRuntimeVersionInfo()
+      .then((info) => {
+        if (!active) return;
+        setRuntimeVersion({
+          version: info.bundleVersion || info.nativeVersion || APP_CURRENT_VERSION,
+          channelLabel: formatAppChannelLabel(info.channel, info.platform),
+        });
+      })
+      .catch(() => {});
+    const unsub = subscribeAppUpdate(setUpdateState);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   const handleTileClick = (item: MobileUtilityAction) => {
     void triggerLightHaptic();
@@ -373,7 +412,7 @@ export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
         )}
 
         {!isStaff && (
-          <div className="pt-2 pb-4">
+          <div className="pt-2">
             <button
               type="button"
               onClick={() => {
@@ -387,6 +426,65 @@ export const MobileUtilitiesHub: React.FC<MobileUtilitiesHubProps> = ({
             </button>
           </div>
         )}
+
+        {/* Phiên bản ứng dụng & Kiểm tra cập nhật thủ công */}
+        <section className="pt-1 pb-4">
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <Smartphone size={15} />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">
+                    KP3 An Phú • v{runtimeVersion.version}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Kênh phân phối: <strong>{runtimeVersion.channelLabel}</strong>
+                  </p>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10px] font-mono font-bold text-slate-700 shrink-0">
+                v{runtimeVersion.version}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={updateState.status === "checking"}
+              onClick={() => {
+                void triggerLightHaptic();
+                void checkForAppUpdates({ manual: true });
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-800 text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                size={14}
+                className={
+                  updateState.status === "checking"
+                    ? "animate-spin text-emerald-700"
+                    : "text-emerald-700"
+                }
+              />
+              <span>
+                {updateState.status === "checking"
+                  ? "Đang kiểm tra phiên bản mới..."
+                  : "Kiểm tra cập nhật ứng dụng"}
+              </span>
+            </button>
+
+            {updateState.status === "up_to_date" && (
+              <p className="text-[11px] text-emerald-700 font-medium text-center">
+                Bạn đang dùng phiên bản mới nhất (v{updateState.currentVersion}).
+              </p>
+            )}
+            {updateState.status === "error" && (
+              <p className="text-[11px] text-rose-700 font-medium text-center">
+                {updateState.message}
+              </p>
+            )}
+          </div>
+        </section>
       </div>
 
       {/* Floating Scroll-to-Top Red Circle Button */}

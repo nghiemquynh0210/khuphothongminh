@@ -728,7 +728,7 @@ export const StaffTab: React.FC<StaffTabProps> = ({
                       </span>
                       {rep.reporter_phone && (
                         <a
-                          href={`tel:${rep.reporter_phone.replace(/[^0-9+\-]/g, "")}`}
+                          href={`tel:${rep.reporter_phone.replace(/[^0-9+-]/g, "")}`}
                           className="flex items-center gap-1 text-blue-600 font-semibold"
                         >
                           <Phone size={11} />

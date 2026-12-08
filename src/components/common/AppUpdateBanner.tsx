@@ -3,6 +3,7 @@ import { Download, RefreshCw, ShieldCheck, X, Settings, AlertCircle } from "luci
 import {
   applyPendingUpdateAction,
   dismissAppUpdateBanner,
+  formatAppChannelLabel,
   getAppUpdateState,
   openDirectApkPermissionSettings,
   subscribeAppUpdate,
@@ -29,7 +30,7 @@ export const AppUpdateBanner: React.FC = () => {
         <div className="flex items-center gap-2.5 text-xs">
           <ShieldCheck size={18} className="text-emerald-400 shrink-0" />
           <span>
-            Ứng dụng đang ở phiên bản mới nhất <strong>v{state.currentVersion}</strong>.
+            Ứng dụng đang ở phiên bản mới nhất <strong>v{state.currentVersion}</strong> ({formatAppChannelLabel(state.channel)}).
           </span>
         </div>
         <button
@@ -168,11 +169,13 @@ export const AppUpdateBanner: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-700 text-white font-bold hover:bg-red-800 cursor-pointer"
               >
                 <Download size={14} />
-                {info.action === "native_direct_apk"
-                  ? "Tải & Cài đặt ngay"
-                  : info.platform === "ios"
-                    ? "Mở App Store / TestFlight"
-                    : "Cập nhật qua Google Play"}
+                {info.platform === "web"
+                  ? "Tải lại để cập nhật"
+                  : info.action === "native_direct_apk"
+                    ? "Tải & Cài đặt ngay"
+                    : info.platform === "ios"
+                      ? "Mở App Store / TestFlight"
+                      : "Cập nhật qua Google Play"}
               </button>
             )}
           </div>

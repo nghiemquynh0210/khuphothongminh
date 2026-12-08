@@ -16,9 +16,11 @@ import {
   Megaphone,
   Search,
   ShieldAlert,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { ActiveTab, FieldReport, TaskItem } from "../../types";
+import type { OperationalAlertsSummary } from "../../utils/operationalAlerts";
 import { formatVNNumber } from "../../utils/numberFormat";
 import { triggerLightHaptic, triggerMediumHaptic } from "../../utils/mobileHaptics";
 import { navigate, ROUTES } from "../../routes";
@@ -41,10 +43,12 @@ interface MobileStaffHomeProps {
   expiredTempCount: number;
   expiringTempCount: number;
   pcccWarningCount: number;
+  operationalAlerts?: OperationalAlertsSummary;
   fundBalance: number;
   topTasks: TaskItem[];
   openReports: FieldReport[];
   onNavigateTab: (tab: ActiveTab) => void;
+  onNavigatePath?: (path: string, tab: ActiveTab) => void;
   onOpenWordReport: () => void;
   onExportExcelReport: () => void;
   onOpenQuickCommand?: () => void;
@@ -68,10 +72,12 @@ export const MobileStaffHome: React.FC<MobileStaffHomeProps> = ({
   expiredTempCount,
   expiringTempCount,
   pcccWarningCount,
+  operationalAlerts,
   fundBalance,
   topTasks = [],
   openReports = [],
   onNavigateTab,
+  onNavigatePath,
   onOpenWordReport,
   onExportExcelReport,
   onOpenQuickCommand,
@@ -82,6 +88,22 @@ export const MobileStaffHome: React.FC<MobileStaffHomeProps> = ({
     void triggerLightHaptic();
     onNavigateTab(tab);
   };
+
+  const goPath = (path: string, tab: ActiveTab) => {
+    void triggerLightHaptic();
+    if (onNavigatePath) {
+      onNavigatePath(path, tab);
+      return;
+    }
+    navigate(path);
+    onNavigateTab(tab);
+  };
+
+  const urgent15Count = operationalAlerts?.urgent15TempCount ?? 0;
+  const overdueReportsCount = operationalAlerts?.overdueReportsCount ?? 0;
+  const overdueTasksCount = operationalAlerts?.overdueTasksCount ?? 0;
+  const upcomingSchedules24hCount = operationalAlerts?.upcomingSchedules24hCount ?? 0;
+  const pendingAccountsCount = operationalAlerts?.pendingAccountsCount ?? 0;
 
   return (
     <div className="md:hidden -mx-3.5 sm:-mx-5 -mt-3.5 sm:-mt-5 pb-4 bg-slate-50 min-h-screen">
@@ -218,36 +240,89 @@ export const MobileStaffHome: React.FC<MobileStaffHomeProps> = ({
           </button>
         </div>
 
-        {/* 3. DẢI CẢNH BÁO NÓNG CUỘN NGANG */}
-        <div className="mt-3.5 -mx-3.5 px-3.5 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+        {/* 3. TRUNG TÂM CẢNH BÁO NGHIỆP VỤ & SLA CUỘN NGANG (GIỮ NGUYÊN BỘ LỌC KHI CHUYỂN TAB) */}
+        <div
+          aria-label="Trung tâm Cảnh báo Nghiệp vụ và SLA"
+          className="mt-3.5 -mx-3.5 px-3.5 flex gap-2 overflow-x-auto pb-1 no-scrollbar"
+        >
           {expiredTempCount > 0 && (
             <button
               type="button"
-              onClick={() => goTab("residents")}
+              onClick={() => goPath("/dashboard/residents?expiry=expired", "residents")}
               className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
             >
               <AlertTriangle size={13} className="text-rose-600" />
               <span>Quá hạn tạm trú: {expiredTempCount}</span>
             </button>
           )}
+          {urgent15Count > 0 && (
+            <button
+              type="button"
+              onClick={() => goPath("/dashboard/residents?expiry=urgent15", "residents")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+            >
+              <Clock size={13} className="text-amber-700" />
+              <span>Khẩn ≤15N: {urgent15Count}</span>
+            </button>
+          )}
           {expiringTempCount > 0 && (
             <button
               type="button"
-              onClick={() => goTab("residents")}
-              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+              onClick={() => goPath("/dashboard/residents?expiry=expiring", "residents")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50/70 border border-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
             >
               <Clock size={13} className="text-amber-600" />
-              <span>Sắp hết hạn ≤30N: {expiringTempCount}</span>
+              <span>Hạn ≤30N: {expiringTempCount}</span>
+            </button>
+          )}
+          {overdueReportsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => goPath("/dashboard/reports?sla=overdue", "reports")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+            >
+              <ShieldAlert size={13} className="text-rose-600" />
+              <span>1022 trễ SLA: {overdueReportsCount}</span>
+            </button>
+          )}
+          {overdueTasksCount > 0 && (
+            <button
+              type="button"
+              onClick={() => goPath("/dashboard/tasks?filter=overdue", "tasks")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+            >
+              <CalendarCheck size={13} className="text-rose-600" />
+              <span>Nhiệm vụ trễ hạn: {overdueTasksCount}</span>
+            </button>
+          )}
+          {upcomingSchedules24hCount > 0 && (
+            <button
+              type="button"
+              onClick={() => goPath("/dashboard/tasks?subtab=schedules", "tasks")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+            >
+              <CalendarCheck size={13} className="text-indigo-600" />
+              <span>Lịch 24h tới: {upcomingSchedules24hCount}</span>
             </button>
           )}
           {pcccWarningCount > 0 && (
             <button
               type="button"
-              onClick={() => goTab("businesses")}
+              onClick={() => goPath("/dashboard/businesses?tab=pccc", "businesses")}
               className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-orange-900 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
             >
               <Flame size={13} className="text-orange-600" />
               <span>Rà soát PCCC: {pcccWarningCount}</span>
+            </button>
+          )}
+          {pendingAccountsCount > 0 && (
+            <button
+              type="button"
+              onClick={() => goPath("/dashboard/settings?subtab=approvals", "settings")}
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer active:scale-95 transition-transform"
+            >
+              <UserCheck size={13} className="text-amber-700" />
+              <span>Chờ duyệt TK: {pendingAccountsCount}</span>
             </button>
           )}
           <button

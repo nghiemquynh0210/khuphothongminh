@@ -75,7 +75,7 @@ import {
   normalizeSearchVietnamese,
 } from "../utils/specialSupervisionUtils";
 import { formatVNNumber } from "../utils/numberFormat";
-import { KP3_AREA_LIST, extractKp3Area, maskCccd } from "../utils/kp3Utils";
+import { KP3_AREA_LIST, extractKp3Area, maskCccd, sanitizeSpreadsheetRow } from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 import { getEffectiveResidencyStatus } from "../utils/residencyClassifier";
 import { getResidentCreatePath, getResidentDetailPath, getResidentEditPath, navigate } from "../routes";
@@ -325,7 +325,11 @@ export default function CitizenManagement({
       const expiryParam = params.get("expiry");
       const ageParam = params.get("age");
 
-      if (expiryParam === "expiring") {
+      if (expiryParam === "urgent15") {
+        setStatusFilter("Tạm trú");
+        setTemporaryExpiryFilter("Khẩn (≤ 15 ngày)");
+        setCurrentPage(1);
+      } else if (expiryParam === "expiring") {
         setStatusFilter("Tạm trú");
         setTemporaryExpiryFilter("Sắp hết hạn (< 30 ngày)");
         setCurrentPage(1);
@@ -588,11 +592,129 @@ export default function CitizenManagement({
         "Ghi chú": "Chi ủy viên, phụ trách an sinh"
       }
     ];
-    const worksheet = XLSX.utils.json_to_sheet(headers);
+    const worksheet = XLSX.utils.json_to_sheet(headers.map(sanitizeSpreadsheetRow));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Danh_sach_cu_dan_chuan_CSDL");
     XLSX.writeFile(workbook, "Mau_Danh_Sach_Dan_Cu_Thuong_Tru_KP3_Chuan_CSDL.xlsx");
   };
+
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+
+  // Pre-compute Vietnamese no-accent & digits search index once per residents update (avoids ~190k NFD regex ops/keystroke)
+  const residentSearchIndex = useMemo(() => {
+    const idx = new Array<{ noAccent: string; digits: string }>(residents.length);
+    for (let i = 0; i < residents.length; i++) {
+      const res = residents[i];
+      const joined = [
+        res.fullName,
+        res.cccd,
+        res.phone,
+        res.address,
+        res.currentAddress,
+        res.permanentAddress,
+        res.householdId,
+        res.occupation,
+        res.hometown,
+        res.passportNumber,
+        res.nationality,
+        res.temporaryRegistrationCode,
+        res.visaOrCardNumber,
+        res.sponsoringOrganization,
+        res.workPermitNumber,
+        res.healthInsuranceNumber,
+        res.policyGroup,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      idx[i] = {
+        noAccent: normalizeSearchVietnamese(joined),
+        digits: normalizeDigitsOnly(`${res.cccd || ""} ${res.phone || ""} ${res.householdId || ""} ${res.passportNumber || ""}`),
+      };
+    }
+    return idx;
+  }, [residents]);
+
+  // Memoized Filter Logic with smart Vietnamese (NFC/NFD/accent-insensitive) & numeric search
+  const filteredResidents = useMemo(() => {
+    const rawQuery = deferredSearchTerm.trim();
+    const noAccentQuery = normalizeSearchVietnamese(rawQuery);
+    const digitsQuery = normalizeDigitsOnly(rawQuery);
+    const isMostlyNumeric =
+      digitsQuery.length >= 3 &&
+      digitsQuery.length >= rawQuery.replace(/[\s.-]/g, "").length;
+    const hasQuery = noAccentQuery.length > 0 || isMostlyNumeric;
+
+    const result: Resident[] = [];
+    for (let i = 0; i < residents.length; i++) {
+      const res = residents[i];
+      const isForeign = isForeignResident(res);
+
+      let matchesStatus = true;
+      if (statusFilter === "Người nước ngoài") {
+        if (!isForeign) continue;
+        if (foreignNationalityFilter !== "Tất cả" && res.nationality !== foreignNationalityFilter) continue;
+        if (foreignVisaTypeFilter !== "Tất cả" && res.visaOrCardType !== foreignVisaTypeFilter) continue;
+        if (foreignExpiryFilter !== "Tất cả") {
+          const expiryInfo = getVisaExpiryStatus(res.visaValidUntil);
+          if (foreignExpiryFilter === "Sắp hết hạn" && expiryInfo.status !== "expiring_soon") continue;
+          if (foreignExpiryFilter === "Còn hạn dài" && expiryInfo.status !== "valid") continue;
+          if (foreignExpiryFilter === "Đã hết hạn" && expiryInfo.status !== "expired") continue;
+        }
+      } else if (statusFilter === "Tạm trú") {
+        if (res.status !== "Tạm trú" || isForeign) continue;
+        if (temporaryExpiryFilter !== "Tất cả") {
+          const expStatus = getTemporaryResidenceExpiryStatus(res.temporaryExpDate);
+          if (temporaryExpiryFilter === "Khẩn (≤ 15 ngày)" && !expStatus.isUrgent15) continue;
+          if (temporaryExpiryFilter === "Sắp hết hạn (< 30 ngày)" && !expStatus.isWarning) continue;
+          if (temporaryExpiryFilter === "Đã hết hạn" && !expStatus.isExpired) continue;
+          if (temporaryExpiryFilter === "Còn hạn dài" && (expStatus.isWarning || expStatus.isExpired)) continue;
+        }
+      } else if (statusFilter === "Tạm vắng") {
+        const effective = getEffectiveResidencyStatus(res);
+        if (effective !== "Tạm vắng") continue;
+      } else if (statusFilter !== "Tất cả") {
+        if (statusFilter === "Thường trú") {
+          matchesStatus = res.status === "Thường trú" && !isForeign && getEffectiveResidencyStatus(res) !== "Tạm vắng";
+        } else {
+          matchesStatus = res.status === statusFilter && !isForeign;
+        }
+      }
+
+      if (!matchesStatus) continue;
+
+      if (genderFilter !== "Tất cả" && res.gender !== genderFilter) continue;
+      if (policyFilter !== "Tất cả") {
+        if (policyFilter === "Người cao tuổi") {
+          if (!isElderlyResident(res)) continue;
+        } else if (!res.policyGroup || !res.policyGroup.includes(policyFilter)) {
+          continue;
+        }
+      }
+      if (toFilter !== "all" && extractKp3Area(res.address) !== toFilter) continue;
+
+      if (hasQuery) {
+        const entry = residentSearchIndex[i];
+        const matchedText = noAccentQuery.length > 0 && entry.noAccent.includes(noAccentQuery);
+        const matchedDigits = isMostlyNumeric && entry.digits.includes(digitsQuery);
+        if (!matchedText && !matchedDigits) continue;
+      }
+
+      result.push(res);
+    }
+    return result;
+  }, [
+    residents,
+    residentSearchIndex,
+    deferredSearchTerm,
+    statusFilter,
+    foreignNationalityFilter,
+    foreignVisaTypeFilter,
+    foreignExpiryFilter,
+    temporaryExpiryFilter,
+    genderFilter,
+    policyFilter,
+    toFilter
+  ]);
 
   // Export filtered residents to Excel (honest empty values + audit log)
   const handleExportFullExcel = () => {
@@ -633,7 +755,7 @@ export default function CitizenManagement({
       "Ngày đăng ký": r.joinDate || ""
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const worksheet = XLSX.utils.json_to_sheet(exportRows.map(sanitizeSpreadsheetRow));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Danh_Sach_Dan_Cu_KP3");
     const fileName = `Danh_Sach_Dan_Cu_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -680,7 +802,7 @@ export default function CitizenManagement({
       "Ghi chú lưu trú": r.notes || ""
     }));
 
-    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const worksheet = XLSX.utils.json_to_sheet(exportRows.map(sanitizeSpreadsheetRow));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "DS_Nguoi_Nuoc_Ngoai_KP3");
     const fileName = `Danh_Sach_Nguoi_Nuoc_Ngoai_Tam_Tru_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -1266,11 +1388,7 @@ export default function CitizenManagement({
           policyGroup: row.policyGroup || prev?.policyGroup,
           emergencyContact: row.emergencyContact || prev?.emergencyContact,
           notes: row.notes || prev?.notes,
-          avatar:
-            prev?.avatar ||
-            (row.gender === "Nữ"
-              ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
-              : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150"),
+          avatar: prev?.avatar || "",
           joinDate: prev?.joinDate || new Date().toLocaleDateString("vi-VN"),
         });
 
@@ -1337,7 +1455,7 @@ export default function CitizenManagement({
             policyGroup: row.policyGroup,
             emergencyContact: row.emergencyContact,
             notes: row.notes,
-            avatar: `https://images.unsplash.com/photo-${1535713875002 + (i % 10)}?w=150`,
+            avatar: "",
             joinDate: new Date().toLocaleDateString("vi-VN")
           });
         });
@@ -1359,6 +1477,7 @@ export default function CitizenManagement({
     tabCounts,
     foreignResidentsList,
     tamTruResidentsList,
+    tamTruUrgent15Count,
     tamTruExpiringSoonCount,
     tamTruExpiredCount,
     uniqueNationalities,
@@ -1390,12 +1509,14 @@ export default function CitizenManagement({
       }
     }
 
+    let urgent15 = 0;
     let expiringSoon = 0;
     let expired = 0;
     for (let i = 0; i < tamTruList.length; i++) {
       const exp = tamTruList[i].temporaryExpDate;
       if (exp) {
         const s = getTemporaryResidenceExpiryStatus(exp);
+        if (s.isUrgent15) urgent15++;
         if (s.isWarning) expiringSoon++;
         else if (s.isExpired) expired++;
       }
@@ -1424,6 +1545,7 @@ export default function CitizenManagement({
       },
       foreignResidentsList: foreignList,
       tamTruResidentsList: tamTruList,
+      tamTruUrgent15Count: urgent15,
       tamTruExpiringSoonCount: expiringSoon,
       tamTruExpiredCount: expired,
       uniqueNationalities: Array.from(nationalitiesSet),
@@ -1432,123 +1554,6 @@ export default function CitizenManagement({
       registeredPoliceCount: registeredPolice
     };
   }, [residents]);
-
-  const deferredSearchTerm = useDeferredValue(searchTerm);
-
-  // Pre-compute Vietnamese no-accent & digits search index once per residents update (avoids ~190k NFD regex ops/keystroke)
-  const residentSearchIndex = useMemo(() => {
-    const idx = new Array<{ noAccent: string; digits: string }>(residents.length);
-    for (let i = 0; i < residents.length; i++) {
-      const res = residents[i];
-      const joined = [
-        res.fullName,
-        res.cccd,
-        res.phone,
-        res.address,
-        res.currentAddress,
-        res.permanentAddress,
-        res.householdId,
-        res.occupation,
-        res.hometown,
-        res.passportNumber,
-        res.nationality,
-        res.temporaryRegistrationCode,
-        res.visaOrCardNumber,
-        res.sponsoringOrganization,
-        res.workPermitNumber,
-        res.healthInsuranceNumber,
-        res.policyGroup,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      idx[i] = {
-        noAccent: normalizeSearchVietnamese(joined),
-        digits: normalizeDigitsOnly(`${res.cccd || ""} ${res.phone || ""} ${res.householdId || ""} ${res.passportNumber || ""}`),
-      };
-    }
-    return idx;
-  }, [residents]);
-
-  // Memoized Filter Logic with smart Vietnamese (NFC/NFD/accent-insensitive) & numeric search
-  const filteredResidents = useMemo(() => {
-    const rawQuery = deferredSearchTerm.trim();
-    const noAccentQuery = normalizeSearchVietnamese(rawQuery);
-    const digitsQuery = normalizeDigitsOnly(rawQuery);
-    const isMostlyNumeric =
-      digitsQuery.length >= 3 &&
-      digitsQuery.length >= rawQuery.replace(/[\s.-]/g, "").length;
-    const hasQuery = noAccentQuery.length > 0 || isMostlyNumeric;
-
-    const result: Resident[] = [];
-    for (let i = 0; i < residents.length; i++) {
-      const res = residents[i];
-      const isForeign = isForeignResident(res);
-
-      let matchesStatus = true;
-      if (statusFilter === "Người nước ngoài") {
-        if (!isForeign) continue;
-        if (foreignNationalityFilter !== "Tất cả" && res.nationality !== foreignNationalityFilter) continue;
-        if (foreignVisaTypeFilter !== "Tất cả" && res.visaOrCardType !== foreignVisaTypeFilter) continue;
-        if (foreignExpiryFilter !== "Tất cả") {
-          const expiryInfo = getVisaExpiryStatus(res.visaValidUntil);
-          if (foreignExpiryFilter === "Sắp hết hạn" && expiryInfo.status !== "expiring_soon") continue;
-          if (foreignExpiryFilter === "Còn hạn dài" && expiryInfo.status !== "valid") continue;
-          if (foreignExpiryFilter === "Đã hết hạn" && expiryInfo.status !== "expired") continue;
-        }
-      } else if (statusFilter === "Tạm trú") {
-        if (res.status !== "Tạm trú" || isForeign) continue;
-        if (temporaryExpiryFilter !== "Tất cả") {
-          const expStatus = getTemporaryResidenceExpiryStatus(res.temporaryExpDate);
-          if (temporaryExpiryFilter === "Sắp hết hạn (< 30 ngày)" && !expStatus.isWarning) continue;
-          if (temporaryExpiryFilter === "Đã hết hạn" && !expStatus.isExpired) continue;
-          if (temporaryExpiryFilter === "Còn hạn dài" && (expStatus.isWarning || expStatus.isExpired)) continue;
-        }
-      } else if (statusFilter === "Tạm vắng") {
-        const effective = getEffectiveResidencyStatus(res);
-        if (effective !== "Tạm vắng") continue;
-      } else if (statusFilter !== "Tất cả") {
-        if (statusFilter === "Thường trú") {
-          matchesStatus = res.status === "Thường trú" && !isForeign && getEffectiveResidencyStatus(res) !== "Tạm vắng";
-        } else {
-          matchesStatus = res.status === statusFilter && !isForeign;
-        }
-      }
-
-      if (!matchesStatus) continue;
-
-      if (genderFilter !== "Tất cả" && res.gender !== genderFilter) continue;
-      if (policyFilter !== "Tất cả") {
-        if (policyFilter === "Người cao tuổi") {
-          if (!isElderlyResident(res)) continue;
-        } else if (!res.policyGroup || !res.policyGroup.includes(policyFilter)) {
-          continue;
-        }
-      }
-      if (toFilter !== "all" && extractKp3Area(res.address) !== toFilter) continue;
-
-      if (hasQuery) {
-        const entry = residentSearchIndex[i];
-        const matchedText = noAccentQuery.length > 0 && entry.noAccent.includes(noAccentQuery);
-        const matchedDigits = isMostlyNumeric && entry.digits.includes(digitsQuery);
-        if (!matchedText && !matchedDigits) continue;
-      }
-
-      result.push(res);
-    }
-    return result;
-  }, [
-    residents,
-    residentSearchIndex,
-    deferredSearchTerm,
-    statusFilter,
-    foreignNationalityFilter,
-    foreignVisaTypeFilter,
-    foreignExpiryFilter,
-    temporaryExpiryFilter,
-    genderFilter,
-    policyFilter,
-    toFilter
-  ]);
 
   // Pagination Logic
   const totalItems = filteredResidents.length;
@@ -1785,16 +1790,22 @@ export default function CitizenManagement({
           badge="cần rà soát"
           icon={<AlertTriangle size={22} />}
           color="rose"
-          subtext={`Sắp hết hạn: ${formatVNNumber(tamTruExpiringSoonCount)}`}
+          subtext={`Khẩn ≤15N: ${formatVNNumber(tamTruUrgent15Count)} • <30N: ${formatVNNumber(tamTruExpiringSoonCount)}`}
           subtextRight={`Quá hạn: ${formatVNNumber(tamTruExpiredCount)}`}
           highlighted={
             statusFilter === "Tạm trú" &&
-            (temporaryExpiryFilter === "Sắp hết hạn (< 30 ngày)" || temporaryExpiryFilter === "Đã hết hạn")
+            (temporaryExpiryFilter === "Khẩn (≤ 15 ngày)" ||
+              temporaryExpiryFilter === "Sắp hết hạn (< 30 ngày)" ||
+              temporaryExpiryFilter === "Đã hết hạn")
           }
           onClick={() => {
             setStatusFilter("Tạm trú");
             setTemporaryExpiryFilter(
-              temporaryExpiryFilter === "Đã hết hạn" ? "Sắp hết hạn (< 30 ngày)" : "Đã hết hạn"
+              temporaryExpiryFilter === "Đã hết hạn"
+                ? "Khẩn (≤ 15 ngày)"
+                : temporaryExpiryFilter === "Khẩn (≤ 15 ngày)"
+                  ? "Sắp hết hạn (< 30 ngày)"
+                  : "Đã hết hạn"
             );
             setCurrentPage(1);
           }}
@@ -1848,6 +1859,21 @@ export default function CitizenManagement({
                 }`}
               >
                 Tạm trú ({formatVNNumber(tabCounts.tamTru)})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter("Tạm trú");
+                  setTemporaryExpiryFilter("Khẩn (≤ 15 ngày)");
+                  setCurrentPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md text-xs transition-colors cursor-pointer flex items-center gap-1 ${
+                  statusFilter === "Tạm trú" && temporaryExpiryFilter === "Khẩn (≤ 15 ngày)"
+                    ? "bg-orange-600 text-white font-semibold"
+                    : "text-orange-700 hover:bg-orange-50 font-semibold"
+                }`}
+              >
+                <span>Khẩn ≤15N ({formatVNNumber(tamTruUrgent15Count)})</span>
               </button>
               <button
                 type="button"
@@ -2001,6 +2027,7 @@ export default function CitizenManagement({
                   }}
                   options={[
                     { value: "Tất cả", label: `Thời hạn tạm trú: Tất cả (${formatVNNumber(tabCounts.tamTru)})` },
+                    { value: "Khẩn (≤ 15 ngày)", label: `Khẩn ≤ 15 ngày — Luật Cư trú (${formatVNNumber(tamTruUrgent15Count)})` },
                     { value: "Sắp hết hạn (< 30 ngày)", label: `Sắp hết hạn < 30 ngày (${formatVNNumber(tamTruExpiringSoonCount)})` },
                     { value: "Đã hết hạn", label: `Đã hết hạn tạm trú (${formatVNNumber(tamTruExpiredCount)})` },
                     { value: "Còn hạn dài", label: `Còn hạn dài (${formatVNNumber(Math.max(0, tabCounts.tamTru - tamTruExpiringSoonCount - tamTruExpiredCount))})` },
@@ -2072,17 +2099,36 @@ export default function CitizenManagement({
                 <h4 className="font-bold text-amber-950 text-xs">
                   Cảnh báo Quản lý Cư trú: Cư dân Tạm trú Sắp hết hạn &amp; Quá hạn
                 </h4>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-orange-100 text-orange-900 border border-orange-300">
+                  Khẩn ≤ 15 ngày (Điều 28 Luật Cư trú)
+                </span>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white text-amber-900 border border-amber-200">
-                  Trước 01 tháng (30 ngày)
+                  Theo dõi &lt; 30 ngày
                 </span>
               </div>
               <p className="text-xs text-amber-900/90 mt-1 leading-relaxed">
-                Phát hiện <strong className="text-amber-950 font-bold">{tamTruExpiringSoonCount} nhân khẩu</strong> sắp hết hạn tạm trú trong vòng 30 ngày tới và <strong className="text-rose-700 font-bold">{tamTruExpiredCount} nhân khẩu</strong> đã hết hạn. Đề nghị cán bộ rà soát, thông báo cho chủ cơ sở lưu trú / nhà trọ và người tạm trú nộp hồ sơ gia hạn theo quy định Luật Cư trú.
+                Phát hiện <strong className="text-orange-800 font-bold">{tamTruUrgent15Count} nhân khẩu khẩn ≤ 15 ngày</strong> (trong tổng <strong className="text-amber-950 font-bold">{tamTruExpiringSoonCount} nhân khẩu</strong> sắp hết hạn 30 ngày) và <strong className="text-rose-700 font-bold">{tamTruExpiredCount} nhân khẩu</strong> đã hết hạn. Đề nghị cán bộ rà soát, thông báo ngay cho chủ nhà trọ và người tạm trú gia hạn theo Điều 28 Luật Cư trú 2020.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setTemporaryExpiryFilter("Khẩn (≤ 15 ngày)");
+                setCurrentPage(1);
+              }}
+              className={`flex-1 sm:flex-none h-8 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${temporaryExpiryFilter === "Khẩn (≤ 15 ngày)"
+                  ? "bg-orange-700 text-white"
+                  : "bg-white hover:bg-orange-50 text-orange-900 border border-orange-300"
+                }`}
+            >
+              <span>Khẩn ≤ 15 ngày</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-orange-600 text-white">
+                {tamTruUrgent15Count}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => {

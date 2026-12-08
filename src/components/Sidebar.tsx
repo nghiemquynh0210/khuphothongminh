@@ -21,12 +21,22 @@ import {
   CalendarCheck,
   PanelLeftClose,
   PanelLeftOpen,
+  RefreshCw,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { AnimateUIProvider } from "@animate-ui/react/provider";
 import { spring } from "@animate-ui/react/utils/motion";
 import { ActiveTab } from "../types";
 import { Link, getDashboardExtensionPath } from "../routes";
+import {
+  APP_CURRENT_VERSION,
+  checkForAppUpdates,
+  formatAppChannelLabel,
+  getAppUpdateState,
+  getNativeRuntimeVersionInfo,
+  subscribeAppUpdate,
+  type AppUpdateUiState,
+} from "../utils/appUpdater";
 
 const MotionLink = motion.create(Link);
 
@@ -73,6 +83,34 @@ export default function Sidebar({
   residentPermissions,
 }: SidebarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [appVersionInfo, setAppVersionInfo] = useState<{
+    version: string;
+    channelLabel: string;
+  }>({
+    version: APP_CURRENT_VERSION,
+    channelLabel: "Web",
+  });
+  const [updateState, setUpdateState] = useState<AppUpdateUiState>(() =>
+    getAppUpdateState()
+  );
+
+  useEffect(() => {
+    let active = true;
+    void getNativeRuntimeVersionInfo()
+      .then((info) => {
+        if (!active) return;
+        setAppVersionInfo({
+          version: info.bundleVersion || info.nativeVersion || APP_CURRENT_VERSION,
+          channelLabel: formatAppChannelLabel(info.channel, info.platform),
+        });
+      })
+      .catch(() => {});
+    const unsub = subscribeAppUpdate(setUpdateState);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   // Close mobile drawer when expanding to desktop (>= 1024px)
   useEffect(() => {
@@ -313,8 +351,8 @@ export default function Sidebar({
           })}
         </nav>
 
-        {/* User Profile at Bottom */}
-        <div className="p-2.5 border-t border-slate-800/80 shrink-0">
+        {/* User Profile & App Version Footer at Bottom */}
+        <div className="p-2.5 border-t border-slate-800/80 shrink-0 space-y-2">
           <div className={`flex items-center ${showLabels ? "justify-between gap-2" : "justify-center"}`}>
             <div className="flex items-center gap-2.5 min-w-0">
               {currentUser?.role === "canbo" ? (
@@ -361,6 +399,35 @@ export default function Sidebar({
                 <LogOut size={15} />
               </button>
             )}
+          </div>
+
+          <div
+            className={`pt-1.5 border-t border-slate-800/70 flex items-center ${
+              showLabels ? "justify-between gap-2 px-1" : "justify-center"
+            }`}
+          >
+            {showLabels && (
+              <span
+                className="text-[11px] font-mono text-slate-400 truncate"
+                title={`Phiên bản ứng dụng v${appVersionInfo.version} • Kênh ${appVersionInfo.channelLabel}`}
+              >
+                v{appVersionInfo.version} • {appVersionInfo.channelLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={updateState.status === "checking"}
+              onClick={() => void checkForAppUpdates({ manual: true })}
+              aria-label="Kiểm tra cập nhật ứng dụng"
+              title="Kiểm tra cập nhật ứng dụng"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw
+                size={12}
+                className={updateState.status === "checking" ? "animate-spin text-emerald-400" : "text-emerald-400"}
+              />
+              {showLabels && <span>Cập nhật</span>}
+            </button>
           </div>
         </div>
       </aside>

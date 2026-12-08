@@ -45,7 +45,8 @@ import {
   Loader2,
   BellRing,
   Link2,
-  ExternalLink
+  ExternalLink,
+  Smartphone
 } from "lucide-react";
 import { Resident, ActiveTab, AdministrativeForm, LandingConfig, LocalNews } from "../types";
 import { getNewsDetailPath, getNewsEditPath, getResidentDetailPath, navigate } from "../routes";
@@ -57,6 +58,15 @@ import { EmptyState } from "./ui/EmptyState";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 import { AREA_SCOPES_KEY, loadPortalSetting, savePortalSetting } from "../utils/supabaseSync";
 import { loadAuditLogsFromCloud, recordAuditLog } from "../utils/auditLogger";
+import {
+  APP_CURRENT_VERSION,
+  checkForAppUpdates,
+  formatAppChannelLabel,
+  getAppUpdateState,
+  getNativeRuntimeVersionInfo,
+  subscribeAppUpdate,
+  type AppUpdateUiState,
+} from "../utils/appUpdater";
 import { DEFAULT_LANDING_CONFIG } from "./landing/landingConstants";
 import { PortalConfigSettings } from "./settings/PortalConfigSettings";
 import { ZaloOaNotificationHub } from "./settings/ZaloOaNotificationHub";
@@ -306,6 +316,39 @@ export default function SettingsAndPermissions({
   const [localLandingConfig, setLocalLandingConfig] = useState<LandingConfig>(
     landingConfig || DEFAULT_LANDING_CONFIG
   );
+  const [appRuntimeInfo, setAppRuntimeInfo] = useState<{
+    version: string;
+    channelLabel: string;
+    platform: string;
+    versionCode?: number;
+  }>({
+    version: APP_CURRENT_VERSION,
+    channelLabel: "Web",
+    platform: "web",
+  });
+  const [appUpdateState, setAppUpdateState] = useState<AppUpdateUiState>(() =>
+    getAppUpdateState()
+  );
+
+  useEffect(() => {
+    let active = true;
+    void getNativeRuntimeVersionInfo()
+      .then((info) => {
+        if (!active) return;
+        setAppRuntimeInfo({
+          version: info.bundleVersion || info.nativeVersion || APP_CURRENT_VERSION,
+          channelLabel: formatAppChannelLabel(info.channel, info.platform),
+          platform: info.platform,
+          versionCode: info.versionCode,
+        });
+      })
+      .catch(() => {});
+    const unsub = subscribeAppUpdate(setAppUpdateState);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
 
   // Persistent Resident Permissions (synced to Supabase portal_settings)
   const [persistedPermissions, setPersistedPermissions] = useState<Record<string, boolean>>(() => {
@@ -2221,6 +2264,61 @@ export default function SettingsAndPermissions({
           </div>
         </div>
       )}
+
+      {/* Phiên bản Ứng dụng & Trình Kiểm tra Cập nhật Thủ công */}
+      <section
+        aria-label="Phiên bản ứng dụng và kiểm tra cập nhật"
+        className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+            <Smartphone size={18} />
+          </div>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
+                Phiên bản Ứng dụng &amp; Kênh cập nhật
+              </h4>
+              <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] font-mono font-bold text-slate-800">
+                v{appRuntimeInfo.version} • {appRuntimeInfo.channelLabel}
+                {appRuntimeInfo.versionCode ? ` (build ${appRuntimeInfo.versionCode})` : ""}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">
+              {appUpdateState.status === "checking"
+                ? "Đang đối chiếu phiên bản mới nhất từ máy chủ phát hành..."
+                : appUpdateState.status === "up_to_date"
+                  ? `Ứng dụng đang ở phiên bản mới nhất v${appUpdateState.currentVersion} (${formatAppChannelLabel(appUpdateState.channel)}).`
+                  : appUpdateState.status === "available"
+                    ? `Phát hiện bản cập nhật mới v${
+                        appUpdateState.info.action === "ota_update"
+                          ? appUpdateState.info.latestBundleVersion
+                          : appUpdateState.info.latestNativeVersion
+                      } — sẵn sàng cài đặt.`
+                    : appUpdateState.status === "error"
+                      ? appUpdateState.message
+                      : "Hỗ trợ cập nhật nóng OTA và kiểm tra phiên bản mới cho Web, Android Play Store, APK nội bộ và iOS App."}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={appUpdateState.status === "checking"}
+          onClick={() => void checkForAppUpdates({ manual: true })}
+          className="h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+        >
+          <RefreshCw
+            size={13}
+            className={appUpdateState.status === "checking" ? "animate-spin" : ""}
+          />
+          <span>
+            {appUpdateState.status === "checking"
+              ? "Đang kiểm tra..."
+              : "Kiểm tra cập nhật ứng dụng"}
+          </span>
+        </button>
+      </section>
     </div>
   );
 }

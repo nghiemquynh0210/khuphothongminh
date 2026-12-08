@@ -32,13 +32,14 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
-import * as XLSX from "xlsx";
 import {
   AdministrativeForm,
   Business,
+  CommunityEvent,
   FieldReport,
   FundContribution,
   FundExpenditure,
@@ -46,6 +47,7 @@ import {
   Resident,
   ScheduleEvent,
   TaskItem,
+  WelfareRecipient,
 } from "../types";
 import { initialAdministrativeForms } from "../mockForms";
 import {
@@ -59,7 +61,10 @@ import {
   formatDecimalVN,
   isEnterpriseRecord,
   maskCccd,
+  sanitizeSpreadsheetCell,
 } from "../utils/kp3Utils";
+import { downloadOfficialDocx } from "../utils/docxExport";
+import { computeOperationalAlerts } from "../utils/operationalAlerts";
 import { getEffectiveResidencyStatus } from "../utils/residencyClassifier";
 import { normalizeSearchVietnamese } from "../utils/specialSupervisionUtils";
 import { recordAuditLog } from "../utils/auditLogger";
@@ -88,6 +93,9 @@ interface DashboardProps {
   schedules?: ScheduleEvent[];
   fundContributions?: FundContribution[];
   fundExpenditures?: FundExpenditure[];
+  welfareRecipients?: WelfareRecipient[];
+  communityEvents?: CommunityEvent[];
+  pendingAccountsCount?: number;
   welfareCount?: number;
   setActiveTab: (tab: any) => void;
   currentUser?: {
@@ -111,6 +119,9 @@ export default function Dashboard({
   schedules = [],
   fundContributions = [],
   fundExpenditures = [],
+  welfareRecipients = [],
+  communityEvents = [],
+  pendingAccountsCount = 0,
   welfareCount = 0,
   setActiveTab,
   currentUser,
@@ -118,6 +129,19 @@ export default function Dashboard({
 }: DashboardProps) {
   const isStaff = currentUser?.role === "canbo";
   const [showWordReportModal, setShowWordReportModal] = useState(false);
+
+  const operationalAlerts = useMemo(
+    () =>
+      computeOperationalAlerts({
+        residents,
+        businesses,
+        reports,
+        tasks,
+        schedules,
+        pendingAccountsCount,
+      }),
+    [residents, businesses, reports, tasks, schedules, pendingAccountsCount]
+  );
 
   const metrics = useMemo(() => {
     const totalRes = (residents || []).length;
@@ -398,23 +422,27 @@ export default function Dashboard({
     }
   };
 
+  const navigateToTargetPath = (targetPath: string, tab: any) => {
+    window.history.pushState({}, "", targetPath);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    window.dispatchEvent(new CustomEvent("app:navigate", { detail: { path: targetPath } }));
+    setActiveTab(tab);
+  };
+
   const navigateResidentsWithFilter = (query: string) => {
     const targetUrl = query ? `/dashboard/residents?${query}` : "/dashboard/residents";
-    window.history.pushState({}, "", targetUrl);
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    window.dispatchEvent(new CustomEvent("app:navigate", { detail: { path: targetUrl } }));
-    setActiveTab("residents");
+    navigateToTargetPath(targetUrl, "residents");
   };
 
   const navigateHouseholdsWithFilter = (query: string) => {
     const targetUrl = query ? `/dashboard/households?${query}` : "/dashboard/households";
-    window.history.pushState({}, "", targetUrl);
-    window.dispatchEvent(new PopStateEvent("popstate"));
-    window.dispatchEvent(new CustomEvent("app:navigate", { detail: { path: targetUrl } }));
-    setActiveTab("households");
+    navigateToTargetPath(targetUrl, "households");
   };
 
-  const handleExportBriefingReport = () => {
+  const handleExportBriefingReport = async () => {
+    const XLSX = await import("xlsx");
+    const sanitizeAoa = (rows: unknown[][]) =>
+      rows.map((row) => row.map((cell) => sanitizeSpreadsheetCell(cell)));
     const now = new Date();
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(
       now.getDate()
@@ -461,31 +489,39 @@ export default function Dashboard({
         `${metrics.independentTempHouseholdsCount} hộ thuê nhà độc lập • ${metrics.hostelTempHouseholdsCount} điểm nhà trọ`,
       ],
       [
-        "3. Cảnh báo Hạn Tạm trú",
+        "3. Cảnh báo Hạn Tạm trú & SLA",
         "Tạm trú đã quá hạn",
-        metrics.expiredTamTruCount,
+        operationalAlerts.expiredTempCount,
         "người",
         "Phối hợp CSKV rà soát lưu trú ngay",
       ],
       [
-        "3. Cảnh báo Hạn Tạm trú",
+        "3. Cảnh báo Hạn Tạm trú & SLA",
+        "Tạm trú khẩn cấp (≤ 15 ngày)",
+        operationalAlerts.urgent15TempCount,
+        "người",
+        "Nhắc gia hạn khẩn theo Điều 28 Luật Cư trú",
+      ],
+      [
+        "3. Cảnh báo Hạn Tạm trú & SLA",
         "Tạm trú sắp hết hạn (≤ 30 ngày)",
-        metrics.expiringTamTruCount,
+        operationalAlerts.expiring30TempCount,
         "người",
         `Thuộc ${metrics.alertTempHouseholdsCount} hộ tạm trú cần nhắc gia hạn`,
       ],
-      ["3. Cảnh báo Hạn Tạm trú", "Tạm trú còn hạn an toàn", safeRemainTemp, "người", "Đang quản lý hợp lệ"],
+      ["3. Cảnh báo Hạn Tạm trú & SLA", "Tạm trú còn hạn an toàn", safeRemainTemp, "người", "Đang quản lý hợp lệ"],
       ["4. Kinh tế & Nhà trọ", "Doanh nghiệp TNHH / Cổ phần", metrics.enterprisesCount, "doanh nghiệp", "Có mã số thuế pháp nhân"],
       ["4. Kinh tế & Nhà trọ", "Hộ kinh doanh cá thể tại chỗ", metrics.establishmentsCount, "cơ sở", "Thương mại & dịch vụ"],
       ["4. Kinh tế & Nhà trọ", "Cơ sở nhà trọ lưu trú", metrics.hostelsCount, "cơ sở", `${metrics.roomsCount} phòng cho thuê`],
-      ["5. Phản ánh 1022 & Nhiệm vụ", "Phản ánh đang chờ / đang xử lý", metrics.pendingReportsCount, "hồ sơ", `${metrics.newReportsCount} mới • ${metrics.inProgressReportsCount} đang xử lý`],
-      ["5. Phản ánh 1022 & Nhiệm vụ", "Nhiệm vụ đang triển khai", metrics.openTasksCount, "đầu việc", `${metrics.urgentTasksCount} việc khẩn cấp / cao`],
+      ["4. Kinh tế & Nhà trọ", "Cơ sở cần rà soát PCCC / >180 ngày", operationalAlerts.pcccTotalAlertCount, "cơ sở", `${operationalAlerts.pcccNotCertifiedCount} chưa đạt • ${operationalAlerts.pcccOverdue180dCount} quá hạn tái kiểm`],
+      ["5. Phản ánh 1022 & Nhiệm vụ", "Phản ánh đang mở / quá hạn SLA", metrics.pendingReportsCount, "hồ sơ", `${operationalAlerts.overdueReportsCount} quá hạn SLA • ${metrics.newReportsCount} mới • ${metrics.inProgressReportsCount} đang xử lý`],
+      ["5. Phản ánh 1022 & Nhiệm vụ", "Nhiệm vụ đang mở / quá hạn", metrics.openTasksCount, "đầu việc", `${operationalAlerts.overdueTasksCount} quá hạn deadline • ${metrics.urgentTasksCount} việc khẩn/cao`],
       ["6. An sinh & Tài chính", "Hồ sơ đối tượng An sinh xã hội", welfareCount, "hồ sơ", "Người có công & Bảo trợ XH"],
       ["6. An sinh & Tài chính", "Tồn Quỹ Khu phố hiện hành", metrics.netFundBalance, "VNĐ", `Thu: ${formatVNNumber(metrics.totalFundCollected)}đ • Chi: ${formatVNNumber(metrics.totalFundSpent)}đ`],
     ];
 
     const wb = XLSX.utils.book_new();
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+    const wsSummary = XLSX.utils.aoa_to_sheet(sanitizeAoa(summaryRows));
     wsSummary["!cols"] = [{ wch: 28 }, { wch: 34 }, { wch: 16 }, { wch: 14 }, { wch: 44 }];
     XLSX.utils.book_append_sheet(wb, wsSummary, "Giao_Ban_Tong_Hop");
 
@@ -501,7 +537,7 @@ export default function Dashboard({
         r.reportedAt,
       ]),
     ];
-    const wsReports = XLSX.utils.aoa_to_sheet(openReportRows);
+    const wsReports = XLSX.utils.aoa_to_sheet(sanitizeAoa(openReportRows));
     wsReports["!cols"] = [{ wch: 16 }, { wch: 36 }, { wch: 20 }, { wch: 28 }, { wch: 14 }, { wch: 16 }, { wch: 20 }];
     XLSX.utils.book_append_sheet(wb, wsReports, "Phan_Anh_1022_Mo");
 
@@ -517,7 +553,7 @@ export default function Dashboard({
         t.status,
       ]),
     ];
-    const wsTasks = XLSX.utils.aoa_to_sheet(openTaskRows);
+    const wsTasks = XLSX.utils.aoa_to_sheet(sanitizeAoa(openTaskRows));
     wsTasks["!cols"] = [{ wch: 36 }, { wch: 24 }, { wch: 22 }, { wch: 14 }, { wch: 12 }, { wch: 16 }, { wch: 16 }];
     XLSX.utils.book_append_sheet(wb, wsTasks, "Nhiem_Vu_Dang_Mo");
 
@@ -537,22 +573,22 @@ export default function Dashboard({
     setDashboardToast(`Đã xuất tệp "${fileName}" và ghi nhật ký kiểm toán thành công.`);
   };
 
-  const handleQuickDownloadForm = (formId: string) => {
+  const handleQuickDownloadForm = async (formId: string) => {
     const form = forms.find((f) => f.id === formId);
     if (!form) return;
-    const filename = `${form.code.replace(/[^a-zA-Z0-9]/g, "_")}_${form.title.replace(/[^a-zA-Z0-9]/g, "_")}.doc`;
-    const blob = new Blob([`\uFEFF${form.templateContent}`], {
-      type: "application/msword;charset=utf-8",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setDashboardToast(`Đã tải biểu mẫu "${form.code} - ${form.title}" (.DOC).`);
+    const safeFileName = `${form.code.replace(/[^a-zA-Z0-9]/g, "_")}_${form.title
+      .replace(/[^a-zA-Z0-9\u00C0-\u1EF9]/g, "_")
+      .slice(0, 40)}.docx`;
+    await downloadOfficialDocx(
+      {
+        title: form.title,
+        subTitle: `Mã biểu mẫu: ${form.code} • ${form.category}`,
+        rawContent: form.templateContent,
+        documentNumber: `Mã mẫu: ${form.code}`,
+      },
+      safeFileName
+    );
+    setDashboardToast(`Đã tải biểu mẫu chuẩn Nghị định 30 "${form.code} - ${form.title}" (.DOCX).`);
   };
 
   const dashboardFormCategories = [
@@ -644,7 +680,7 @@ export default function Dashboard({
             value={forms.length}
             icon={FileText}
             color="blue"
-            subtext="Word (.DOC) & In trực tiếp"
+            subtext="Word (.DOCX) & In trực tiếp"
             subtextRight="Mở biểu mẫu →"
             onClick={() => navigateToTab("forms")}
           />
@@ -760,8 +796,8 @@ export default function Dashboard({
                   <Button variant="secondary" size="sm" leftIcon={<Eye size={14} />} onClick={() => setDashboardPreviewForm(form)}>
                     Xem mẫu
                   </Button>
-                  <Button variant="emerald" size="sm" leftIcon={<Download size={14} />} onClick={() => handleQuickDownloadForm(form.id)}>
-                    Tải .DOC
+                  <Button variant="emerald" size="sm" leftIcon={<Download size={14} />} onClick={() => void handleQuickDownloadForm(form.id)}>
+                    Tải .DOCX
                   </Button>
                 </div>
               </div>
@@ -804,9 +840,9 @@ export default function Dashboard({
                     variant="emerald"
                     size="sm"
                     leftIcon={<Download size={14} />}
-                    onClick={() => handleQuickDownloadForm(dashboardPreviewForm.id)}
+                    onClick={() => void handleQuickDownloadForm(dashboardPreviewForm.id)}
                   >
-                    Tải file Word (.DOC)
+                    Tải file Word (.DOCX)
                   </Button>
                 )}
                 <Button variant="secondary" size="sm" onClick={() => setDashboardPreviewForm(null)}>
@@ -844,15 +880,17 @@ export default function Dashboard({
         urgentCount={metrics.urgentTasksCount + metrics.urgentReportsCount}
         pendingReportsCount={metrics.pendingReportsCount}
         openTasksCount={metrics.openTasksCount}
-        expiredTempCount={metrics.expiredTamTruCount}
-        expiringTempCount={metrics.expiringTamTruCount}
-        pcccWarningCount={metrics.pcccNeedAttentionCount}
+        expiredTempCount={operationalAlerts.expiredTempCount}
+        expiringTempCount={operationalAlerts.expiring30TempCount}
+        pcccWarningCount={operationalAlerts.pcccTotalAlertCount}
+        operationalAlerts={operationalAlerts}
         fundBalance={metrics.netFundBalance}
         topTasks={metrics.openTasks || []}
         openReports={metrics.pendingReports || []}
         onNavigateTab={(tab) => navigateToTab(tab)}
+        onNavigatePath={(path, tab) => navigateToTargetPath(path, tab)}
         onOpenWordReport={() => setShowWordReportModal(true)}
-        onExportExcelReport={handleExportBriefingReport}
+        onExportExcelReport={() => void handleExportBriefingReport()}
         onOpenQuickCommand={onOpenQuickCommand}
       />
 
@@ -1127,23 +1165,38 @@ export default function Dashboard({
           </div>
         </section>
 
-        {/* Cột Phải (5 cols): Cảnh báo Điều hành (Chỉ giữ màu đỏ/cam cho cảnh báo thực sự) */}
+        {/* Cột Phải (5 cols): Trung tâm Cảnh báo Nghiệp vụ & SLA (Real-time Operational Alert Center) */}
         <section
           aria-labelledby="priority-alerts-heading"
+          data-testid="smart-sla-alert-center"
           className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between gap-3"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <h2 id="priority-alerts-heading" className="text-sm sm:text-base font-bold text-slate-900">
-              Cảnh báo &amp; Trọng tâm Hôm nay
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert size={17} className="text-rose-600 shrink-0" />
+              <h2 id="priority-alerts-heading" className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                Trung tâm Cảnh báo Nghiệp vụ &amp; SLA
+              </h2>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {operationalAlerts.totalCriticalCount > 0 ? (
+                <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold tabular-nums">
+                  {formatVNNumber(operationalAlerts.totalCriticalCount)} khẩn cấp
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1">
+                  <CheckCircle2 size={11} /> Ổn định SLA
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
-            {/* Cảnh báo 1: Đã quá hạn tạm trú */}
+            {/* 1. Tạm trú đã quá hạn & Khẩn <= 15 ngày */}
             <button
               type="button"
-              onClick={() => navigateResidentsWithFilter("expiry=expired")}
-              className="w-full px-3.5 py-3 hover:bg-rose-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              onClick={() => navigateToTargetPath("/dashboard/residents?expiry=expired", "residents")}
+              className="w-full px-3.5 py-2.5 hover:bg-rose-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/80 flex items-center justify-center shrink-0">
@@ -1151,19 +1204,20 @@ export default function Dashboard({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900">
-                    Quá hạn tạm trú: <span className="text-rose-700">{formatVNNumber(metrics.expiredTamTruCount)} người</span>
+                    Tạm trú quá hạn: <span className="text-rose-700">{formatVNNumber(operationalAlerts.expiredTempCount)} người</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">Cần phối hợp rà soát lưu trú</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Phối hợp CSKV &amp; chủ trọ xác minh cư trú thực tế
+                  </p>
                 </div>
               </div>
               <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {/* Cảnh báo 2: Sắp hết hạn tạm trú <= 30 ngày */}
             <button
               type="button"
-              onClick={() => navigateResidentsWithFilter("expiry=expiring")}
-              className="w-full px-3.5 py-3 hover:bg-amber-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              onClick={() => navigateToTargetPath("/dashboard/residents?expiry=urgent15", "residents")}
+              className="w-full px-3.5 py-2.5 hover:bg-amber-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center shrink-0">
@@ -1171,61 +1225,149 @@ export default function Dashboard({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900">
-                    Sắp hết hạn ≤ 30 ngày: <span className="text-amber-700">{formatVNNumber(metrics.expiringTamTruCount)} người</span>
+                    Sắp hết hạn ≤ 15 ngày: <span className="text-amber-700">{formatVNNumber(operationalAlerts.urgent15TempCount)} người</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Thuộc {formatVNNumber(metrics.alertTempHouseholdsCount)} hộ tạm trú cần nhắc hạn
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Tổng ≤30 ngày: {formatVNNumber(operationalAlerts.expiring30TempCount)} người ({formatVNNumber(metrics.alertTempHouseholdsCount)} hộ)
                   </p>
                 </div>
               </div>
               <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {/* Cảnh báo 3: PCCC & Nhà trọ */}
+            {/* 2. Phản ánh 1022 quá hạn SLA (>48h chưa xử lý / >7 ngày chưa đóng) */}
             <button
               type="button"
-              onClick={() => navigateToTab("businesses")}
-              className="w-full px-3.5 py-3 hover:bg-slate-50 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              onClick={() => navigateToTargetPath("/dashboard/reports?sla=overdue", "reports")}
+              className="w-full px-3.5 py-2.5 hover:bg-rose-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-slate-50 text-slate-600 border border-slate-200/80 flex items-center justify-center shrink-0">
+                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                  operationalAlerts.overdueReportsCount > 0
+                    ? "bg-rose-50 text-rose-700 border-rose-200/80"
+                    : "bg-slate-50 text-slate-600 border-slate-200/80"
+                }`}>
+                  <MessageSquare size={15} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">
+                    Phản ánh 1022 quá hạn SLA:{" "}
+                    <span className={operationalAlerts.overdueReportsCount > 0 ? "text-rose-700" : "text-emerald-700"}>
+                      {operationalAlerts.overdueReportsCount} hồ sơ
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    &gt;48h chưa xử lý: {operationalAlerts.unacceptedOver48hReportsCount} • &gt;7 ngày chưa đóng: {operationalAlerts.unresolvedOver7dReportsCount}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
+            {/* 3. Nhiệm vụ quá hạn deadline & Lịch công tác 24h tới */}
+            <button
+              type="button"
+              onClick={() =>
+                navigateToTargetPath(
+                  operationalAlerts.overdueTasksCount > 0
+                    ? "/dashboard/tasks?filter=overdue"
+                    : "/dashboard/tasks?subtab=schedules",
+                  "tasks"
+                )
+              }
+              className="w-full px-3.5 py-2.5 hover:bg-indigo-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                  operationalAlerts.overdueTasksCount > 0
+                    ? "bg-rose-50 text-rose-700 border-rose-200/80"
+                    : "bg-indigo-50 text-indigo-700 border-indigo-200/80"
+                }`}>
+                  <Calendar size={15} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900">
+                    Nhiệm vụ trễ hạn: <span className={operationalAlerts.overdueTasksCount > 0 ? "text-rose-700" : "text-slate-800"}>{operationalAlerts.overdueTasksCount}</span> • Lịch họp 24h:{" "}
+                    <span className="text-indigo-700">{operationalAlerts.upcomingSchedules24hCount}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Theo dõi deadline tổ tự quản và lịch giao ban trong 24 giờ tới
+                  </p>
+                </div>
+              </div>
+              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
+            {/* 4. Cơ sở nhà trọ / PCCC quá hạn tái kiểm >180 ngày hoặc chưa đạt */}
+            <button
+              type="button"
+              onClick={() => navigateToTargetPath("/dashboard/businesses?tab=pccc", "businesses")}
+              className="w-full px-3.5 py-2.5 hover:bg-orange-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
+                  operationalAlerts.pcccTotalAlertCount > 0
+                    ? "bg-orange-50 text-orange-700 border-orange-200/80"
+                    : "bg-slate-50 text-slate-600 border-slate-200/80"
+                }`}>
                   <Flame size={15} />
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900">
-                    Mạng lưới nhà trọ: {formatVNNumber(metrics.hostelsCount)} cơ sở ({formatVNNumber(metrics.roomsCount)} phòng)
+                    PCCC cần rà soát: <span className={operationalAlerts.pcccTotalAlertCount > 0 ? "text-orange-700" : "text-emerald-700"}>{formatVNNumber(operationalAlerts.pcccTotalAlertCount)} cơ sở</span>
                   </div>
                   <p className="text-[11px] text-slate-500 truncate">
-                    {metrics.pcccNeedAttentionCount > 0
-                      ? `${metrics.pcccNeedAttentionCount} cơ sở cần rà soát hồ sơ PCCC`
-                      : `Đang quản lý ${metrics.enterprisesCount + metrics.establishmentsCount} cơ sở & doanh nghiệp`}
+                    Chưa đạt: {operationalAlerts.pcccNotCertifiedCount} • Tái kiểm &gt;180 ngày: {operationalAlerts.pcccOverdue180dCount} ({metrics.hostelsCount} trọ)
                   </p>
                 </div>
               </div>
               <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
             </button>
 
-            {/* Cảnh báo 4: Tồn Quỹ Khu phố minh bạch */}
-            <button
-              type="button"
-              onClick={() => navigateToTab("finance")}
-              className="w-full px-3.5 py-3 hover:bg-slate-50 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-emerald-50/80 text-emerald-700 border border-emerald-200/70 flex items-center justify-center shrink-0">
-                  <Coins size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    Tồn Quỹ Khu phố: {formatVNNumber(metrics.netFundBalance)}đ
+            {/* 5. Tài khoản chờ phê duyệt (nếu có) hoặc Tồn Quỹ Khu phố */}
+            {operationalAlerts.pendingAccountsCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => navigateToTargetPath("/dashboard/settings?subtab=approvals", "settings")}
+                className="w-full px-3.5 py-2.5 hover:bg-amber-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center shrink-0">
+                    <UserCheck size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900">
+                      Tài khoản chờ phê duyệt: <span className="text-amber-700">{operationalAlerts.pendingAccountsCount} yêu cầu</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Duyệt tài khoản cán bộ / cư dân mới • Tồn Quỹ: {formatVNNumber(metrics.netFundBalance)}đ
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Thu {formatVNNumber(metrics.totalFundCollected)}đ • Chi {formatVNNumber(metrics.totalFundSpent)}đ
-                  </p>
                 </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
+                <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigateToTab("finance")}
+                className="w-full px-3.5 py-2.5 hover:bg-slate-50 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-emerald-50/80 text-emerald-700 border border-emerald-200/70 flex items-center justify-center shrink-0">
+                    <Coins size={15} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900">
+                      Tồn Quỹ Khu phố: {formatVNNumber(metrics.netFundBalance)}đ
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Thu {formatVNNumber(metrics.totalFundCollected)}đ • Chi {formatVNNumber(metrics.totalFundSpent)}đ
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+              </button>
+            )}
           </div>
         </section>
       </div>
@@ -1574,6 +1716,8 @@ export default function Dashboard({
         schedules={schedules}
         fundContributions={fundContributions}
         fundExpenditures={fundExpenditures}
+        welfareRecipients={welfareRecipients}
+        communityEvents={communityEvents}
         welfareCount={welfareCount}
         actorName={currentUser?.fullName}
       />

@@ -22,6 +22,7 @@ import { loadPortalSetting, savePortalSetting } from "../../utils/supabaseSync";
 import { getStaffAuthHeaders, uploadReportImages } from "../../utils/imageUpload";
 import { extractTimemarkFromImage } from "../../utils/timemarkParser";
 import { recordAuditLog } from "../../utils/auditLogger";
+import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
 
 export type PatrolResultStatus =
   | "An toàn ổn định"
@@ -283,7 +284,7 @@ export function SecurityPatrolLogTab({
       "Tọa độ GPS": l.lat && l.lng ? `${l.lat}, ${l.lng}` : "",
       "Hồ sơ 1022 liên kết": l.linkedReportId || "",
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "SoTrucTuanTra_ANTT");
     const fileName = `So_Tuan_Tra_ANTT_KP3_${new Date().toISOString().slice(0, 10)}.xlsx`;

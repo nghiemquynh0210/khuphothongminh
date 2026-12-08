@@ -545,7 +545,7 @@ async function verifyApprovedCallerOrCron(
   }
 
   const accessToken = authHeader.slice(7).trim();
-  let userRes: Response | null = null;
+  let userRes: Response;
   try {
     userRes = await fetchWithTimeout(
       `${supabaseUrl}/auth/v1/user`,
@@ -1541,8 +1541,8 @@ export default async function notificationsHandler(req: any, res: any) {
             : zaloUid;
 
           // Ưu tiên tên đã lưu trong danh bạ 347+ followers để tránh độ trễ mạng/chặn IP khi gọi getprofile từ serverless
-          let resolvedDisplayName = prev?.displayName || "";
-          let resolvedAvatar = "";
+          const resolvedDisplayName = prev?.displayName || "";
+          const resolvedAvatar = "";
           let activeToken = "";
           if (savedCfg) {
             activeToken = await refreshZaloAccessTokenIfNeeded(

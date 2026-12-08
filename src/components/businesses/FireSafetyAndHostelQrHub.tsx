@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import * as XLSX from "xlsx";
 import {
   AlertTriangle,
   Bed,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileSpreadsheet,
   Flame,
@@ -18,6 +18,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  ShieldQuestion,
   Trash2,
   UserPlus,
   X,
@@ -29,6 +30,88 @@ import { formatVNNumber } from "../../utils/numberFormat";
 import { recordAuditLog } from "../../utils/auditLogger";
 import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
 import { escapeHtml, sanitizeUrl } from "../../utils/sanitizeHtml";
+import { parseDateString } from "../../utils/householdRecognitionUtils";
+
+export type PcccUnifiedStatus = "Đạt" | "Chưa đạt" | "Chưa kiểm tra";
+
+export const PCCC_REINSPECTION_THRESHOLD_DAYS = 180;
+
+export interface PcccReinspectionStatus {
+  isOverdue: boolean;
+  daysSinceLastInspection: number | null;
+  lastInspectionDate: string | null;
+  latestResult: string | null;
+}
+
+/**
+ * Chuẩn hóa 3 trạng thái PCCC thống nhất trên toàn hệ thống:
+ * - true  -> "Đạt"
+ * - false -> "Chưa đạt"
+ * - undefined/null -> "Chưa kiểm tra"
+ */
+export function getBusinessPcccStatus(
+  business: Pick<Business, "safetyCertified">
+): PcccUnifiedStatus {
+  if (business.safetyCertified === true) return "Đạt";
+  if (business.safetyCertified === false) return "Chưa đạt";
+  return "Chưa kiểm tra";
+}
+
+export function getPcccStatusDisplayLabel(status: PcccUnifiedStatus): string {
+  if (status === "Đạt") return "Đạt chuẩn PCCC";
+  if (status === "Chưa đạt") return "Chưa đạt / Cần khắc phục";
+  return "Chưa kiểm tra";
+}
+
+/**
+ * Kiểm tra lịch sử kiểm tra PCCC định kỳ (cảnh báo khi lần kiểm tra gần nhất quá >180 ngày)
+ */
+export function getPcccReinspectionStatus(
+  business: Pick<Business, "inspections" | "safetyCertified">,
+  now: Date = new Date(),
+  thresholdDays: number = PCCC_REINSPECTION_THRESHOLD_DAYS
+): PcccReinspectionStatus {
+  const inspections = Array.isArray(business.inspections) ? business.inspections : [];
+  let latestDate: Date | null = null;
+  let latestRawDate: string | null = null;
+  let latestResult: string | null = null;
+
+  for (const log of inspections) {
+    if (!log?.date) continue;
+    const parsed = parseDateString(log.date);
+    if (!parsed) continue;
+    if (!latestDate || parsed.getTime() > latestDate.getTime()) {
+      latestDate = parsed;
+      latestRawDate = log.date;
+      latestResult = log.result || null;
+    }
+  }
+
+  if (!latestDate) {
+    return {
+      isOverdue: false,
+      daysSinceLastInspection: null,
+      lastInspectionDate: null,
+      latestResult: null,
+    };
+  }
+
+  const todayMidnight = new Date(now);
+  todayMidnight.setHours(0, 0, 0, 0);
+  const latestMidnight = new Date(latestDate);
+  latestMidnight.setHours(0, 0, 0, 0);
+
+  const diffDays = Math.floor(
+    (todayMidnight.getTime() - latestMidnight.getTime()) / (1000 * 60 * 60 * 24)
+  );
+
+  return {
+    isOverdue: diffDays > thresholdDays,
+    daysSinceLastInspection: diffDays,
+    lastInspectionDate: latestRawDate,
+    latestResult,
+  };
+}
 
 export interface PcccInfrastructurePoint {
   id: string;
@@ -124,7 +207,9 @@ export function FireSafetyAndHostelQrHub({
     } catch {}
     return DEFAULT_PCCC_POINTS;
   });
-  const [pcccFilter, setPcccFilter] = useState<"all" | "hostels" | "unpassed" | "passed">("all");
+  const [pcccFilter, setPcccFilter] = useState<
+    "all" | "hostels" | "failed" | "unchecked" | "overdue180" | "passed"
+  >("all");
   const [pcccSearch, setPcccSearch] = useState("");
   const [showAddPoint, setShowAddPoint] = useState(false);
   const [ptType, setPtType] = useState<PcccInfrastructurePoint["pointType"]>(
@@ -144,6 +229,7 @@ export function FireSafetyAndHostelQrHub({
   const [hostelSearch, setHostelSearch] = useState("");
   const [checkins, setCheckins] = useState<HostelCheckinSubmission[]>([]);
   const [isLoadingCheckins, setIsLoadingCheckins] = useState(false);
+  const [checkinError, setCheckinError] = useState<string | null>(null);
   const [copiedQrLink, setCopiedQrLink] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -176,6 +262,7 @@ export function FireSafetyAndHostelQrHub({
 
   const loadCheckins = useCallback(async () => {
     setIsLoadingCheckins(true);
+    setCheckinError(null);
     try {
       const authHeaders = await getStaffAuthHeaders();
       const res = await fetch("/api/notifications", {
@@ -184,11 +271,20 @@ export function FireSafetyAndHostelQrHub({
         body: JSON.stringify({ action: "list_hostel_checkins" }),
       });
       const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCheckinError(
+          data?.error ||
+            `Không thể tải danh sách tờ khai lưu trú QR (HTTP ${res.status}). Vui lòng kiểm tra phiên đăng nhập cán bộ.`
+        );
+        return;
+      }
       if (Array.isArray(data?.items)) {
         setCheckins(data.items);
       }
     } catch {
-      // ignore offline
+      setCheckinError(
+        "Không thể kết nối máy chủ để tải tờ khai lưu trú QR (có thể đang ngoại tuyến). Vui lòng thử bấm Làm mới sau."
+      );
     } finally {
       setIsLoadingCheckins(false);
     }
@@ -202,19 +298,40 @@ export function FireSafetyAndHostelQrHub({
 
   const pcccSummary = useMemo(() => {
     const total = businesses.length;
-    const passed = businesses.filter((b) => b.safetyCertified !== false).length;
-    const unpassed = total - passed;
+    let passed = 0;
+    let failed = 0;
+    let unchecked = 0;
+    let overdueReinspection = 0;
+    for (const b of businesses) {
+      const st = getBusinessPcccStatus(b);
+      if (st === "Đạt") passed++;
+      else if (st === "Chưa đạt") failed++;
+      else unchecked++;
+      if (getPcccReinspectionStatus(b).isOverdue) overdueReinspection++;
+    }
     const hostelTotal = hostels.length;
-    const hostelPassed = hostels.filter((h) => h.safetyCertified !== false).length;
-    return { total, passed, unpassed, hostelTotal, hostelPassed };
+    const hostelPassed = hostels.filter((h) => getBusinessPcccStatus(h) === "Đạt").length;
+    return {
+      total,
+      passed,
+      failed,
+      unchecked,
+      unpassed: failed + unchecked,
+      overdueReinspection,
+      hostelTotal,
+      hostelPassed,
+    };
   }, [businesses, hostels]);
 
   const filteredPcccBusinesses = useMemo(() => {
     const q = pcccSearch.trim().toLowerCase();
     return businesses.filter((b) => {
+      const st = getBusinessPcccStatus(b);
       if (pcccFilter === "hostels" && !b.isAccommodation) return false;
-      if (pcccFilter === "unpassed" && b.safetyCertified !== false) return false;
-      if (pcccFilter === "passed" && b.safetyCertified === false) return false;
+      if (pcccFilter === "passed" && st !== "Đạt") return false;
+      if (pcccFilter === "failed" && st !== "Chưa đạt") return false;
+      if (pcccFilter === "unchecked" && st !== "Chưa kiểm tra") return false;
+      if (pcccFilter === "overdue180" && !getPcccReinspectionStatus(b).isOverdue) return false;
       if (!q) return true;
       return (
         b.name.toLowerCase().includes(q) ||
@@ -226,14 +343,15 @@ export function FireSafetyAndHostelQrHub({
 
   const handleToggleBusinessPccc = (biz: Business) => {
     if (!onUpdateBusiness) return;
-    const nextPassed = biz.safetyCertified === false ? true : false;
+    const currentStatus = getBusinessPcccStatus(biz);
+    const nextPassed = currentStatus !== "Đạt";
     onUpdateBusiness({
       ...biz,
       safetyCertified: nextPassed,
     });
     setNotice(
       `Đã cập nhật "${biz.name}" sang trạng thái: ${
-        nextPassed ? "Đạt chuẩn PCCC" : "Cần kiểm tra / bổ sung PCCC"
+        nextPassed ? "Đạt chuẩn PCCC" : "Chưa đạt / Cần khắc phục PCCC"
       }`
     );
     setTimeout(() => setNotice(null), 3500);
@@ -258,17 +376,26 @@ export function FireSafetyAndHostelQrHub({
     setShowAddPoint(false);
   };
 
-  const handleExportPcccExcel = () => {
-    const bizRows = filteredPcccBusinesses.map((b, idx) => ({
-      STT: idx + 1,
-      "Tên cơ sở / Nhà trọ": b.name,
-      "Loại hình": b.isAccommodation ? "Cơ sở nhà trọ lưu trú" : b.type,
-      "Chủ cơ sở": b.owner,
-      "Số điện thoại": b.phone || "",
-      "Địa chỉ": b.address,
-      "Quy mô phòng": b.roomCount || "",
-      "Trạng thái PCCC": b.safetyCertified === false ? "Cần bổ sung / Kiểm tra" : "Đạt chuẩn PCCC",
-    }));
+  const handleExportPcccExcel = async () => {
+    const XLSX = await import("xlsx");
+    const bizRows = filteredPcccBusinesses.map((b, idx) => {
+      const pcccSt = getBusinessPcccStatus(b);
+      const reinspect = getPcccReinspectionStatus(b);
+      return {
+        STT: idx + 1,
+        "Tên cơ sở / Nhà trọ": b.name,
+        "Loại hình": b.isAccommodation ? "Cơ sở nhà trọ lưu trú" : b.type,
+        "Chủ cơ sở": b.owner,
+        "Số điện thoại": b.phone || "",
+        "Địa chỉ": b.address,
+        "Quy mô phòng": b.soPhong ?? "",
+        "Trạng thái PCCC": pcccSt,
+        "Lần kiểm tra gần nhất": reinspect.lastInspectionDate || "Chưa có biên bản",
+        "Cảnh báo tái kiểm (>180 ngày)": reinspect.isOverdue
+          ? `Quá hạn ${reinspect.daysSinceLastInspection} ngày`
+          : "Trong hạn / Chưa phát sinh",
+      };
+    });
 
     const ptRows = pcccPoints.map((p, idx) => ({
       STT: idx + 1,
@@ -464,11 +591,13 @@ export function FireSafetyAndHostelQrHub({
           </div>
 
           <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs">
-            <div className="text-slate-500 font-medium">Cần kiểm tra / Khắc phục</div>
+            <div className="text-slate-500 font-medium">Chưa đạt / Chưa kiểm tra</div>
             <div className="text-lg font-extrabold text-rose-700 mt-1">
-              {pcccSummary.unpassed} cơ sở
+              {pcccSummary.failed} / {pcccSummary.unchecked}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Ưu tiên hậu kiểm bình chữa cháy</div>
+            <div className="text-[11px] text-amber-700 font-semibold mt-0.5">
+              Quá hạn tái kiểm &gt;180N: {pcccSummary.overdueReinspection} cơ sở
+            </div>
           </div>
 
           <div className="p-3.5 rounded-xl bg-white border border-slate-200/80 shadow-2xs">
@@ -647,9 +776,11 @@ export function FireSafetyAndHostelQrHub({
               {(
                 [
                   { id: "all", label: `Tất cả (${businesses.length})` },
-                  { id: "hostels", label: `Nhà trọ lưu trú (${hostels.length})` },
-                  { id: "unpassed", label: `Cần kiểm tra (${pcccSummary.unpassed})` },
-                  { id: "passed", label: `Đạt chuẩn (${pcccSummary.passed})` },
+                  { id: "hostels", label: `Nhà trọ (${hostels.length})` },
+                  { id: "passed", label: `Đạt (${pcccSummary.passed})` },
+                  { id: "failed", label: `Chưa đạt (${pcccSummary.failed})` },
+                  { id: "unchecked", label: `Chưa kiểm tra (${pcccSummary.unchecked})` },
+                  { id: "overdue180", label: `Quá hạn >180N (${pcccSummary.overdueReinspection})` },
                 ] as const
               ).map((t) => (
                 <button
@@ -697,7 +828,8 @@ export function FireSafetyAndHostelQrHub({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredPcccBusinesses.slice(0, 120).map((b) => {
-                  const passed = b.safetyCertified !== false;
+                  const pcccStatus = getBusinessPcccStatus(b);
+                  const reinspect = getPcccReinspectionStatus(b);
                   return (
                     <tr key={b.id} className="hover:bg-slate-50/70">
                       <td className="py-2 px-3">
@@ -719,20 +851,40 @@ export function FireSafetyAndHostelQrHub({
                         )}
                       </td>
                       <td className="py-2 px-3 text-slate-600">
-                        {b.isAccommodation ? `${b.roomCount || 5} phòng trọ` : b.type}
+                        {b.isAccommodation
+                          ? b.soPhong && b.soPhong > 0
+                            ? `${b.soPhong} phòng trọ`
+                            : "Chưa rõ số phòng"
+                          : b.type}
                       </td>
                       <td className="py-2 px-3">
-                        {passed ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[11px]">
-                            <ShieldCheck size={12} />
-                            Đạt chuẩn PCCC
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-800 font-bold text-[11px]">
-                            <ShieldAlert size={12} />
-                            Cần bổ sung bình / lối thoát
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          {pcccStatus === "Đạt" ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold text-[11px]">
+                              <ShieldCheck size={12} />
+                              Đạt chuẩn PCCC
+                            </span>
+                          ) : pcccStatus === "Chưa đạt" ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 text-rose-800 font-bold text-[11px]">
+                              <ShieldAlert size={12} />
+                              Chưa đạt PCCC
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[11px]">
+                              <ShieldQuestion size={12} />
+                              Chưa kiểm tra
+                            </span>
+                          )}
+                          {reinspect.isOverdue && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-bold text-[10px]"
+                              title={`Kiểm tra gần nhất: ${reinspect.lastInspectionDate}`}
+                            >
+                              <Clock size={10} />
+                              Tái kiểm &gt;180N ({reinspect.daysSinceLastInspection}N)
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2 px-3 text-right">
                         {onUpdateBusiness && (
@@ -741,7 +893,7 @@ export function FireSafetyAndHostelQrHub({
                             onClick={() => handleToggleBusinessPccc(b)}
                             className="h-7 px-2.5 rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-semibold cursor-pointer"
                           >
-                            {passed ? "Đánh dấu Cần KT" : "Xác nhận Đạt"}
+                            {pcccStatus === "Đạt" ? "Đánh dấu Chưa đạt" : "Xác nhận Đạt"}
                           </button>
                         )}
                       </td>
@@ -814,7 +966,7 @@ export function FireSafetyAndHostelQrHub({
                 >
                   <div className="font-bold text-slate-900 truncate">{h.name}</div>
                   <div className="text-[11px] text-slate-500 truncate">
-                    Chủ trọ: {h.owner} • {h.roomCount || 5} phòng
+                    Chủ trọ: {h.owner} • {h.soPhong && h.soPhong > 0 ? `${h.soPhong} phòng` : "Chưa rõ số phòng"}
                   </div>
                 </button>
               );
@@ -895,6 +1047,23 @@ export function FireSafetyAndHostelQrHub({
             <span>Làm mới</span>
           </button>
         </div>
+
+        {checkinError && (
+          <div className="px-3 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-1.5 font-medium">
+              <AlertTriangle size={14} className="text-amber-600 shrink-0" />
+              {checkinError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCheckinError(null)}
+              className="text-amber-700 hover:text-amber-900 cursor-pointer"
+              aria-label="Đóng cảnh báo"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
 
         {checkins.length === 0 ? (
           <div className="py-6 text-center text-slate-500">

@@ -1,19 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import {
-  AlignmentType,
-  BorderStyle,
-  Document,
-  Packer,
-  Paragraph,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from "docx";
-import { CheckCircle2, FileDown, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileDown, Loader2, Printer, Sparkles } from "lucide-react";
 import {
   Business,
+  CommunityEvent,
   FieldReport,
   FundContribution,
   FundExpenditure,
@@ -21,17 +10,22 @@ import {
   Resident,
   ScheduleEvent,
   TaskItem,
+  WelfareRecipient,
 } from "../../types";
 import { Modal } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { formatVNNumber } from "../../utils/numberFormat";
-import { KP3_OFFICIAL_BASELINE, isEnterpriseRecord } from "../../utils/kp3Utils";
-import { getTemporaryResidenceExpiryStatus } from "../../utils/householdRecognitionUtils";
 import { getStoredAssociations } from "../../data/associationsData";
 import { extractKeyLeadersSummary } from "../../utils/leadershipSync";
 import { recordAuditLog } from "../../utils/auditLogger";
+import { getStaffAuthHeaders } from "../../utils/imageUpload";
+import { escapeHtml } from "../../utils/sanitizeHtml";
+import {
+  computePeriodicReportMetrics,
+  type ReportPeriodType,
+} from "../../utils/periodicReportMetrics";
 
-export type ReportPeriodType = "month" | "quarter" | "year";
+export type { ReportPeriodType };
 export type ReportIssuerType = "bdh" | "chibo";
 
 export interface PeriodicWordReportModalProps {
@@ -45,6 +39,8 @@ export interface PeriodicWordReportModalProps {
   schedules?: ScheduleEvent[];
   fundContributions?: FundContribution[];
   fundExpenditures?: FundExpenditure[];
+  welfareRecipients?: WelfareRecipient[];
+  communityEvents?: CommunityEvent[];
   welfareCount?: number;
   actorName?: string;
 }
@@ -60,6 +56,8 @@ export function PeriodicWordReportModal({
   schedules = [],
   fundContributions = [],
   fundExpenditures = [],
+  welfareRecipients = [],
+  communityEvents = [],
   welfareCount = 0,
   actorName = "Cán bộ Ban Điều hành KP3",
 }: PeriodicWordReportModalProps) {
@@ -76,145 +74,436 @@ export function PeriodicWordReportModal({
   const [customNextPlan, setCustomNextPlan] = useState<string>("");
   const [isAiGenerating, setIsAiGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: "success" | "error" } | null>(null);
 
   const leaders = useMemo(
     () => extractKeyLeadersSummary(getStoredAssociations()),
     [isOpen]
   );
 
-  const periodLabel = useMemo(() => {
-    if (periodType === "month") return `Tháng ${String(selectedMonth).padStart(2, "0")}/${selectedYear}`;
-    if (periodType === "quarter") return `Quý ${selectedQuarter} năm ${selectedYear}`;
-    return `Năm ${selectedYear}`;
-  }, [periodType, selectedMonth, selectedQuarter, selectedYear]);
-
-  const stats = useMemo(() => {
-    const totalRes = residents.length || KP3_OFFICIAL_BASELINE.population;
-    const permRes =
-      residents.filter((r) => r.status === "Thường trú").length || 2109;
-    const tempRes = Math.max(0, totalRes - permRes);
-
-    let expiring30d = 0;
-    for (const r of residents) {
-      if (r.status === "Tạm trú" && r.temporaryExpDate) {
-        const st = getTemporaryResidenceExpiryStatus(r.temporaryExpDate);
-        if (st.status === "expiring_soon") expiring30d++;
-      }
-    }
-
-    const totalHh = households.length || KP3_OFFICIAL_BASELINE.households;
-    const permHh =
-      households.filter((h) => (h.type || "Thường trú") === "Thường trú").length ||
-      KP3_OFFICIAL_BASELINE.households;
-    const tempHh = Math.max(0, totalHh - permHh);
-
-    const enterprises = businesses.filter((b) => isEnterpriseRecord(b)).length;
-    const hostels = businesses.filter((b) => b.isAccommodation).length;
-    const pcccPassed = businesses.filter((b) => b.safetyCertified !== false).length;
-
-    const totalReports = reports.length;
-    const resolvedReports = reports.filter((r) => r.status === "Đã giải quyết").length;
-    const processingReports = reports.filter((r) => r.status === "Đang xử lý").length;
-    const pendingReports = Math.max(0, totalReports - resolvedReports - processingReports);
-    const resolveRate =
-      totalReports > 0 ? Math.round((resolvedReports / totalReports) * 100) : 100;
-
-    const doneTasks = tasks.filter((t) => t.status === "Hoàn thành").length;
-    const totalIncome = fundContributions
-      .filter((c) => c.status === "Đã nộp")
-      .reduce((s, c) => s + (c.amount || 0), 0);
-    const totalExpense = fundExpenditures.reduce((s, e) => s + (e.amount || 0), 0);
-
-    return {
-      totalRes,
-      permRes,
-      tempRes,
-      expiring30d,
-      totalHh,
-      permHh,
-      tempHh,
-      totalBiz: businesses.length,
-      enterprises,
-      hostels,
-      pcccPassed,
-      totalReports,
-      resolvedReports,
-      processingReports,
-      pendingReports,
-      resolveRate,
-      totalTasks: tasks.length,
-      doneTasks,
-      totalSchedules: schedules.length,
-      totalIncome,
-      totalExpense,
-      fundBalance: totalIncome - totalExpense,
+  const stats = useMemo(
+    () =>
+      computePeriodicReportMetrics({
+        periodType,
+        selectedMonth,
+        selectedQuarter,
+        selectedYear,
+        residents,
+        households,
+        businesses,
+        reports,
+        tasks,
+        schedules,
+        fundContributions,
+        fundExpenditures,
+        welfareRecipients,
+        communityEvents,
+        welfareCount,
+      }),
+    [
+      periodType,
+      selectedMonth,
+      selectedQuarter,
+      selectedYear,
+      residents,
+      households,
+      businesses,
+      reports,
+      tasks,
+      schedules,
+      fundContributions,
+      fundExpenditures,
+      welfareRecipients,
+      communityEvents,
       welfareCount,
-    };
-  }, [
-    residents,
-    households,
-    businesses,
-    reports,
-    tasks,
-    schedules,
-    fundContributions,
-    fundExpenditures,
-    welfareCount,
-  ]);
+    ]
+  );
 
-  // Seed realistic default paragraphs whenever period/issuer changes
+  const periodLabel = stats.periodLabel;
+
+  // Seed realistic default paragraphs whenever period/issuer/metrics change
   useEffect(() => {
     const unitName = issuerType === "chibo" ? "Chi bộ Khu phố 3" : "Ban Điều hành Khu phố 3";
     setCustomEvaluation(
-      `Trong ${periodLabel.toLowerCase()}, dưới sự lãnh đạo sát sao của Đảng ủy – UBND Phường An Phú, ${unitName} đã phối hợp chặt chẽ cùng Ban Công tác Mặt trận, các Chi hội đoàn thể và Cảnh sát khu vực giữ vững ổn định an ninh chính trị, trật tự an toàn xã hội trên địa bàn. Đặc biệt, việc vận hành thực tế Hệ thống Quản lý Đô thị số Khu phố 3 theo tinh thần Nghị quyết số 57-NQ/TW đã giúp số hóa công tác quản lý ${formatVNNumber(stats.totalRes)} nhân khẩu, tiếp nhận – phản hồi kịp thời phản ánh hiện trường qua Zalo OA 2 chiều (tỷ lệ giải quyết đạt ${stats.resolveRate}%) và tự động hóa công tác điều hành lịch tuần, báo cáo định kỳ.`
+      `Trong ${periodLabel.toLowerCase()}, dưới sự lãnh đạo sát sao của Đảng ủy – UBND Phường An Phú, ${unitName} đã phối hợp chặt chẽ cùng Ban Công tác Mặt trận, các Chi hội đoàn thể và Cảnh sát khu vực giữ vững ổn định an ninh chính trị, trật tự an toàn xã hội trên địa bàn. Việc vận hành Hệ thống Quản lý Đô thị số Khu phố 3 theo tinh thần Nghị quyết số 57-NQ/TW đã giúp quản lý ${formatVNNumber(stats.totalRes)} nhân khẩu, tiếp nhận ${stats.periodReportsTotal} phản ánh hiện trường 1022 trong kỳ (giải quyết ${stats.periodReportsResolved}/${stats.periodReportsTotal} vụ, đạt ${stats.periodReportsResolveRate}%), triển khai ${stats.periodTasksDone}/${stats.periodTasksTotal} nhiệm vụ và ${stats.periodSchedulesCount} lịch công tác đúng tiến độ.`
     );
     setCustomNextPlan(
-      `1. Tiếp tục rà soát, tuyên truyền nhắc gia hạn tạm trú đúng hạn đối với ${formatVNNumber(stats.expiring30d)} nhân khẩu sắp đến hạn tại ${formatVNNumber(stats.hostels)} cơ sở nhà trọ trên địa bàn.\n2. Tăng cường kiểm tra an toàn PCCC cơ sở, Tổ liên gia an toàn PCCC và trật tự mỹ quan đô thị trên các trục hẻm chính.\n3. Giải quyết dứt điểm 100% phản ánh hiện trường 1022 và tin nhắn phản ánh qua Hộp thư Zalo OA đúng hạn SLA.\n4. Chăm lo kịp thời chế độ chính sách, an sinh xã hội và công khai minh bạch các nguồn quỹ vận động tại Khu phố.`
+      `1. Phối hợp Cảnh sát khu vực rà soát ${formatVNNumber(stats.expiredTempRes)} nhân khẩu tạm trú đã quá hạn và nhắc gia hạn khẩn đối với ${formatVNNumber(stats.urgent15TempRes)} nhân khẩu sắp hết hạn ≤15 ngày tại ${formatVNNumber(stats.hostels)} cơ sở nhà trọ.\n2. Tăng cường kiểm tra, phúc kiểm an toàn PCCC cơ sở (${stats.pcccPassed}/${stats.totalBiz} cơ sở đạt chuẩn; khắc phục ${stats.pcccFailed + stats.pcccUnchecked} cơ sở chưa đạt/chưa kiểm và ${stats.pcccOverdue180d} cơ sở quá hạn tái kiểm >180 ngày).\n3. Xử lý dứt điểm 100% phản ánh hiện trường 1022 còn tồn và ${stats.periodReportsOverdueSla} hồ sơ quá hạn SLA, đồng thời đôn đốc hoàn thành ${stats.periodTasksOverdue} nhiệm vụ chậm tiến độ.\n4. Tổ chức chăm lo an sinh xã hội cho ${formatVNNumber(stats.welfareActiveCount)} đối tượng đang thụ hưởng, chuẩn bị chúc thọ tròn tuổi cho ${formatVNNumber(stats.longevityMilestoneCount)} cụ năm ${selectedYear} và công khai minh bạch Quỹ Khu phố.`
     );
-  }, [periodLabel, issuerType, stats.totalRes, stats.resolveRate, stats.expiring30d, stats.hostels]);
+  }, [
+    periodLabel,
+    issuerType,
+    selectedYear,
+    stats.totalRes,
+    stats.periodReportsTotal,
+    stats.periodReportsResolved,
+    stats.periodReportsResolveRate,
+    stats.periodReportsOverdueSla,
+    stats.periodTasksDone,
+    stats.periodTasksTotal,
+    stats.periodTasksOverdue,
+    stats.periodSchedulesCount,
+    stats.expiredTempRes,
+    stats.urgent15TempRes,
+    stats.hostels,
+    stats.pcccPassed,
+    stats.totalBiz,
+    stats.pcccFailed,
+    stats.pcccUnchecked,
+    stats.pcccOverdue180d,
+    stats.welfareActiveCount,
+    stats.longevityMilestoneCount,
+  ]);
+
+  const showToastMsg = (text: string, tone: "success" | "error" = "success") => {
+    setToast({ text, tone });
+    setTimeout(() => setToast(null), 4500);
+  };
 
   const handleAiRefine = async () => {
     setIsAiGenerating(true);
+    setToast(null);
     try {
       const prompt = `Bạn là thư ký tổng hợp văn bản hành chính của ${
         issuerType === "chibo" ? "Chi bộ Khu phố 3" : "Ban Điều hành Khu phố 3"
       }, Phường An Phú, TP. Hồ Chí Minh (tuyệt đối không dùng từ TP. Thủ Đức).
-Dựa trên số liệu thực tế ${periodLabel}:
-- Nhân khẩu: ${stats.totalRes} người (${stats.permRes} thường trú, ${stats.tempRes} tạm trú; ${stats.expiring30d} người sắp hết hạn tạm trú 30 ngày).
+Dựa trên số liệu thực tế trong kỳ ${periodLabel}:
+- Nhân khẩu: ${stats.totalRes} người (${stats.permRes} thường trú, ${stats.tempRes} tạm trú; ${stats.expiredTempRes} quá hạn tạm trú, ${stats.urgent15TempRes} khẩn ≤15 ngày, ${stats.expiring30TempRes} sắp hạn ≤30 ngày).
 - Hộ quản lý: ${stats.totalHh} hộ (${stats.permHh} hộ CT01, ${stats.tempHh} hộ tạm trú CT08).
-- Kinh tế & PCCC: ${stats.totalBiz} cơ sở (${stats.enterprises} doanh nghiệp, ${stats.hostels} nhà trọ; ${stats.pcccPassed} cơ sở đạt PCCC).
-- Phản ánh hiện trường 1022 & Zalo OA: ${stats.totalReports} vụ (đã giải quyết ${stats.resolvedReports} vụ, đạt ${stats.resolveRate}%).
-- Nhiệm vụ & Lịch công tác: ${stats.doneTasks}/${stats.totalTasks} nhiệm vụ hoàn thành, ${stats.totalSchedules} lịch công tác.
+- Kinh tế & PCCC: ${stats.totalBiz} cơ sở (${stats.enterprises} doanh nghiệp, ${stats.hostels} nhà trọ; ${stats.pcccPassed} đạt PCCC thực tế (${stats.pcccPassRate}%), ${stats.pcccFailed} chưa đạt, ${stats.pcccUnchecked} chưa kiểm tra, ${stats.pcccOverdue180d} quá hạn tái kiểm >180 ngày).
+- Phản ánh 1022 trong kỳ: ${stats.periodReportsTotal} vụ (đã giải quyết ${stats.periodReportsResolved} vụ, đạt ${stats.periodReportsResolveRate}%, quá hạn SLA ${stats.periodReportsOverdueSla} vụ; lũy kế ${stats.cumulativeReportsResolved}/${stats.cumulativeReportsTotal} vụ).
+- Nhiệm vụ & Lịch công tác trong kỳ: ${stats.periodTasksDone}/${stats.periodTasksTotal} nhiệm vụ hoàn thành (${stats.periodTasksOverdue} quá hạn), ${stats.periodSchedulesCount} lịch họp, ${stats.periodEventsCount} sự kiện cộng đồng.
+- Quỹ Khu phố trong kỳ: Thu ${formatVNNumber(stats.periodIncome)}đ, Chi ${formatVNNumber(stats.periodExpense)}đ (tồn lũy kế ${formatVNNumber(stats.cumulativeFundBalance)}đ). An sinh: ${stats.welfareActiveCount} người đang hưởng, ${stats.longevityMilestoneCount} cụ tròn tuổi chúc thọ năm ${selectedYear}.
 
 Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
 {"evaluation": "Đoạn đánh giá chung sâu sắc, trang trọng dài 4-5 câu gắn với Nghị quyết 57-NQ/TW", "nextPlan": "4 gạch đầu dòng đánh số 1..4 phương hướng nhiệm vụ trọng tâm kỳ tới sát thực tế"}`;
 
+      const authHeaders = await getStaffAuthHeaders();
       const res = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
         body: JSON.stringify({ message: prompt }),
       });
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(
+          errData?.error ||
+            (res.status === 401
+              ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để sử dụng AI biên tập."
+              : `Máy chủ AI phản hồi lỗi (HTTP ${res.status}).`)
+        );
+      }
+
       const data = await res.json().catch(() => ({}));
       const rawReply = String(data?.reply || data?.text || "").trim();
       const jsonMatch = rawReply.match(/\{[\s\S]*\}/);
-      if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]);
-        if (parsed.evaluation) setCustomEvaluation(String(parsed.evaluation).trim());
-        if (parsed.nextPlan) setCustomNextPlan(String(parsed.nextPlan).trim());
-        setToast("AI đã biên tập lại phần Đánh giá chung & Phương hướng kỳ tới!");
-        setTimeout(() => setToast(null), 3500);
+      if (!jsonMatch) {
+        throw new Error("AI không trả về định dạng văn bản hợp lệ. Vui lòng thử lại.");
       }
-    } catch {
-      // keep existing clean text if offline
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (parsed.evaluation) setCustomEvaluation(String(parsed.evaluation).trim());
+      if (parsed.nextPlan) setCustomNextPlan(String(parsed.nextPlan).trim());
+      showToastMsg("AI đã biên tập lại phần Đánh giá chung & Phương hướng kỳ tới!", "success");
+    } catch (err: any) {
+      showToastMsg(
+        err?.message || "Không thể kết nối Trợ lý AI lúc này (đang giữ nội dung báo cáo hiện tại).",
+        "error"
+      );
     } finally {
       setIsAiGenerating(false);
     }
   };
 
+  const getReportMeta = () => {
+    const isParty = issuerType === "chibo";
+    const upperOrg = isParty ? "ĐẢNG ỦY PHƯỜNG AN PHÚ" : "UBND PHƯỜNG AN PHÚ";
+    const subOrg = isParty ? "CHI BỘ KHU PHỐ 3" : "BAN ĐIỀU HÀNH KHU PHỐ 3";
+    const rightMottoTop = isParty
+      ? "ĐẢNG CỘNG SẢN VIỆT NAM"
+      : "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM";
+    const rightMottoSub = isParty ? "" : "Độc lập - Tự do - Hạnh phúc";
+    const signerRoleHeader = isParty ? "T/M CHI BỘ KHU PHỐ 3" : "TM. BAN ĐIỀU HÀNH KHU PHỐ 3";
+    const signerTitle = isParty ? "BÍ THƯ" : "TRƯỞNG KHU PHỐ";
+    const signerName = isParty
+      ? leaders.partySecretary.name
+      : leaders.neighborhoodHead.name;
+    const resolvedNumber =
+      docNumber.trim() ||
+      (isParty ? `Số: ......-BC/CBKP3` : `Số: ....../BC-BĐHKP3`);
+    const dateLine = `An Phú, ngày ${now.getDate()} tháng ${
+      now.getMonth() + 1
+    } năm ${now.getFullYear()}`;
+    return {
+      isParty,
+      upperOrg,
+      subOrg,
+      rightMottoTop,
+      rightMottoSub,
+      signerRoleHeader,
+      signerTitle,
+      signerName,
+      resolvedNumber,
+      dateLine,
+    };
+  };
+
+  const reportMetricRows = useMemo(
+    () => [
+      {
+        stt: "1",
+        label: "Tổng số hộ gia đình quản lý",
+        periodValue: `${formatVNNumber(stats.totalHh)} hộ`,
+        note: `${formatVNNumber(stats.permHh)} hộ thường trú CT01; ${formatVNNumber(stats.tempHh)} hộ tạm trú CT08`,
+      },
+      {
+        stt: "2",
+        label: "Tổng số nhân khẩu trên địa bàn",
+        periodValue: `${formatVNNumber(stats.totalRes)} người`,
+        note: `${formatVNNumber(stats.permRes)} thường trú; ${formatVNNumber(stats.tempRes)} tạm trú`,
+      },
+      {
+        stt: "3",
+        label: "Cảnh báo biến động Tạm trú (Quá hạn & Khẩn ≤15 ngày)",
+        periodValue: `${formatVNNumber(stats.expiredTempRes)} QH / ${formatVNNumber(stats.urgent15TempRes)} ≤15N`,
+        note: `Tổng sắp hết hạn ≤30 ngày: ${formatVNNumber(stats.expiring30TempRes)} người (nhắc CT01 qua Zalo OA)`,
+      },
+      {
+        stt: "4",
+        label: "Kinh tế cơ sở, Nhà trọ & An toàn PCCC",
+        periodValue: `${formatVNNumber(stats.pcccPassed)}/${formatVNNumber(stats.totalBiz)} đạt (${stats.pcccPassRate}%)`,
+        note: `${stats.enterprises} DN; ${stats.hostels} nhà trọ • ${stats.pcccFailed} chưa đạt, ${stats.pcccUnchecked} chưa kiểm, ${stats.pcccOverdue180d} quá hạn >180N`,
+      },
+      {
+        stt: "5",
+        label: `Phản ánh hiện trường 1022 (${periodLabel})`,
+        periodValue: `${stats.periodReportsResolved}/${stats.periodReportsTotal} vụ (${stats.periodReportsResolveRate}%)`,
+        note: `Trong kỳ: ${stats.periodReportsProcessing} đang xử lý, ${stats.periodReportsOverdueSla} trễ SLA • Lũy kế: ${stats.cumulativeReportsResolved}/${stats.cumulativeReportsTotal} vụ`,
+      },
+      {
+        stt: "6",
+        label: `Nhiệm vụ, Lịch công tác & Sự kiện (${periodLabel})`,
+        periodValue: `${stats.periodTasksDone}/${stats.periodTasksTotal} việc`,
+        note: `Trong kỳ: ${stats.periodTasksOverdue} việc quá hạn, ${stats.periodSchedulesCount} lịch họp, ${stats.periodEventsCount} sự kiện • Lũy kế: ${stats.cumulativeTasksDone}/${stats.cumulativeTasksTotal} việc`,
+      },
+      {
+        stt: "7",
+        label: `Thu – Chi Quỹ Khu phố (${periodLabel})`,
+        periodValue: `${formatVNNumber(stats.periodFundNet)} đ`,
+        note: `Trong kỳ Thu ${formatVNNumber(stats.periodIncome)}đ / Chi ${formatVNNumber(stats.periodExpense)}đ • Tồn lũy kế: ${formatVNNumber(stats.cumulativeFundBalance)}đ`,
+      },
+      {
+        stt: "8",
+        label: "Công tác An sinh Xã hội & Chúc thọ tròn tuổi",
+        periodValue: `${formatVNNumber(stats.welfareActiveCount)} đang hưởng`,
+        note: `Tổng ${formatVNNumber(stats.welfareTotal)} hồ sơ (+${stats.periodNewWelfareCount} trong kỳ) • ${formatVNNumber(stats.longevityMilestoneCount)} cụ tròn tuổi năm ${selectedYear}`,
+      },
+    ],
+    [stats, periodLabel, selectedYear]
+  );
+
+  const handlePrintA4Report = () => {
+    const printWin = window.open("", "_blank", "width=1024,height=840");
+    if (!printWin) {
+      showToastMsg(
+        "Trình duyệt đang chặn cửa sổ bật lên. Vui lòng cho phép mở cửa sổ in A4!",
+        "error"
+      );
+      return;
+    }
+
+    const meta = getReportMeta();
+    const rowsHtml = reportMetricRows
+      .map(
+        (row) => `
+        <tr>
+          <td style="text-align:center;">${escapeHtml(row.stt)}</td>
+          <td>${escapeHtml(row.label)}</td>
+          <td style="text-align:right;font-weight:bold;white-space:nowrap;">${escapeHtml(row.periodValue)}</td>
+          <td>${escapeHtml(row.note)}</td>
+        </tr>`
+      )
+      .join("");
+
+    const nextPlanHtml = customNextPlan
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => `<p class="indent">${escapeHtml(line)}</p>`)
+      .join("");
+
+    const evalHtml = customEvaluation
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => `<p class="indent">${escapeHtml(line)}</p>`)
+      .join("");
+
+    const recipientLine = meta.isParty
+      ? "- Đảng ủy Phường An Phú (để b/c);"
+      : "- UBND, Ủy ban MTTQ Phường An Phú (để b/c);";
+
+    const docTitle = `Báo cáo ${meta.subOrg} — ${periodLabel}`;
+
+    const htmlDoc = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(docTitle)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 20mm 15mm 20mm 25mm; }
+    body {
+      font-family: "Times New Roman", Times, serif;
+      font-size: 13pt;
+      color: #000;
+      margin: 0;
+      padding: 0;
+      line-height: 1.45;
+    }
+    .gov-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .gov-left, .gov-right { text-align: center; }
+    .gov-left { width: 44%; }
+    .gov-right { width: 56%; }
+    .upper { font-size: 12pt; text-transform: uppercase; }
+    .bold { font-size: 12.5pt; font-weight: bold; text-transform: uppercase; }
+    .motto { font-size: 13pt; font-weight: bold; }
+    .underline { width: 140px; border-bottom: 1px solid #000; margin: 3px auto 6px; }
+    .doc-num { font-size: 12pt; margin-top: 6px; }
+    .date-italic { font-size: 12.5pt; font-style: italic; margin-top: 6px; }
+    .title-block { text-align: center; margin: 16px 0 14px; }
+    .title-block h1 { font-size: 15pt; font-weight: bold; margin: 0 0 4px; text-transform: uppercase; }
+    .title-block h2 { font-size: 13.5pt; font-weight: bold; margin: 0; }
+    h3 { font-size: 13pt; font-weight: bold; margin: 14px 0 6px; text-transform: uppercase; }
+    p { margin: 4px 0 6px; text-align: justify; }
+    p.indent { text-indent: 12mm; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5pt; margin: 10px 0 12px; }
+    th, td { border: 1px solid #000; padding: 6px 7px; vertical-align: middle; }
+    th { background: #f8fafc; font-weight: bold; text-align: center; }
+    tr { page-break-inside: avoid; }
+    .footer-grid {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 18px;
+      page-break-inside: avoid;
+    }
+    .recipients { width: 48%; font-size: 11pt; line-height: 1.4; }
+    .recipients .r-title { font-weight: bold; font-style: italic; font-size: 12pt; margin-bottom: 4px; }
+    .signer { width: 48%; text-align: center; }
+    .signer .s-role { font-weight: bold; text-transform: uppercase; font-size: 12.5pt; }
+    .signer .s-name { margin-top: 64px; font-weight: bold; font-size: 13pt; }
+  </style>
+</head>
+<body>
+  <div class="gov-header">
+    <div class="gov-left">
+      <div class="upper">${escapeHtml(meta.upperOrg)}</div>
+      <div class="bold">${escapeHtml(meta.subOrg)}</div>
+      <div class="underline" style="width:90px;"></div>
+      <div class="doc-num">${escapeHtml(meta.resolvedNumber)}</div>
+    </div>
+    <div class="gov-right">
+      <div class="bold">${escapeHtml(meta.rightMottoTop)}</div>
+      ${
+        meta.rightMottoSub
+          ? `<div class="motto">${escapeHtml(meta.rightMottoSub)}</div><div class="underline" style="width:165px;"></div>`
+          : `<div class="underline" style="width:140px;"></div>`
+      }
+      <div class="date-italic">${escapeHtml(meta.dateLine)}</div>
+    </div>
+  </div>
+
+  <div class="title-block">
+    <h1>BÁO CÁO</h1>
+    <h2>Kết quả công tác lãnh đạo, điều hành tại Khu phố 3 — ${escapeHtml(periodLabel)} và phương hướng nhiệm vụ kỳ tới</h2>
+  </div>
+
+  <h3>I. ĐẶC ĐIỂM TÌNH HÌNH &amp; ĐÁNH GIÁ CHUNG</h3>
+  ${evalHtml}
+
+  <h3>II. KẾT QUẢ THỰC HIỆN TRÊN CÁC MẶT CÔNG TÁC (TRONG KỲ &amp; LŨY KẾ)</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px;">TT</th>
+        <th style="width:34%;">Chỉ tiêu quản lý điều hành</th>
+        <th style="width:22%;">Số liệu kỳ báo cáo</th>
+        <th>Ghi chú chi tiết &amp; Lũy kế</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml}
+    </tbody>
+  </table>
+
+  <h3>III. PHƯƠNG HƯỚNG, NHIỆM VỤ TRỌNG TÂM TRONG KỲ TỚI</h3>
+  ${nextPlanHtml}
+
+  <p class="indent">
+    Trên đây là báo cáo kết quả công tác ${escapeHtml(periodLabel.toLowerCase())} và phương hướng nhiệm vụ kỳ tới của ${escapeHtml(
+      meta.isParty ? "Chi bộ Khu phố 3" : "Ban Điều hành Khu phố 3"
+    )}, Phường An Phú, TP. Hồ Chí Minh, kính trình cấp trên xem xét, chỉ đạo./.
+  </p>
+
+  <div class="footer-grid">
+    <div class="recipients">
+      <div class="r-title">Nơi nhận:</div>
+      <div>${escapeHtml(recipientLine)}</div>
+      <div>- Chi ủy, BĐH, Ban CTMT Khu phố 3;</div>
+      <div>- Lưu: Hồ sơ Khu phố 3.</div>
+    </div>
+    <div class="signer">
+      <div class="s-role">${escapeHtml(meta.signerRoleHeader)}</div>
+      <div class="s-role">${escapeHtml(meta.signerTitle)}</div>
+      <div class="s-name">${escapeHtml(meta.signerName)}</div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.focus(); window.print(); }, 250);
+    };
+  </script>
+</body>
+</html>`;
+
+    printWin.document.open();
+    printWin.document.write(htmlDoc);
+    printWin.document.close();
+
+    void recordAuditLog({
+      actorName,
+      actorRole: "Cán bộ BĐH Khu phố 3",
+      category: "DATA_EXPORT",
+      actionTitle: `In Báo cáo định kỳ A4 (${periodLabel})`,
+      targetSummary: `${meta.subOrg} • Người ký: ${meta.signerName}`,
+    });
+    showToastMsg(`Đã mở bản xem trước & In Báo cáo A4 chuẩn NĐ 30/2020 (${periodLabel}).`);
+  };
+
   const handleDownloadWord = async () => {
     setIsExporting(true);
     try {
+      const {
+        AlignmentType,
+        BorderStyle,
+        Document,
+        Packer,
+        Paragraph,
+        Table,
+        TableCell,
+        TableRow,
+        TextRun,
+        WidthType,
+      } = await import("docx");
+
       const noBorder = {
         top: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
         bottom: { style: BorderStyle.NONE, size: 0, color: "FFFFFF" },
@@ -228,21 +517,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
         right: { style: BorderStyle.SINGLE, size: 4, color: "334155" },
       };
 
-      const isParty = issuerType === "chibo";
-      const upperOrg = isParty ? "ĐẢNG ỦY PHƯỜNG AN PHÚ" : "UBND PHƯỜNG AN PHÚ";
-      const subOrg = isParty ? "CHI BỘ KHU PHỐ 3" : "BAN ĐIỀU HÀNH KHU PHỐ 3";
-      const rightMottoTop = isParty
-        ? "ĐẢNG CỘNG SẢN VIỆT NAM"
-        : "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM";
-      const rightMottoSub = isParty ? "" : "Độc lập - Tự do - Hạnh phúc";
-      const signerRoleHeader = isParty ? "T/M CHI BỘ KHU PHỐ 3" : "TM. BAN ĐIỀU HÀNH KHU PHỐ 3";
-      const signerTitle = isParty ? "BÍ THƯ" : "TRƯỞNG KHU PHỐ";
-      const signerName = isParty
-        ? leaders.partySecretary.name
-        : leaders.neighborhoodHead.name;
-      const defaultNumber =
-        docNumber.trim() ||
-        (isParty ? `Số: ......-BC/CBKP3` : `Số: ....../BC-BĐHKP3`);
+      const meta = getReportMeta();
 
       const headerTable = new Table({
         width: { size: 9360, type: WidthType.DXA },
@@ -258,7 +533,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
                     children: [
-                      new TextRun({ text: upperOrg, font: "Times New Roman", size: 24 }),
+                      new TextRun({ text: meta.upperOrg, font: "Times New Roman", size: 24 }),
                     ],
                   }),
                   new Paragraph({
@@ -266,7 +541,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     spacing: { after: 80 },
                     children: [
                       new TextRun({
-                        text: subOrg,
+                        text: meta.subOrg,
                         font: "Times New Roman",
                         size: 25,
                         bold: true,
@@ -276,7 +551,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                   new Paragraph({
                     alignment: AlignmentType.CENTER,
                     children: [
-                      new TextRun({ text: defaultNumber, font: "Times New Roman", size: 24 }),
+                      new TextRun({ text: meta.resolvedNumber, font: "Times New Roman", size: 24 }),
                     ],
                   }),
                 ],
@@ -289,21 +564,21 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     alignment: AlignmentType.CENTER,
                     children: [
                       new TextRun({
-                        text: rightMottoTop,
+                        text: meta.rightMottoTop,
                         font: "Times New Roman",
                         size: 25,
                         bold: true,
                       }),
                     ],
                   }),
-                  ...(rightMottoSub
+                  ...(meta.rightMottoSub
                     ? [
                         new Paragraph({
                           alignment: AlignmentType.CENTER,
                           spacing: { after: 80 },
                           children: [
                             new TextRun({
-                              text: rightMottoSub,
+                              text: meta.rightMottoSub,
                               font: "Times New Roman",
                               size: 26,
                               bold: true,
@@ -318,9 +593,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     spacing: { before: 80 },
                     children: [
                       new TextRun({
-                        text: `An Phú, ngày ${now.getDate()} tháng ${
-                          now.getMonth() + 1
-                        } năm ${now.getFullYear()}`,
+                        text: meta.dateLine,
                         font: "Times New Roman",
                         size: 25,
                         italics: true,
@@ -337,10 +610,10 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
       const makeMetricRow = (stt: string, label: string, val: string, note: string, isHeader = false) =>
         new TableRow({
           children: [
-            { text: stt, w: 760, align: AlignmentType.CENTER },
-            { text: label, w: 3600, align: AlignmentType.LEFT },
-            { text: val, w: 2000, align: AlignmentType.RIGHT },
-            { text: note, w: 3000, align: AlignmentType.LEFT },
+            { text: stt, w: 720, align: AlignmentType.CENTER },
+            { text: label, w: 3200, align: AlignmentType.LEFT },
+            { text: val, w: 2240, align: AlignmentType.RIGHT },
+            { text: note, w: 3200, align: AlignmentType.LEFT },
           ].map(
             (col) =>
               new TableCell({
@@ -354,7 +627,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                       new TextRun({
                         text: col.text,
                         font: "Times New Roman",
-                        size: 24,
+                        size: 23,
                         bold: isHeader,
                       }),
                     ],
@@ -366,50 +639,11 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
 
       const metricsTable = new Table({
         width: { size: 9360, type: WidthType.DXA },
-        columnWidths: [760, 3600, 2000, 3000],
+        columnWidths: [720, 3200, 2240, 3200],
         rows: [
-          makeMetricRow("TT", "Chỉ tiêu quản lý điều hành", "Số liệu thực tế", "Ghi chú chi tiết", true),
-          makeMetricRow(
-            "1",
-            "Tổng số hộ gia đình quản lý",
-            `${formatVNNumber(stats.totalHh)} hộ`,
-            `${formatVNNumber(stats.permHh)} hộ thường trú CT01; ${formatVNNumber(stats.tempHh)} hộ tạm trú CT08`
-          ),
-          makeMetricRow(
-            "2",
-            "Tổng số nhân khẩu trên địa bàn",
-            `${formatVNNumber(stats.totalRes)} người`,
-            `${formatVNNumber(stats.permRes)} thường trú; ${formatVNNumber(stats.tempRes)} tạm trú`
-          ),
-          makeMetricRow(
-            "3",
-            "Nhân khẩu tạm trú sắp đến hạn (≤30 ngày)",
-            `${formatVNNumber(stats.expiring30d)} người`,
-            "Đã theo dõi & nhắc gia hạn qua Zalo OA"
-          ),
-          makeMetricRow(
-            "4",
-            "Doanh nghiệp, Hộ kinh doanh & Nhà trọ",
-            `${formatVNNumber(stats.totalBiz)} cơ sở`,
-            `${stats.enterprises} doanh nghiệp; ${stats.hostels} cơ sở nhà trọ (${stats.pcccPassed} đạt PCCC)`
-          ),
-          makeMetricRow(
-            "5",
-            "Tiếp nhận & xử lý Phản ánh hiện trường 1022",
-            `${stats.resolvedReports}/${stats.totalReports} vụ`,
-            `Tỷ lệ giải quyết đạt ${stats.resolveRate}% (đang xử lý ${stats.processingReports} vụ)`
-          ),
-          makeMetricRow(
-            "6",
-            "Lịch công tác & Nhiệm vụ triển khai",
-            `${stats.doneTasks}/${stats.totalTasks} việc`,
-            `Đã triển khai ${stats.totalSchedules} lịch họp & công tác khu phố`
-          ),
-          makeMetricRow(
-            "7",
-            "Công tác An sinh xã hội & Quỹ Khu phố",
-            `${formatVNNumber(stats.fundBalance)} đ`,
-            `Thu: ${formatVNNumber(stats.totalIncome)} đ • Chi: ${formatVNNumber(stats.totalExpense)} đ`
+          makeMetricRow("TT", "Chỉ tiêu quản lý điều hành", "Số liệu kỳ báo cáo", "Chi tiết & Lũy kế", true),
+          ...reportMetricRows.map((row) =>
+            makeMetricRow(row.stt, row.label, row.periodValue, row.note)
           ),
         ],
       });
@@ -455,7 +689,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                   new Paragraph({
                     children: [
                       new TextRun({
-                        text: isParty
+                        text: meta.isParty
                           ? "- Đảng ủy Phường An Phú (để b/c);"
                           : "- UBND, Ủy ban MTTQ Phường An Phú (để b/c);",
                         font: "Times New Roman",
@@ -491,7 +725,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     alignment: AlignmentType.CENTER,
                     children: [
                       new TextRun({
-                        text: signerRoleHeader,
+                        text: meta.signerRoleHeader,
                         font: "Times New Roman",
                         size: 25,
                         bold: true,
@@ -503,7 +737,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     spacing: { after: 960 },
                     children: [
                       new TextRun({
-                        text: signerTitle,
+                        text: meta.signerTitle,
                         font: "Times New Roman",
                         size: 25,
                         bold: true,
@@ -514,7 +748,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
                     alignment: AlignmentType.CENTER,
                     children: [
                       new TextRun({
-                        text: signerName,
+                        text: meta.signerName,
                         font: "Times New Roman",
                         size: 26,
                         bold: true,
@@ -539,7 +773,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
           {
             properties: {
               page: {
-                margin: { top: 1134, right: 1134, bottom: 1134, left: 1701 }, // Chuẩn NĐ 30/2020: Trái 3cm, Trên/Dưới/Phải 2cm
+                margin: { top: 1134, right: 1134, bottom: 1134, left: 1701 },
               },
             },
             children: [
@@ -571,7 +805,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
               }),
               pText("I. ĐẶC ĐIỂM TÌNH HÌNH & ĐÁNH GIÁ CHUNG", { bold: true }),
               pText(customEvaluation, { indent: true }),
-              pText("II. KẾT QUẢ THỰC HIỆN TRÊN CÁC MẶT CÔNG TÁC (TRÍCH XUẤT TỪ CSDL SỐ KP3)", {
+              pText("II. KẾT QUẢ THỰC HIỆN TRÊN CÁC MẶT CÔNG TÁC (TRONG KỲ & LŨY KẾ)", {
                 bold: true,
               }),
               metricsTable,
@@ -580,7 +814,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
               ...nextPlanParagraphs,
               pText(
                 `Trên đây là báo cáo kết quả công tác ${periodLabel.toLowerCase()} và phương hướng nhiệm vụ kỳ tới của ${
-                  isParty ? "Chi bộ Khu phố 3" : "Ban Điều hành Khu phố 3"
+                  meta.isParty ? "Chi bộ Khu phố 3" : "Ban Điều hành Khu phố 3"
                 }, Phường An Phú, TP. Hồ Chí Minh, kính trình cấp trên xem xét, chỉ đạo./.`,
                 { indent: true }
               ),
@@ -595,7 +829,7 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const safePeriod = periodLabel.replace(/[^a-zA-Z0-9]/g, "_");
-      const fileName = `Bao_cao_${isParty ? "ChiBo" : "BDH"}_KP3_${safePeriod}.docx`;
+      const fileName = `Bao_cao_${meta.isParty ? "ChiBo" : "BDH"}_KP3_${safePeriod}.docx`;
       a.href = url;
       a.download = fileName;
       document.body.appendChild(a);
@@ -603,15 +837,20 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
 
-      recordAuditLog({
+      void recordAuditLog({
         actorName,
         actorRole: "Cán bộ BĐH Khu phố 3",
         category: "DATA_EXPORT",
         actionTitle: `Xuất Báo cáo Word hành chính (${periodLabel})`,
-        targetSummary: `${fileName} • Người ký: ${signerName}`,
+        targetSummary: `${fileName} • Người ký: ${meta.signerName}`,
       });
 
-      setToast(`Đã tải xuống tệp Word chuẩn Nghị định 30/2020: ${fileName}`);
+      showToastMsg(`Đã tải xuống tệp Word chuẩn Nghị định 30/2020: ${fileName}`, "success");
+    } catch (err: any) {
+      showToastMsg(
+        err?.message || "Không thể xuất tệp Word lúc này. Vui lòng thử In Báo cáo A4.",
+        "error"
+      );
     } finally {
       setIsExporting(false);
     }
@@ -624,8 +863,8 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
       isOpen={isOpen}
       onClose={onClose}
       size="3xl"
-      title="Xuất Báo Cáo Định Kỳ Chuẩn Hành Chính (.docx)"
-      description="Tự động tổng hợp số liệu thực tế trên toàn hệ thống Khu phố 3 theo thể thức Nghị định 30/2020/NĐ-CP"
+      title="Xuất Báo Cáo Định Kỳ Chuẩn UBND Phường (.docx & In A4)"
+      description="Tự động lọc chính xác số liệu phát sinh trong kỳ Tháng / Quý / Năm đối chiếu lũy kế theo thể thức Nghị định 30/2020/NĐ-CP"
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <Button
@@ -643,9 +882,17 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
           >
             AI Biên tập Văn phong
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={onClose}>
               Đóng
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              leftIcon={<Printer size={15} className="text-slate-700" />}
+              onClick={handlePrintA4Report}
+            >
+              In Báo cáo A4
             </Button>
             <Button
               variant="emerald"
@@ -661,16 +908,26 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
     >
       <div className="space-y-4 text-xs">
         {toast && (
-          <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium flex items-center gap-2">
-            <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-            <span>{toast}</span>
+          <div
+            className={`px-3.5 py-2.5 rounded-lg border font-medium flex items-center gap-2 ${
+              toast.tone === "error"
+                ? "bg-rose-50 border-rose-200 text-rose-900"
+                : "bg-emerald-50 border-emerald-200 text-emerald-900"
+            }`}
+          >
+            {toast.tone === "error" ? (
+              <AlertCircle size={14} className="text-rose-600 shrink-0" />
+            ) : (
+              <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
+            )}
+            <span>{toast.text}</span>
           </div>
         )}
 
         {/* Issuer + Period Selector */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
           <div className="space-y-1.5">
-            <label className="font-semibold text-slate-700 block">Cơ quan ban hành & Chữ ký</label>
+            <label className="font-semibold text-slate-700 block">Cơ quan ban hành &amp; Chữ ký</label>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
@@ -698,7 +955,9 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
           </div>
 
           <div className="space-y-1.5">
-            <label className="font-semibold text-slate-700 block">Loại kỳ báo cáo</label>
+            <label className="font-semibold text-slate-700 block">
+              Kỳ báo cáo ({periodLabel})
+            </label>
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -770,32 +1029,68 @@ Hãy viết trả về JSON thuần (không bọc markdown) gồm 2 trường:
           </div>
         </div>
 
-        {/* Snapshot of Auto-Collected Metrics */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {/* Snapshot of Auto-Collected Metrics (Trong kỳ vs Lũy kế) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-            <div className="text-[11px] text-slate-500">Nhân khẩu • Hộ</div>
-            <div className="text-sm font-extrabold text-slate-900">
-              {formatVNNumber(stats.totalRes)} • {formatVNNumber(stats.totalHh)}
+            <div className="text-[11px] text-slate-500">Tạm trú Quá hạn • Khẩn ≤15N</div>
+            <div className="text-sm font-extrabold text-rose-700 mt-0.5 tabular-nums">
+              {formatVNNumber(stats.expiredTempRes)} QH •{" "}
+              <span className="text-amber-700">{formatVNNumber(stats.urgent15TempRes)} ≤15N</span>
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Tổng {formatVNNumber(stats.totalRes)} dân • {formatVNNumber(stats.totalHh)} hộ
             </div>
           </div>
+
           <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-            <div className="text-[11px] text-slate-500">Cơ sở KD • Nhà trọ</div>
-            <div className="text-sm font-extrabold text-slate-900">
-              {stats.totalBiz} • {stats.hostels} trọ
+            <div className="text-[11px] text-slate-500">PCCC Đạt chuẩn thực tế</div>
+            <div className="text-sm font-extrabold text-slate-900 mt-0.5 tabular-nums">
+              {stats.pcccPassed}/{stats.totalBiz} ({stats.pcccPassRate}%)
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              {stats.hostels} trọ • {stats.pcccOverdue180d} quá hạn tái kiểm &gt;180N
             </div>
           </div>
+
           <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-            <div className="text-[11px] text-slate-500">Phản ánh 1022</div>
-            <div className="text-sm font-extrabold text-emerald-700">
-              {stats.resolvedReports}/{stats.totalReports} ({stats.resolveRate}%)
+            <div className="text-[11px] text-slate-500">Phản ánh 1022 ({periodLabel})</div>
+            <div className="text-sm font-extrabold text-emerald-700 mt-0.5 tabular-nums">
+              {stats.periodReportsResolved}/{stats.periodReportsTotal} ({stats.periodReportsResolveRate}%)
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Trễ SLA: {stats.periodReportsOverdueSla} • Lũy kế: {stats.cumulativeReportsTotal}
             </div>
           </div>
+
           <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
-            <div className="text-[11px] text-slate-500">Người ký văn bản</div>
+            <div className="text-[11px] text-slate-500">Nhiệm vụ &amp; Lịch ({periodLabel})</div>
+            <div className="text-sm font-extrabold text-indigo-800 mt-0.5 tabular-nums">
+              {stats.periodTasksDone}/{stats.periodTasksTotal} việc • {stats.periodSchedulesCount} lịch
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Quá hạn: {stats.periodTasksOverdue} • Sự kiện: {stats.periodEventsCount}
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
+            <div className="text-[11px] text-slate-500">Thu – Chi Quỹ ({periodLabel})</div>
+            <div className="text-sm font-extrabold text-emerald-800 mt-0.5 tabular-nums">
+              +{formatVNNumber(stats.periodIncome)}đ / -{formatVNNumber(stats.periodExpense)}đ
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              Tồn lũy kế: {formatVNNumber(stats.cumulativeFundBalance)}đ
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-lg border border-slate-200 bg-white">
+            <div className="text-[11px] text-slate-500">An sinh • Người ký</div>
             <div className="text-xs font-bold text-slate-900 truncate mt-0.5">
               {issuerType === "chibo"
                 ? leaders.partySecretary.name
                 : leaders.neighborhoodHead.name}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5">
+              {formatVNNumber(stats.welfareActiveCount)} an sinh • {formatVNNumber(stats.longevityMilestoneCount)} cụ mừng thọ
             </div>
           </div>
         </div>

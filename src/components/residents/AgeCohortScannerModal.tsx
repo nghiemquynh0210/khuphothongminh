@@ -21,7 +21,7 @@ import { Button } from "../ui/Button";
 import { formatVNNumber } from "../../utils/numberFormat";
 import { formatCompactKp3Address } from "../../utils/householdRecognitionUtils";
 import { getEffectiveResidencyStatus } from "../../utils/residencyClassifier";
-import { maskCccd } from "../../utils/kp3Utils";
+import { maskCccd, sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
 import { recordAuditLog } from "../../utils/auditLogger";
 import { loadPortalSetting, savePortalSetting } from "../../utils/supabaseSync";
 
@@ -624,7 +624,7 @@ export function AgeCohortScannerModal({
     });
 
     const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = XLSX.utils.json_to_sheet(rows.map(sanitizeSpreadsheetRow));
     ws["!cols"] = [
       { wch: 6 },
       { wch: 26 },
@@ -652,7 +652,11 @@ export function AgeCohortScannerModal({
         { "Chỉ tiêu đăng ký NVQS tuổi 17": "Đã đăng ký NVQS lần đầu", "Số lượng": nvqs17Stats.registered, "Tỷ lệ": `${nvqs17Stats.pct}%` },
         { "Chỉ tiêu đăng ký NVQS tuổi 17": "Chưa đăng ký (cần vận động nhắc)", "Số lượng": nvqs17Stats.unregistered, "Tỷ lệ": `${100 - nvqs17Stats.pct}%` },
       ];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sumRows), "TongHop_Tuoi17");
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sumRows.map(sanitizeSpreadsheetRow)),
+        "TongHop_Tuoi17"
+      );
     } else if (isNvqs1827 && nvqs1827Stats) {
       const sumRows = NVQS_1827_STATUS_OPTIONS.map((opt) => ({
         "Phân loại thực lực NVQS (Điều 30 & 41 Luật NVQS)": opt.label,
@@ -664,7 +668,11 @@ export function AgeCohortScannerModal({
         "Số lượng": nvqs1827Stats.total,
         "Căn cứ pháp lý": activePreset.legalBasis,
       });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sumRows), "TongHop_ThucLuc_NVQS");
+      XLSX.utils.book_append_sheet(
+        wb,
+        XLSX.utils.json_to_sheet(sumRows.map(sanitizeSpreadsheetRow)),
+        "TongHop_ThucLuc_NVQS"
+      );
     }
 
     const fileName = `KP3_RaSoat_${presetId}_${targetYear}_${

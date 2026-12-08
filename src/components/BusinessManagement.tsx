@@ -98,12 +98,16 @@ import { supabase } from "../lib/supabase";
 import { ReportSelect } from "./reports/ReportSelect";
 import { ConfirmModal, InlineNotice } from "./ui/ConfirmModal";
 import { Modal } from "./ui/Modal";
-import { KP3_AREA_LIST, extractKp3Area, isSmallBusinessOrHostel, formatShortRecordId } from "../utils/kp3Utils";
+import { KP3_AREA_LIST, extractKp3Area, isSmallBusinessOrHostel, formatShortRecordId, sanitizeSpreadsheetRow } from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 import { getBusinessCreatePath, getBusinessDetailPath, getBusinessEditPath, navigate } from "../routes";
 import { normalizeEntityLandParcels } from "../utils/landParcelsUtils";
 import { getNormalizedLinkedHouseholdCodes } from "../utils/addressCoLocationUtils";
-import { FireSafetyAndHostelQrHub } from "./businesses/FireSafetyAndHostelQrHub";
+import {
+  FireSafetyAndHostelQrHub,
+  getBusinessPcccStatus,
+  getPcccReinspectionStatus,
+} from "./businesses/FireSafetyAndHostelQrHub";
 import { upsertResidentToDb } from "../utils/supabaseSync";
 import { normalizeSearchVietnamese } from "../utils/specialSupervisionUtils";
 
@@ -315,7 +319,13 @@ export default function BusinessManagement({
   // GIS Coordinate Pinning & Navigation Modal States
   const [gisPinModalBusiness, setGisPinModalBusiness] = useState<Business | null>(null);
   const [gisPinInput, setGisPinInput] = useState("");
-  const [activeBizSubTab, setActiveBizSubTab] = useState<"directory" | "pccc" | "hostel_qr">("directory");
+  const [activeBizSubTab, setActiveBizSubTab] = useState<"directory" | "pccc" | "hostel_qr">(() => {
+    if (typeof window !== "undefined") {
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (tabParam === "pccc" || tabParam === "hostel_qr") return tabParam;
+    }
+    return "directory";
+  });
 
   const handleDirections = (b: Business) => {
     let coords = b.coordinates;
@@ -599,24 +609,29 @@ export default function BusinessManagement({
           (categoryFilter === "Y tế / Sức khỏe" && bGroup === "Y tế / Chăm sóc sức khỏe");
       }
 
+      const pcccStatus = getBusinessPcccStatus(b);
       let matchesEstablishmentFilter = true;
       if (establishmentFilter === "household") {
         matchesEstablishmentFilter = !b.isAccommodation;
       } else if (establishmentFilter === "accommodation") {
         matchesEstablishmentFilter = isAccommodationBusiness(b);
       } else if (establishmentFilter === "pccc-pass") {
-        matchesEstablishmentFilter = Boolean(b.safetyCertified);
+        matchesEstablishmentFilter = pcccStatus === "Đạt";
       } else if (establishmentFilter === "pccc-fail") {
-        matchesEstablishmentFilter = !b.safetyCertified;
+        matchesEstablishmentFilter = pcccStatus !== "Đạt";
       } else if (establishmentFilter === "has-sodo") {
         matchesEstablishmentFilter = Boolean(b.soDoFile || b.landParcels?.some((p) => p.soDoFile));
       }
 
       let matchesPccc = true;
       if (pcccFilter === "Đạt chuẩn") {
-        matchesPccc = Boolean(b.safetyCertified);
+        matchesPccc = pcccStatus === "Đạt";
       } else if (pcccFilter === "Chưa đạt") {
-        matchesPccc = !b.safetyCertified;
+        matchesPccc = pcccStatus === "Chưa đạt";
+      } else if (pcccFilter === "Chưa kiểm tra") {
+        matchesPccc = pcccStatus === "Chưa kiểm tra";
+      } else if (pcccFilter === "Quá hạn tái kiểm >180N") {
+        matchesPccc = getPcccReinspectionStatus(b).isOverdue;
       }
 
       let matchesStreet = true;
@@ -668,7 +683,7 @@ export default function BusinessManagement({
       const activeCount = secBusinesses.filter(b => b.status === "Đang hoạt động").length;
       const pausedOrPendingCount = secBusinesses.filter(b => b.status !== "Đang hoạt động").length;
       const employeeCount = secBusinesses.reduce((acc, b) => acc + (b.employeeCount || 0), 0);
-      const certifiedPcccCount = secBusinesses.filter(b => b.safetyCertified).length;
+      const certifiedPcccCount = secBusinesses.filter(b => getBusinessPcccStatus(b) === "Đạt").length;
       return {
         ...sec,
         count,
@@ -702,7 +717,7 @@ export default function BusinessManagement({
       if (isAccommodationBusiness(b)) accom++;
       rooms += b.soPhong || 0;
       if (b.soDoFile || b.landParcels?.some((p) => p.soDoFile)) soDo++;
-      if (b.safetyCertified) pccc++;
+      if (getBusinessPcccStatus(b) === "Đạt") pccc++;
     }
     return {
       totalAccomCount: accom,
@@ -760,7 +775,7 @@ export default function BusinessManagement({
         "Địa chỉ": b.address || "Chưa cập nhật",
         "Khu vực KP3": extractKp3Area(b.address),
         "Loại mặt bằng": b.premisesType || "Nhà phố",
-        "Chứng nhận PCCC": b.safetyCertified ? "Đạt chuẩn" : "Chưa đạt",
+        "Chứng nhận PCCC": getBusinessPcccStatus(b),
         "Cơ sở lưu trú": isAccom ? "Có" : "Không",
         "Số phòng": isAccom ? b.soPhong || 0 : 0,
         "Số người lưu trú thực tế": stayingCount,
@@ -792,7 +807,7 @@ export default function BusinessManagement({
         "Cư dân lưu trú (CSDL)": staying.length > 0 ? staying.length : b.soNguoiLuuTru || 0,
         "Sắp hết hạn tạm trú (<30 ngày)": expiringSoon,
         "Đã quá hạn tạm trú": expired,
-        "An toàn PCCC": b.safetyCertified ? "Đạt chuẩn" : "Cần kiểm tra",
+        "An toàn PCCC": getBusinessPcccStatus(b),
         "Cam kết ANTT": (b as any).hasCamKetAnNinh ? "Đã ký cam kết" : "Chưa cập nhật",
       };
     });
@@ -821,7 +836,7 @@ export default function BusinessManagement({
         "Loại đất": b.loaiDat || "ODT",
         "Số GCN QSDĐ": b.soGcn || "Chưa cập nhật",
         "Hồ sơ Sổ đỏ đính kèm": hasSoDo ? "Đã nộp" : "Chưa nộp",
-        "Chứng nhận PCCC": b.safetyCertified ? "Đạt chuẩn" : "Chưa đạt",
+        "Chứng nhận PCCC": getBusinessPcccStatus(b),
         "Số biên bản kiểm tra": b.inspections?.length || 0,
       };
     });
@@ -829,21 +844,22 @@ export default function BusinessManagement({
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       wb,
-      XLSX.utils.json_to_sheet(sheet1Rows),
+      XLSX.utils.json_to_sheet(sheet1Rows.map(sanitizeSpreadsheetRow)),
       "Co_So_Kinh_Doanh"
     );
     XLSX.utils.book_append_sheet(
       wb,
       XLSX.utils.json_to_sheet(
-        sheet2Rows.length > 0
+        (sheet2Rows.length > 0
           ? sheet2Rows
           : [{ "Ghi chú": "Không có cơ sở nhà trọ/lưu trú trong bộ lọc hiện tại" }]
+        ).map(sanitizeSpreadsheetRow)
       ),
       "Nha_Tro_Luu_Tru"
     );
     XLSX.utils.book_append_sheet(
       wb,
-      XLSX.utils.json_to_sheet(sheet3Rows),
+      XLSX.utils.json_to_sheet(sheet3Rows.map(sanitizeSpreadsheetRow)),
       "Dia_Chinh_PCCC"
     );
 
@@ -1175,8 +1191,10 @@ export default function BusinessManagement({
               onChange={(nextVal) => { setPcccFilter(nextVal); setCurrentPage(1); }}
               options={[
                 { value: "Tất cả", label: "Tất cả PCCC" },
-                { value: "Đạt chuẩn", label: "Đạt chuẩn an toàn PCCC" },
-                { value: "Chưa đạt", label: "Chưa đạt / Cần nhắc nhở" },
+                { value: "Đạt chuẩn", label: "Đạt chuẩn PCCC" },
+                { value: "Chưa đạt", label: "Chưa đạt PCCC" },
+                { value: "Chưa kiểm tra", label: "Chưa kiểm tra PCCC" },
+                { value: "Quá hạn tái kiểm >180N", label: "Quá hạn tái kiểm >180 ngày" },
               ]}
               className="w-full"
             />
@@ -1476,11 +1494,35 @@ export default function BusinessManagement({
                           )}
                         </div>
 
-                        {b.safetyCertified && (
-                          <span className="inline-flex items-center gap-0.5 text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-md font-bold text-xs whitespace-nowrap">
-                            <ShieldCheck size={11} className="text-emerald-700" /> PCCC
-                          </span>
-                        )}
+                        {(() => {
+                          const pcccSt = getBusinessPcccStatus(b);
+                          const reinspect = getPcccReinspectionStatus(b);
+                          return (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {pcccSt === "Đạt" ? (
+                                <span className="inline-flex items-center gap-0.5 text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-md font-bold text-xs whitespace-nowrap">
+                                  <ShieldCheck size={11} className="text-emerald-700" /> PCCC Đạt
+                                </span>
+                              ) : pcccSt === "Chưa đạt" ? (
+                                <span className="inline-flex items-center gap-0.5 text-rose-800 bg-rose-50 border border-rose-200 px-2 py-1 rounded-md font-bold text-xs whitespace-nowrap">
+                                  <AlertTriangle size={11} className="text-rose-700" /> PCCC Chưa đạt
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-0.5 text-slate-700 bg-slate-100 border border-slate-200 px-2 py-1 rounded-md font-semibold text-xs whitespace-nowrap">
+                                  PCCC Chưa KT
+                                </span>
+                              )}
+                              {reinspect.isOverdue && (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-amber-900 bg-amber-100 border border-amber-300 px-1.5 py-1 rounded-md font-bold text-[10px] whitespace-nowrap"
+                                  title={`Lần kiểm tra gần nhất: ${reinspect.lastInspectionDate}`}
+                                >
+                                  &gt;180N tái kiểm
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -1650,11 +1692,35 @@ export default function BusinessManagement({
                                 </span>
                               )}
 
-                              {b.safetyCertified && (
-                                <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                                  <ShieldCheck size={11} className="text-emerald-600" /> PCCC đạt
-                                </span>
-                              )}
+                              {(() => {
+                                const pcccSt = getBusinessPcccStatus(b);
+                                const reinspect = getPcccReinspectionStatus(b);
+                                return (
+                                  <>
+                                    {pcccSt === "Đạt" ? (
+                                      <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                        <ShieldCheck size={11} className="text-emerald-600" /> PCCC Đạt
+                                      </span>
+                                    ) : pcccSt === "Chưa đạt" ? (
+                                      <span className="text-xs font-bold text-rose-800 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                                        <AlertTriangle size={11} className="text-rose-600" /> PCCC Chưa đạt
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-md">
+                                        PCCC Chưa kiểm tra
+                                      </span>
+                                    )}
+                                    {reinspect.isOverdue && (
+                                      <span
+                                        className="text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded"
+                                        title={`Kiểm tra gần nhất: ${reinspect.lastInspectionDate}`}
+                                      >
+                                        Quá hạn tái kiểm &gt;180N
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </td>
 

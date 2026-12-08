@@ -71,6 +71,15 @@ import { formatVNNumber } from "../utils/numberFormat";
 import { getResidentDetailPath, navigate } from "../routes";
 import { getStoredAssociations } from "../data/associationsData";
 import { extractKeyLeadersSummary } from "../utils/leadershipSync";
+import { escapeHtml as escapeSafeHtml } from "../utils/sanitizeHtml";
+import {
+  LONGEVITY_MILESTONES,
+  buildLongevityPrintHtml,
+  detectDuplicateBenefitRecipients,
+  excludeDuplicateRecipients,
+  filterEligibleCampaignRecipients,
+  filterLongevityRecipients,
+} from "../utils/welfareDuplicateGuard";
 import {
   DEFAULT_WELFARE_SUBCATEGORIES,
   ALL_STANDARD_BENEFITS,
@@ -223,6 +232,10 @@ export default function SocialWelfare({
   const [selectedCategoryPill, setSelectedCategoryPill] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [toFilter, setToFilter] = useState<string>("all");
+  const [longevityOnlyFilter, setLongevityOnlyFilter] = useState<boolean>(false);
+  const [longevityMilestoneFilter, setLongevityMilestoneFilter] = useState<
+    "all" | 70 | 75 | 80 | 85 | 90 | 95 | 100
+  >("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
   const itemsPerPage = 8;
@@ -689,9 +702,48 @@ export default function SocialWelfare({
   const [camCashAmount, setCamCashAmount] = useState<number>(1000000);
   const [camGiftDesc, setCamGiftDesc] = useState("Túi quà nhu yếu phẩm (Gạo ST25, dầu ăn, bánh mứt trị giá 500.000đ)");
   const [camFundingSource, setCamFundingSource] = useState("Quỹ Vì người nghèo KP3 & Ngân sách Phường");
-  const [camDate, setCamDate] = useState("2026-11-20");
+  const [camDate, setCamDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [camLocation, setCamLocation] = useState("Nhà văn hóa Khu phố 3");
   const [camNotes, setCamNotes] = useState("");
+  const [camExcludeDuplicates, setCamExcludeDuplicates] = useState(true);
+  const [camConfirmDuplicateOverride, setCamConfirmDuplicateOverride] = useState(false);
+
+  const campaignCandidateSplit = useMemo(
+    () => filterEligibleCampaignRecipients(effectiveRecipients, camCategories),
+    [effectiveRecipients, camCategories]
+  );
+
+  const campaignDuplicateWarnings = useMemo(
+    () =>
+      detectDuplicateBenefitRecipients({
+        candidates: campaignCandidateSplit.eligible,
+        allRecipients: effectiveRecipients,
+        existingCampaigns: campaigns,
+        existingEmergencyRecords: emergencyRecords,
+        targetDate: camDate,
+        windowDays: 60,
+        includeSameYearCampaigns: true,
+      }),
+    [
+      campaignCandidateSplit.eligible,
+      effectiveRecipients,
+      campaigns,
+      emergencyRecords,
+      camDate,
+    ]
+  );
+
+  const finalCampaignRecipients = useMemo(() => {
+    if (!camExcludeDuplicates) return campaignCandidateSplit.eligible;
+    return excludeDuplicateRecipients(
+      campaignCandidateSplit.eligible,
+      campaignDuplicateWarnings
+    );
+  }, [
+    campaignCandidateSplit.eligible,
+    campaignDuplicateWarnings,
+    camExcludeDuplicates,
+  ]);
 
   const getCampaignTargetRecipients = (cam: WelfareCampaign): WelfareRecipient[] => {
     if (Array.isArray(cam.recipientIds) && cam.recipientIds.length > 0) {
@@ -699,7 +751,9 @@ export default function SocialWelfare({
       const byIds = effectiveRecipients.filter(r => idSet.has(r.id));
       if (byIds.length > 0) return byIds;
     }
-    return effectiveRecipients.filter(r => cam.targetCategories.includes(r.category));
+    return effectiveRecipients.filter(
+      r => cam.targetCategories.includes(r.category) && r.status === "Đang nhận trợ cấp"
+    );
   };
 
   const handleCreateCampaign = (e: React.FormEvent) => {
@@ -712,12 +766,32 @@ export default function SocialWelfare({
       showToast("Vui lòng chọn ít nhất 01 phân hệ đối tượng thụ hưởng!", "error");
       return;
     }
+    if (!Number.isFinite(camCashAmount) || camCashAmount < 0) {
+      showToast("Số tiền hỗ trợ mỗi đối tượng không hợp lệ (không được âm)!", "error");
+      return;
+    }
 
-    // Match real recipients from selected categories (never fabricate fake targetCount = 10)
-    const matchingRecs = effectiveRecipients.filter(r => camCategories.includes(r.category));
-    if (matchingRecs.length === 0) {
+    if (
+      !camExcludeDuplicates &&
+      campaignDuplicateWarnings.length > 0 &&
+      !camConfirmDuplicateOverride
+    ) {
       showToast(
-        "Phân hệ đã chọn hiện có 0 đối tượng thụ hưởng. Vui lòng bấm \"Đồng bộ Người cao tuổi & Chính sách từ CSDL Dân cư\" hoặc thêm đối tượng trước khi lập đợt!",
+        `Phát hiện ${campaignDuplicateWarnings.length} đối tượng đã nhận quà/trợ cấp trùng kỳ. Vui lòng loại bỏ người trùng hoặc tick xác nhận cấp bổ sung!`,
+        "error"
+      );
+      return;
+    }
+
+    const matchingRecs = finalCampaignRecipients;
+    if (matchingRecs.length === 0) {
+      const skippedCount =
+        campaignCandidateSplit.excludedSuspended.length +
+        campaignCandidateSplit.excludedPending.length;
+      showToast(
+        skippedCount > 0
+          ? `Không còn đối tượng đủ điều kiện sau khi tự động loại trừ ${skippedCount} hồ sơ Đã tạm ngưng / Chờ duyệt hoặc trùng quà.`
+          : "Phân hệ đã chọn hiện có 0 đối tượng đang nhận trợ cấp. Vui lòng đồng bộ hoặc thêm đối tượng trước khi lập đợt!",
         "error"
       );
       return;
@@ -727,7 +801,7 @@ export default function SocialWelfare({
     const total = count * camCashAmount;
 
     const newCampaign: WelfareCampaign = {
-      id: "CAM-" + String(campaigns.length + 1).padStart(3, "0"),
+      id: "CAM-" + Date.now().toString(36).toUpperCase(),
       title: camTitle.trim(),
       type: "batch",
       targetCategories: camCategories,
@@ -746,8 +820,19 @@ export default function SocialWelfare({
 
     const updated = [newCampaign, ...campaigns];
     updateCampaigns(updated);
+    if (!camExcludeDuplicates && campaignDuplicateWarnings.length > 0) {
+      void recordAuditLog({
+        actorName: "Cán bộ An sinh Xã hội KP3",
+        actorRole: "Cán bộ BĐH Khu phố 3",
+        category: "RESIDENT_CRUD",
+        actionTitle: `Xác nhận cấp bổ sung đợt quà "${newCampaign.title}"`,
+        targetSummary: `Gồm ${campaignDuplicateWarnings.length} đối tượng đã nhận quà trong kỳ gần đây (${count} suất tổng)`,
+      });
+    }
     setShowAddCampaignModal(false);
-    showToast(`Đã lập đề xuất đợt hỗ trợ "${newCampaign.title}" (${count} đối tượng thực tế) thành công!`, "success");
+    setCamConfirmDuplicateOverride(false);
+    setCamExcludeDuplicates(true);
+    showToast(`Đã lập đề xuất đợt hỗ trợ "${newCampaign.title}" (${count} đối tượng hợp lệ) thành công!`, "success");
 
     // Reset Form
     setCamTitle("");
@@ -788,6 +873,35 @@ export default function SocialWelfare({
   const [emgDisbursedBy, setEmgDisbursedBy] = useState(() => defaultEmgDisburser);
   const [emgFundingSource, setEmgFundingSource] = useState("Quỹ Cứu trợ khẩn cấp & Tương thân tương ái KP3");
   const [emgNotes, setEmgNotes] = useState("");
+  const [emgConfirmDuplicateOverride, setEmgConfirmDuplicateOverride] = useState(false);
+
+  const emergencyDuplicateWarnings = useMemo(() => {
+    if (!emgRecipientName.trim() && !emgCccd.trim()) return [];
+    return detectDuplicateBenefitRecipients({
+      candidates: [
+        {
+          id: emgRecipientId || "NEW_EMG_CANDIDATE",
+          fullName: emgRecipientName.trim(),
+          cccd: emgCccd.trim(),
+          address: emgAddress.trim(),
+        },
+      ],
+      allRecipients: effectiveRecipients,
+      existingCampaigns: campaigns,
+      existingEmergencyRecords: emergencyRecords,
+      targetDate: new Date().toISOString().split("T")[0],
+      windowDays: 60,
+      includeSameYearCampaigns: false,
+    });
+  }, [
+    emgRecipientId,
+    emgRecipientName,
+    emgCccd,
+    emgAddress,
+    effectiveRecipients,
+    campaigns,
+    emergencyRecords,
+  ]);
 
   // Pre-fill Emergency Modal when triggered from a card
   const handleOpenEmergencyForRecipient = (rec: WelfareRecipient) => {
@@ -799,6 +913,7 @@ export default function SocialWelfare({
     setEmgCategory(rec.category);
     setEmgAmount(3000000);
     setEmgReason(`Hỗ trợ khó khăn đột xuất cho gia đình đối tượng ${rec.fullName} (${rec.category})`);
+    setEmgConfirmDuplicateOverride(false);
     setShowEmergencyModal(true);
   };
 
@@ -808,9 +923,20 @@ export default function SocialWelfare({
       showToast("Vui lòng nhập đối tượng và lý do hỗ trợ khẩn cấp!", "error");
       return;
     }
+    if (!Number.isFinite(emgAmount) || emgAmount < 0) {
+      showToast("Số tiền hỗ trợ khẩn cấp không hợp lệ (không được âm hoặc NaN)!", "error");
+      return;
+    }
+    if (emergencyDuplicateWarnings.length > 0 && !emgConfirmDuplicateOverride) {
+      showToast(
+        "Đối tượng này vừa nhận hỗ trợ trong 60 ngày qua. Vui lòng tick xác nhận cấp bổ sung trước khi chi!",
+        "error"
+      );
+      return;
+    }
 
     const newRecord: EmergencySupportRecord = {
-      id: "EMG-" + String(emergencyRecords.length + 1).padStart(3, "0"),
+      id: "EMG-" + Date.now().toString(36).toUpperCase(),
       recipientId: emgRecipientId || "WF_EMG_" + Date.now().toString(36).toUpperCase(),
       recipientName: emgRecipientName.trim(),
       cccd: emgCccd.trim(),
@@ -829,6 +955,15 @@ export default function SocialWelfare({
 
     const updated = [newRecord, ...emergencyRecords];
     updateEmergencyRecords(updated);
+    if (emergencyDuplicateWarnings.length > 0) {
+      void recordAuditLog({
+        actorName: emgDisbursedBy || "Cán bộ An sinh Xã hội KP3",
+        actorRole: "Cán bộ BĐH Khu phố 3",
+        category: "RESIDENT_CRUD",
+        actionTitle: `Xác nhận chi cứu trợ khẩn cấp bổ sung (${newRecord.id})`,
+        targetSummary: `${newRecord.recipientName} • ${formatVNNumber(emgAmount)}đ (đã nhận trong 60 ngày: ${emergencyDuplicateWarnings[0].sourceTitle})`,
+      });
+    }
     if (onRecordFundExpenditure && emgAmount > 0) {
       onRecordFundExpenditure({
         id: `EXP_${newRecord.id}_${Date.now().toString(36)}`,
@@ -842,6 +977,7 @@ export default function SocialWelfare({
         approvedBy: emgApprover.trim() || "Trưởng Ban Điều hành KP3"
       });
     }
+    setEmgConfirmDuplicateOverride(false);
     setShowEmergencyModal(false);
     showToast(`Đã chi trả hỗ trợ ngay ${formatVNNumber(emgAmount)} VNĐ cho ${emgRecipientName} và ghi nhận phiếu chi Quỹ khu phố.`, "success");
   };
@@ -1144,12 +1280,7 @@ export default function SocialWelfare({
       return;
     }
 
-    const escapeHtml = (val: string) =>
-      String(val || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    const escapeHtml = (val: string) => escapeSafeHtml(val);
 
     const now = new Date();
     const dayStr = String(now.getDate()).padStart(2, "0");
@@ -1334,6 +1465,84 @@ export default function SocialWelfare({
     printWin.document.close();
   };
 
+  // Longevity Milestone Candidates (70, 75, 80, 85, 90, 95, 100+ tuổi)
+  const allLongevityCandidates = useMemo(
+    () =>
+      filterLongevityRecipients({
+        recipients: effectiveRecipients,
+        residents,
+        targetYear: residentWelfareStats.currentYear,
+        milestoneFilter: "all",
+        excludeSuspended: true,
+      }),
+    [effectiveRecipients, residents, residentWelfareStats.currentYear]
+  );
+
+  const filteredLongevityCandidates = useMemo(
+    () =>
+      filterLongevityRecipients({
+        recipients: effectiveRecipients,
+        residents,
+        targetYear: residentWelfareStats.currentYear,
+        milestoneFilter: longevityMilestoneFilter,
+        excludeSuspended: true,
+      }),
+    [
+      effectiveRecipients,
+      residents,
+      residentWelfareStats.currentYear,
+      longevityMilestoneFilter,
+    ]
+  );
+
+  const longevityRecipientIdSet = useMemo(
+    () => new Set(filteredLongevityCandidates.map((c) => c.recipient.id)),
+    [filteredLongevityCandidates]
+  );
+
+  const handlePrintLongevityListA4 = () => {
+    if (filteredLongevityCandidates.length === 0) {
+      showToast(
+        "Chưa có cụ nào khớp mốc tuổi chúc thọ năm nay trong danh sách An sinh. Hãy bấm Đồng bộ CSDL Dân cư trước!",
+        "error"
+      );
+      return;
+    }
+    const printWin = window.open("", "_blank", "width=1120,height=820");
+    if (!printWin) {
+      showToast("Trình duyệt đang chặn cửa sổ bật lên. Vui lòng cho phép mở tab in!", "error");
+      return;
+    }
+
+    const htmlDoc = buildLongevityPrintHtml(filteredLongevityCandidates, {
+      year: residentWelfareStats.currentYear,
+      milestoneLabel:
+        longevityMilestoneFilter === "all"
+          ? undefined
+          : longevityMilestoneFilter === 100
+            ? "Từ 100 tuổi trở lên"
+            : `Tròn ${longevityMilestoneFilter} tuổi`,
+      neighborhoodHeadName: liveWelfareLeaders.neighborhoodHead.name,
+      partySecretaryName: liveWelfareLeaders.partySecretary.name,
+    });
+
+    printWin.document.open();
+    printWin.document.write(htmlDoc);
+    printWin.document.close();
+
+    void recordAuditLog({
+      actorName: "Cán bộ An sinh Xã hội KP3",
+      actorRole: "Cán bộ BĐH Khu phố 3",
+      category: "DATA_EXPORT",
+      actionTitle: `In A4 Danh sách Chúc thọ tròn tuổi năm ${residentWelfareStats.currentYear}`,
+      targetSummary: `${filteredLongevityCandidates.length} cụ (${
+        longevityMilestoneFilter === "all"
+          ? "70–100+ tuổi"
+          : `mốc ${longevityMilestoneFilter}t`
+      })`,
+    });
+  };
+
   // Filter Recipients
   const filteredRecipients = useMemo(() => {
     return effectiveRecipients.filter(r => {
@@ -1348,10 +1557,19 @@ export default function SocialWelfare({
       const matchStatus = statusFilter === "all" || r.status === statusFilter;
       const areaLabel = extractKp3Area(r.address);
       const matchTo = toFilter === "all" || areaLabel === toFilter;
+      const matchLongevity = !longevityOnlyFilter || longevityRecipientIdSet.has(r.id);
 
-      return matchSearch && matchCategory && matchStatus && matchTo;
+      return matchSearch && matchCategory && matchStatus && matchTo && matchLongevity;
     });
-  }, [effectiveRecipients, searchTerm, selectedCategoryPill, statusFilter, toFilter]);
+  }, [
+    effectiveRecipients,
+    searchTerm,
+    selectedCategoryPill,
+    statusFilter,
+    toFilter,
+    longevityOnlyFilter,
+    longevityRecipientIdSet,
+  ]);
 
   // Pagination
   const totalItems = filteredRecipients.length;
@@ -1808,6 +2026,79 @@ export default function SocialWelfare({
                   </button>
                 );
               })}
+            </div>
+
+            {/* Bộ lọc Chúc thọ tròn tuổi (70, 75, 80, 85, 90, 95, 100+ tuổi) & In A4 1 chạm */}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="welfare-longevity-filter-btn"
+                  onClick={() => {
+                    setLongevityOnlyFilter((prev) => !prev);
+                    setCurrentPage(1);
+                  }}
+                  className={`h-7 px-2.5 rounded-lg text-xs font-bold transition-colors cursor-pointer border inline-flex items-center gap-1.5 ${
+                    longevityOnlyFilter
+                      ? "bg-rose-700 text-white border-rose-700"
+                      : "bg-rose-50/70 text-rose-800 border-rose-200 hover:bg-rose-100"
+                  }`}
+                >
+                  <Award size={12} />
+                  <span>
+                    Chúc thọ tròn tuổi {residentWelfareStats.currentYear} ({allLongevityCandidates.length} cụ)
+                  </span>
+                </button>
+
+                {longevityOnlyFilter && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLongevityMilestoneFilter("all");
+                        setCurrentPage(1);
+                      }}
+                      className={`h-7 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                        longevityMilestoneFilter === "all"
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                      }`}
+                    >
+                      Tất cả mốc
+                    </button>
+                    {LONGEVITY_MILESTONES.map((ageMilestone) => (
+                      <button
+                        key={ageMilestone}
+                        type="button"
+                        onClick={() => {
+                          setLongevityMilestoneFilter(ageMilestone);
+                          setCurrentPage(1);
+                        }}
+                        className={`h-7 px-2 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                          longevityMilestoneFilter === ageMilestone
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        {ageMilestone === 100 ? "100+ tuổi" : `${ageMilestone} tuổi`}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+
+              {canManage && (
+                <button
+                  type="button"
+                  data-testid="welfare-print-longevity-btn"
+                  onClick={handlePrintLongevityListA4}
+                  className="h-7 px-2.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  title="In Danh sách Chúc thọ tròn tuổi (70, 75, 80, 85, 90, 95, 100+ tuổi) khổ A4 chuẩn NĐ 30"
+                >
+                  <Printer size={12} />
+                  <span>In DS Chúc thọ A4 ({filteredLongevityCandidates.length})</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2976,12 +3267,14 @@ export default function SocialWelfare({
               {/* Target Categories Selection */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  Đối tượng thụ hưởng (chọn nhiều phân hệ — khớp {effectiveRecipients.filter(r => camCategories.includes(r.category)).length} người):
+                  Đối tượng thụ hưởng (chọn nhiều phân hệ — {finalCampaignRecipients.length} người hợp lệ sẽ nhận quà):
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 max-h-36 overflow-y-auto">
                   {subCategories.map(s => {
                     const isChecked = camCategories.includes(s.name);
-                    const subCount = effectiveRecipients.filter(r => r.category === s.name).length;
+                    const subActiveCount = effectiveRecipients.filter(
+                      r => r.category === s.name && r.status === "Đang nhận trợ cấp"
+                    ).length;
                     return (
                       <label key={s.id} className="flex items-center justify-between gap-1.5 cursor-pointer font-medium text-slate-800 text-xs">
                         <span className="flex items-center gap-1.5 min-w-0">
@@ -2997,19 +3290,102 @@ export default function SocialWelfare({
                           <span className="truncate">{s.name}</span>
                         </span>
                         <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">
-                          {subCount}
+                          {subActiveCount}
                         </span>
                       </label>
                     );
                   })}
                 </div>
+                {(campaignCandidateSplit.excludedSuspended.length > 0 ||
+                  campaignCandidateSplit.excludedPending.length > 0) && (
+                  <p className="mt-1.5 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    Đã tự động loại trừ{" "}
+                    <strong>{campaignCandidateSplit.excludedSuspended.length}</strong> hồ sơ{" "}
+                    <em>Đã tạm ngưng</em> và{" "}
+                    <strong>{campaignCandidateSplit.excludedPending.length}</strong> hồ sơ{" "}
+                    <em>Chờ duyệt</em> (chỉ cấp cho đối tượng đang nhận trợ cấp).
+                  </p>
+                )}
               </div>
+
+              {/* Chốt chặn chống cấp trùng quà / trợ cấp */}
+              {(campaignDuplicateWarnings.length > 0 ||
+                campaignCandidateSplit.inBatchDuplicates.length > 0) && (
+                <div
+                  data-testid="campaign-duplicate-guard-alert"
+                  className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <AlertTriangle size={15} className="text-amber-700 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-bold text-xs text-amber-950">
+                          Chốt chặn chống cấp trùng quà / trợ cấp ({campaignDuplicateWarnings.length} trường hợp)
+                        </p>
+                        <p className="text-[11px] text-amber-900 mt-0.5">
+                          Phát hiện CCCD/đối tượng đã nhận quà trong năm hoặc hỗ trợ trong 60 ngày gần đây:
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <ul className="space-y-1 max-h-24 overflow-y-auto text-[11px] bg-white/80 rounded-lg p-2 border border-amber-200">
+                    {campaignDuplicateWarnings.slice(0, 8).map((w, idx) => (
+                      <li key={`${w.recipientId}-${idx}`} className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900 truncate">
+                          {w.recipientName} {w.cccd ? `(${w.cccd})` : ""}
+                        </span>
+                        <span className="text-amber-800 truncate shrink-0">
+                          {w.sourceTitle}{w.sourceDate ? ` • ${w.sourceDate}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCamExcludeDuplicates(true);
+                        setCamConfirmDuplicateOverride(false);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                        camExcludeDuplicates
+                          ? "bg-emerald-700 text-white border-emerald-700"
+                          : "bg-white text-emerald-800 border-emerald-300 hover:bg-emerald-50"
+                      }`}
+                    >
+                      {camExcludeDuplicates
+                        ? `Đang tự động loại ${campaignDuplicateWarnings.length} người trùng`
+                        : "Loại bỏ người đã nhận khỏi đợt này"}
+                    </button>
+                    {camExcludeDuplicates ? (
+                      <button
+                        type="button"
+                        onClick={() => setCamExcludeDuplicates(false)}
+                        className="text-[11px] font-semibold text-amber-900 underline cursor-pointer"
+                      >
+                        Cho phép cấp bổ sung...
+                      </button>
+                    ) : (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={camConfirmDuplicateOverride}
+                          onChange={(e) => setCamConfirmDuplicateOverride(e.target.checked)}
+                          className="rounded accent-amber-700"
+                        />
+                        <span>Xác nhận cấp bổ sung (ghi nhật ký kiểm toán)</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Tiền mặt mỗi đối tượng (VNĐ) *</label>
                   <input
                     type="number"
+                    min={0}
                     step={100000}
                     required
                     value={camCashAmount}
@@ -3166,6 +3542,7 @@ export default function SocialWelfare({
                   <label className="block font-semibold text-slate-700 mb-1">Số tiền hỗ trợ khẩn cấp (VNĐ) *</label>
                   <input
                     type="number"
+                    min={0}
                     step={500000}
                     required
                     value={emgAmount}
@@ -3233,6 +3610,39 @@ export default function SocialWelfare({
                   />
                 </div>
               </div>
+
+              {emergencyDuplicateWarnings.length > 0 && (
+                <div
+                  data-testid="emergency-duplicate-guard-alert"
+                  className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 space-y-2"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle size={15} className="text-rose-700 shrink-0 mt-0.5" />
+                    <div className="text-[11px]">
+                      <p className="font-bold text-xs text-rose-900">
+                        Cảnh báo trùng hỗ trợ trong 60 ngày gần đây!
+                      </p>
+                      <p className="mt-0.5">
+                        Đối tượng <strong>{emgRecipientName}</strong> đã được ghi nhận trong:{" "}
+                        <strong>{emergencyDuplicateWarnings[0].sourceTitle}</strong>
+                        {emergencyDuplicateWarnings[0].sourceDate
+                          ? ` (${emergencyDuplicateWarnings[0].sourceDate})`
+                          : ""}
+                        .
+                      </p>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={emgConfirmDuplicateOverride}
+                      onChange={(e) => setEmgConfirmDuplicateOverride(e.target.checked)}
+                      className="rounded accent-rose-700"
+                    />
+                    <span>Xác nhận đây là sự cố mới, duyệt chi bổ sung (ghi nhật ký kiểm toán)</span>
+                  </label>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
                 <button

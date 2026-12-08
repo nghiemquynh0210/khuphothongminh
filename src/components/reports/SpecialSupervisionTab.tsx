@@ -24,6 +24,7 @@ import {
 import { Resident } from "../../types";
 import { loadPortalSetting, savePortalSetting } from "../../utils/supabaseSync";
 import { recordAuditLog } from "../../utils/auditLogger";
+import { sanitizeSpreadsheetRow } from "../../utils/kp3Utils";
 import { getStaffAuthHeaders } from "../../utils/imageUpload";
 import {
   SUPERVISION_CATEGORIES,
@@ -175,6 +176,34 @@ export const SpecialSupervisionTab: React.FC<SpecialSupervisionTabProps> = ({
     () => records.map((rec) => resolveLiveSupervisionRecord(rec, residentsById)),
     [records, residentsById]
   );
+
+  const filteredRecords = useMemo(() => {
+    return liveRecords.filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (
+        groupFilter !== "all" &&
+        !r.categories.some((c) => getSupervisionCategoryMeta(c).group === groupFilter)
+      ) {
+        return false;
+      }
+      if (searchTerm.trim()) {
+        if (
+          !matchesSmartResidentSearch(searchTerm, [
+            r.id,
+            r.fullName,
+            r.cccd,
+            r.phone,
+            r.address,
+            r.decisionNumber,
+            r.assignedOfficer,
+          ])
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [liveRecords, statusFilter, groupFilter, searchTerm]);
 
   const matchedResidents = useMemo(() => {
     const q = (residentQuery.trim() || formFullName.trim());
@@ -456,8 +485,16 @@ export const SpecialSupervisionTab: React.FC<SpecialSupervisionTabProps> = ({
     }));
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detailRows), "DanhSach_QL_DacThu");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "TongHop_TheoDien");
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(detailRows.map(sanitizeSpreadsheetRow)),
+      "DanhSach_QL_DacThu"
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.json_to_sheet(summaryRows.map(sanitizeSpreadsheetRow)),
+      "TongHop_TheoDien"
+    );
     XLSX.writeFile(
       wb,
       `KP3_AnPhu_QL_DoiTuong_ANTT_${new Date().toISOString().slice(0, 10)}.xlsx`
@@ -498,34 +535,6 @@ export const SpecialSupervisionTab: React.FC<SpecialSupervisionTabProps> = ({
       expiring30,
     };
   }, [records]);
-
-  const filteredRecords = useMemo(() => {
-    return liveRecords.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (
-        groupFilter !== "all" &&
-        !r.categories.some((c) => getSupervisionCategoryMeta(c).group === groupFilter)
-      ) {
-        return false;
-      }
-      if (searchTerm.trim()) {
-        if (
-          !matchesSmartResidentSearch(searchTerm, [
-            r.id,
-            r.fullName,
-            r.cccd,
-            r.phone,
-            r.address,
-            r.decisionNumber,
-            r.assignedOfficer,
-          ])
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [liveRecords, statusFilter, groupFilter, searchTerm]);
 
   return (
     <div className="space-y-4">

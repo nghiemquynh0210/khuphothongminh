@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bot,
   Building2,
+  Calendar,
   CalendarCheck,
   Coins,
   FileText,
@@ -24,19 +25,28 @@ import {
 } from "lucide-react";
 import {
   ActiveTab,
+  AdministrativeForm,
+  Association,
   Business,
+  CommunityEvent,
   FieldReport,
   Household,
+  LocalNews,
   Resident,
+  ScheduleEvent,
   TaskItem,
 } from "../../types";
 import {
   getBusinessDetailPath,
   getDashboardExtensionPath,
   getEnterpriseDetailPath,
+  getEventDetailPath,
   getHouseholdDetailPath,
+  getNewsDetailPath,
+  getPartyMemberDetailPath,
   getReportDetailPath,
   getResidentDetailPath,
+  getTaskDetailPath,
   navigate,
 } from "../../routes";
 import {
@@ -45,12 +55,20 @@ import {
   maskCccd,
 } from "../../utils/kp3Utils";
 import { normalizeSearchVietnamese } from "../../utils/specialSupervisionUtils";
+import { getDaysUntilDate } from "../../utils/operationalAlerts";
+import { getSlaStatus } from "../../data/reportConfig";
+import { getStoredAssociations } from "../../data/associationsData";
 
 export type QuickCommandGroup =
   | "Cư dân KP3"
   | "Sổ Hộ khẩu"
-  | "Cơ sở KD & Doanh nghiệp"
-  | "Phản ánh 1022 & Nhiệm vụ"
+  | "Cơ sở kinh doanh & Nhà trọ"
+  | "Doanh nghiệp (DNNVV)"
+  | "Phản ánh 1022"
+  | "Biểu mẫu hành chính"
+  | "Nhiệm vụ & Lịch công tác"
+  | "Chi hội & Cán bộ KP3"
+  | "Tin tức & Sự kiện"
   | "Thao tác nhanh"
   | "Phân hệ điều hành";
 
@@ -62,6 +80,8 @@ export interface QuickCommandItem {
   path: string;
   tab: ActiveTab;
   icon: React.ComponentType<{ size?: number; className?: string }>;
+  badge?: string;
+  badgeTone?: "rose" | "amber" | "emerald" | "indigo";
   staffOnly?: boolean;
 }
 
@@ -248,7 +268,7 @@ const COMMAND_ITEMS: QuickCommandItem[] = [
     id: "mod-forms",
     group: "Phân hệ điều hành",
     label: "Kho Biểu mẫu Hành chính",
-    description: "Tải biểu mẫu CT01, xác nhận cư trú, kinh doanh (.DOC)",
+    description: "Tải biểu mẫu CT01, xác nhận cư trú, kinh doanh (.DOCX)",
     path: getDashboardExtensionPath("forms"),
     tab: "forms",
     icon: FileText,
@@ -284,16 +304,33 @@ export interface QuickCommandModalProps {
   businesses?: Business[];
   reports?: FieldReport[];
   tasks?: TaskItem[];
+  schedules?: ScheduleEvent[];
+  forms?: AdministrativeForm[];
+  newsList?: LocalNews[];
+  communityEvents?: CommunityEvent[];
+  associations?: Association[];
 }
 
 const ORDERED_GROUPS: QuickCommandGroup[] = [
   "Cư dân KP3",
   "Sổ Hộ khẩu",
-  "Cơ sở KD & Doanh nghiệp",
-  "Phản ánh 1022 & Nhiệm vụ",
+  "Cơ sở kinh doanh & Nhà trọ",
+  "Doanh nghiệp (DNNVV)",
+  "Phản ánh 1022",
+  "Biểu mẫu hành chính",
+  "Nhiệm vụ & Lịch công tác",
+  "Chi hội & Cán bộ KP3",
+  "Tin tức & Sự kiện",
   "Thao tác nhanh",
   "Phân hệ điều hành",
 ];
+
+const BADGE_TONE_CLASSES: Record<NonNullable<QuickCommandItem["badgeTone"]>, string> = {
+  rose: "bg-rose-50 text-rose-700 border-rose-200",
+  amber: "bg-amber-50 text-amber-800 border-amber-200",
+  emerald: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  indigo: "bg-indigo-50 text-indigo-800 border-indigo-200",
+};
 
 export function QuickCommandModal({
   isOpen,
@@ -305,11 +342,21 @@ export function QuickCommandModal({
   businesses = [],
   reports = [],
   tasks = [],
+  schedules = [],
+  forms = [],
+  newsList = [],
+  communityEvents = [],
+  associations,
 }: QuickCommandModalProps) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const effectiveAssociations = useMemo(() => {
+    if (associations && associations.length > 0) return associations;
+    return isOpen ? getStoredAssociations() : [];
+  }, [associations, isOpen]);
 
   const filteredItems = useMemo(() => {
     const q = normalizeSearchVietnamese(deferredQuery);
@@ -335,10 +382,24 @@ export function QuickCommandModal({
       let resCount = 0;
       for (let i = 0; i < residents.length && resCount < 5; i++) {
         const r = residents[i];
-        const nameMatch = normalizeSearchVietnamese(r.fullName || "").includes(q);
-        const cccdMatch = (r.cccd || "").toLowerCase().includes(q);
-        const phoneMatch = r.phone ? r.phone.toLowerCase().includes(q) : false;
-        if (nameMatch || cccdMatch || phoneMatch) {
+        const match =
+          normalizeSearchVietnamese(r.fullName || "").includes(q) ||
+          (r.cccd || "").toLowerCase().includes(q) ||
+          (r.phone ? r.phone.toLowerCase().includes(q) : false) ||
+          normalizeSearchVietnamese(r.address || "").includes(q);
+        if (match) {
+          let badge: string | undefined;
+          let badgeTone: QuickCommandItem["badgeTone"];
+          if (r.status === "Tạm trú" && r.temporaryExpDate) {
+            const daysLeft = getDaysUntilDate(r.temporaryExpDate);
+            if (daysLeft !== null && daysLeft < 0) {
+              badge = "Quá hạn TT";
+              badgeTone = "rose";
+            } else if (daysLeft !== null && daysLeft <= 15) {
+              badge = `Khẩn ≤${daysLeft}N`;
+              badgeTone = "amber";
+            }
+          }
           liveEntityResults.push({
             id: `res-${r.id}`,
             group: "Cư dân KP3",
@@ -349,6 +410,8 @@ export function QuickCommandModal({
             path: getResidentDetailPath(r.id),
             tab: "residents",
             icon: Users,
+            badge,
+            badgeTone,
             staffOnly: true,
           });
           resCount++;
@@ -357,18 +420,22 @@ export function QuickCommandModal({
     }
 
     // 2. Sổ Hộ khẩu (tối đa 5 kết quả, chỉ dành cho cán bộ)
-    if (isStaff && households.length > 0 && liveEntityResults.length < 15) {
+    if (isStaff && households.length > 0) {
       let hhCount = 0;
-      for (
-        let i = 0;
-        i < households.length && hhCount < 5 && liveEntityResults.length < 15;
-        i++
-      ) {
+      for (let i = 0; i < households.length && hhCount < 5; i++) {
         const h = households[i];
-        const codeMatch = (h.code || "").toLowerCase().includes(q);
-        const ownerMatch = normalizeSearchVietnamese(h.ownerName || "").includes(q);
-        const addrMatch = normalizeSearchVietnamese(h.address || "").includes(q);
-        if (codeMatch || ownerMatch || addrMatch) {
+        const match =
+          normalizeSearchVietnamese(h.code || "").includes(q) ||
+          normalizeSearchVietnamese(h.ownerName || "").includes(q) ||
+          normalizeSearchVietnamese(h.address || "").includes(q) ||
+          Boolean(
+            h.members?.some(
+              (m) =>
+                normalizeSearchVietnamese(m.name || "").includes(q) ||
+                (m.cccd || "").toLowerCase().includes(q)
+            )
+          );
+        if (match) {
           liveEntityResults.push({
             id: `hh-${h.id}`,
             group: "Sổ Hộ khẩu",
@@ -384,105 +451,277 @@ export function QuickCommandModal({
       }
     }
 
-    // 3. Cơ sở KD / Nhà trọ / Doanh nghiệp (tối đa 5 kết quả)
-    if (businesses.length > 0 && liveEntityResults.length < 15) {
-      let bizCount = 0;
-      for (
-        let i = 0;
-        i < businesses.length && bizCount < 5 && liveEntityResults.length < 15;
-        i++
-      ) {
+    // 3 & 4. Cơ sở kinh doanh / Nhà trọ AND Doanh nghiệp (DNNVV) (tối đa 4 mỗi nhóm)
+    if (businesses.length > 0) {
+      let smallBizCount = 0;
+      let enterpriseCount = 0;
+      for (let i = 0; i < businesses.length && (smallBizCount < 4 || enterpriseCount < 4); i++) {
         const b = businesses[i];
         const match =
           normalizeSearchVietnamese(b.name || "").includes(q) ||
           Boolean(b.taxCode && b.taxCode.toLowerCase().includes(q)) ||
           Boolean(b.licenseNumber && b.licenseNumber.toLowerCase().includes(q)) ||
           Boolean(b.owner && normalizeSearchVietnamese(b.owner).includes(q)) ||
-          Boolean(b.legalRepresentative && normalizeSearchVietnamese(b.legalRepresentative).includes(q));
+          Boolean(b.legalRepresentative && normalizeSearchVietnamese(b.legalRepresentative).includes(q)) ||
+          normalizeSearchVietnamese(b.address || "").includes(q);
+        if (!match) continue;
 
-        if (match) {
-          const isEnt = isEnterpriseRecord(b);
+        const isEnt = isEnterpriseRecord(b);
+        if (isEnt && enterpriseCount < 4) {
+          liveEntityResults.push({
+            id: `ent-${b.id}`,
+            group: "Doanh nghiệp (DNNVV)",
+            label: b.name,
+            description: `MST: ${b.taxCode || b.licenseNumber || "—"} • ĐDPL: ${
+              b.legalRepresentative || b.owner || "—"
+            } • ${b.address}`,
+            path: getEnterpriseDetailPath(b.id),
+            tab: "enterprises",
+            icon: Building2,
+            badge: b.safetyCertified !== true ? "Chưa PCCC" : undefined,
+            badgeTone: b.safetyCertified !== true ? "amber" : undefined,
+          });
+          enterpriseCount++;
+        } else if (!isEnt && smallBizCount < 4) {
           liveEntityResults.push({
             id: `biz-${b.id}`,
-            group: "Cơ sở KD & Doanh nghiệp",
+            group: "Cơ sở kinh doanh & Nhà trọ",
             label: b.name,
-            description: isEnt
-              ? `MST: ${b.taxCode || b.licenseNumber || "—"} • ĐDPL: ${
-                  b.legalRepresentative || b.owner || "—"
-                } • ${b.address}`
-              : `${
-                  b.isAccommodation
-                    ? `Nhà trọ (${b.soPhong || 0} phòng)`
-                    : b.type || "Hộ KD"
-                } • Chủ CS: ${b.owner || "—"} • GP: ${b.licenseNumber || "—"}`,
-            path: isEnt ? getEnterpriseDetailPath(b.id) : getBusinessDetailPath(b.id),
-            tab: isEnt ? "enterprises" : "businesses",
-            icon: isEnt ? Building2 : Store,
+            description: `${
+              b.isAccommodation
+                ? `Nhà trọ (${b.soPhong || 0} phòng)`
+                : b.type || "Hộ KD"
+            } • Chủ CS: ${b.owner || "—"} • ${b.address}`,
+            path: getBusinessDetailPath(b.id),
+            tab: "businesses",
+            icon: Store,
+            badge: b.safetyCertified !== true ? "Rà soát PCCC" : undefined,
+            badgeTone: b.safetyCertified !== true ? "amber" : undefined,
           });
-          bizCount++;
+          smallBizCount++;
         }
       }
     }
 
-    // 4. Phản ánh 1022 & Nhiệm vụ (tối đa 5 kết quả)
-    if (liveEntityResults.length < 15) {
-      let opsCount = 0;
-      for (
-        let i = 0;
-        i < reports.length && opsCount < 5 && liveEntityResults.length < 15;
-        i++
-      ) {
+    // 5. Phản ánh 1022 (tối đa 5 kết quả)
+    if (reports.length > 0) {
+      let repCount = 0;
+      for (let i = 0; i < reports.length && repCount < 5; i++) {
         const rep = reports[i];
         const shortCode = formatShortRecordId(rep.id, "PA");
         const match =
           (rep.id || "").toLowerCase().includes(q) ||
           shortCode.toLowerCase().includes(q) ||
           normalizeSearchVietnamese(rep.title || "").includes(q) ||
-          normalizeSearchVietnamese(rep.location || "").includes(q);
+          normalizeSearchVietnamese(rep.location || "").includes(q) ||
+          normalizeSearchVietnamese(rep.category || "").includes(q);
         if (match) {
+          const sla = getSlaStatus(rep);
           liveEntityResults.push({
             id: `rep-${rep.id}`,
-            group: "Phản ánh 1022 & Nhiệm vụ",
+            group: "Phản ánh 1022",
             label: `[${shortCode}] ${rep.title}`,
             description: `${rep.status} • ${rep.category} • ${rep.location}`,
             path: getReportDetailPath(rep.id),
             tab: "reports",
             icon: MessageSquare,
+            badge: sla.state === "overdue" ? "Trễ SLA" : undefined,
+            badgeTone: sla.state === "overdue" ? "rose" : undefined,
           });
-          opsCount++;
+          repCount++;
+        }
+      }
+    }
+
+    // 6. Biểu mẫu hành chính (tối đa 5 kết quả)
+    if (forms.length > 0) {
+      let formCount = 0;
+      for (let i = 0; i < forms.length && formCount < 5; i++) {
+        const f = forms[i];
+        const match =
+          normalizeSearchVietnamese(f.code || "").includes(q) ||
+          normalizeSearchVietnamese(f.title || "").includes(q) ||
+          normalizeSearchVietnamese(f.category || "").includes(q) ||
+          normalizeSearchVietnamese(f.description || "").includes(q);
+        if (match) {
+          liveEntityResults.push({
+            id: `form-${f.id}`,
+            group: "Biểu mẫu hành chính",
+            label: `[${f.code}] ${f.title}`,
+            description: `${f.category} • ${f.issuingBody} • ${f.fileFormat}`,
+            path: `/dashboard/forms?search=${encodeURIComponent(f.code)}`,
+            tab: "forms",
+            icon: FileText,
+            badge: f.code,
+            badgeTone: "emerald",
+          });
+          formCount++;
+        }
+      }
+    }
+
+    // 7. Nhiệm vụ & Lịch công tác (tối đa 5 kết quả, chỉ dành cho cán bộ)
+    if (isStaff) {
+      let taskOpsCount = 0;
+      for (let i = 0; i < tasks.length && taskOpsCount < 4; i++) {
+        const t = tasks[i];
+        const match =
+          (t.id || "").toLowerCase().includes(q) ||
+          normalizeSearchVietnamese(t.title || "").includes(q) ||
+          normalizeSearchVietnamese(t.unit || "").includes(q) ||
+          normalizeSearchVietnamese(t.assignee?.name || "").includes(q);
+        if (match) {
+          liveEntityResults.push({
+            id: `task-${t.id}`,
+            group: "Nhiệm vụ & Lịch công tác",
+            label: t.title,
+            description: `${t.status} • Ưu tiên: ${t.priority} • Đơn vị: ${t.unit}${t.deadline ? ` • Hạn ${t.deadline}` : ""}`,
+            path: getTaskDetailPath(t.id),
+            tab: "tasks",
+            icon: CalendarCheck,
+            staffOnly: true,
+          });
+          taskOpsCount++;
         }
       }
 
-      if (isStaff && tasks.length > 0 && opsCount < 5 && liveEntityResults.length < 15) {
-        for (
-          let i = 0;
-          i < tasks.length && opsCount < 5 && liveEntityResults.length < 15;
-          i++
-        ) {
-          const t = tasks[i];
-          const match =
-            (t.id || "").toLowerCase().includes(q) ||
-            normalizeSearchVietnamese(t.title || "").includes(q) ||
-            normalizeSearchVietnamese(t.unit || "").includes(q);
-          if (match) {
+      for (let i = 0; i < schedules.length && taskOpsCount < 6; i++) {
+        const s = schedules[i];
+        const match =
+          normalizeSearchVietnamese(s.title || "").includes(q) ||
+          normalizeSearchVietnamese(s.type || "").includes(q) ||
+          normalizeSearchVietnamese(s.location || "").includes(q) ||
+          normalizeSearchVietnamese(s.host || "").includes(q) ||
+          (s.date || "").toLowerCase().includes(q);
+        if (match) {
+          liveEntityResults.push({
+            id: `sch-${s.id}`,
+            group: "Nhiệm vụ & Lịch công tác",
+            label: `[Lịch] ${s.title}`,
+            description: `${s.date}${s.time ? ` (${s.time})` : ""} • ${s.location} • Chủ trì: ${s.host}`,
+            path: "/dashboard/tasks?subtab=schedules",
+            tab: "tasks",
+            icon: Calendar,
+            badge: "Lịch họp",
+            badgeTone: "indigo",
+            staffOnly: true,
+          });
+          taskOpsCount++;
+        }
+      }
+    }
+
+    // 8. Chi hội & Cán bộ KP3 (tối đa 5 kết quả)
+    if (effectiveAssociations.length > 0) {
+      let assocCount = 0;
+      for (let i = 0; i < effectiveAssociations.length && assocCount < 5; i++) {
+        const assoc = effectiveAssociations[i];
+        const assocMatched =
+          normalizeSearchVietnamese(assoc.name || "").includes(q) ||
+          normalizeSearchVietnamese(assoc.leaderName || "").includes(q);
+
+        if (assocMatched) {
+          liveEntityResults.push({
+            id: `assoc-${assoc.id}`,
+            group: "Chi hội & Cán bộ KP3",
+            label: assoc.name,
+            description: `${assoc.category} • Phụ trách: ${assoc.leaderName} (${assoc.members?.length || 0} thành viên)`,
+            path: "/dashboard/party",
+            tab: "party",
+            icon: ShieldAlert,
+          });
+          assocCount++;
+        }
+
+        for (const m of assoc.members || []) {
+          if (assocCount >= 5) break;
+          const memMatch =
+            normalizeSearchVietnamese(m.fullName || "").includes(q) ||
+            normalizeSearchVietnamese(m.role || "").includes(q) ||
+            (m.phone ? m.phone.toLowerCase().includes(q) : false);
+          if (memMatch) {
             liveEntityResults.push({
-              id: `task-${t.id}`,
-              group: "Phản ánh 1022 & Nhiệm vụ",
-              label: t.title,
-              description: `${t.status} • Ưu tiên: ${t.priority} • Đơn vị: ${t.unit}`,
-              path: "/dashboard/tasks",
-              tab: "tasks",
-              icon: CalendarCheck,
-              staffOnly: true,
+              id: `mem-${assoc.id}-${m.id}`,
+              group: "Chi hội & Cán bộ KP3",
+              label: `${m.fullName} — ${m.role}`,
+              description: `${assoc.name}${m.phone ? ` • SĐT: ${m.phone}` : ""}`,
+              path:
+                isStaff && m.cccd
+                  ? getPartyMemberDetailPath(m.cccd, assoc.id)
+                  : "/dashboard/party",
+              tab: "party",
+              icon: Users,
             });
-            opsCount++;
+            assocCount++;
           }
         }
       }
     }
 
+    // 9. Tin tức & Sự kiện cộng đồng (tối đa 5 kết quả)
+    {
+      let mediaCount = 0;
+      for (let i = 0; i < newsList.length && mediaCount < 3; i++) {
+        const n = newsList[i];
+        const match =
+          normalizeSearchVietnamese(n.title || "").includes(q) ||
+          normalizeSearchVietnamese(n.category || "").includes(q) ||
+          normalizeSearchVietnamese(n.summary || "").includes(q) ||
+          normalizeSearchVietnamese(n.author || "").includes(q);
+        if (match) {
+          liveEntityResults.push({
+            id: `news-${n.id}`,
+            group: "Tin tức & Sự kiện",
+            label: n.title,
+            description: `Bản tin • ${n.category} • ${n.date}`,
+            path: getNewsDetailPath(n.id),
+            tab: "cultural",
+            icon: Newspaper,
+            badge: "Tin tức",
+            badgeTone: "emerald",
+          });
+          mediaCount++;
+        }
+      }
+      for (let i = 0; i < communityEvents.length && mediaCount < 5; i++) {
+        const ev = communityEvents[i];
+        const match =
+          normalizeSearchVietnamese(ev.title || "").includes(q) ||
+          normalizeSearchVietnamese(ev.organizer || "").includes(q) ||
+          normalizeSearchVietnamese(ev.location || "").includes(q) ||
+          normalizeSearchVietnamese(ev.description || "").includes(q);
+        if (match) {
+          liveEntityResults.push({
+            id: `ev-${ev.id}`,
+            group: "Tin tức & Sự kiện",
+            label: ev.title,
+            description: `Sự kiện (${ev.status}) • ${ev.dateTime} • ${ev.location}`,
+            path: getEventDetailPath(ev.id),
+            tab: "cultural",
+            icon: Calendar,
+            badge: "Sự kiện",
+            badgeTone: "indigo",
+          });
+          mediaCount++;
+        }
+      }
+    }
+
     return [...liveEntityResults, ...matchedCommands];
-  }, [deferredQuery, isStaff, residents, households, businesses, reports, tasks]);
+  }, [
+    deferredQuery,
+    isStaff,
+    residents,
+    households,
+    businesses,
+    reports,
+    tasks,
+    schedules,
+    forms,
+    newsList,
+    communityEvents,
+    effectiveAssociations,
+  ]);
 
   useEffect(() => {
     if (isOpen) {
@@ -541,7 +780,7 @@ export function QuickCommandModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
+        className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50/70">
@@ -553,7 +792,7 @@ export function QuickCommandModal({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm cư dân, CCCD, hộ khẩu, MST/nhà trọ, mã PA-..., nhiệm vụ hoặc phân hệ..."
+            placeholder="Tìm xuyên 9 phân hệ: cư dân, hộ khẩu, nhà trọ, DN, 1022, CT01, nhiệm vụ, cán bộ, tin tức..."
             aria-label="Nhập từ khóa tìm kiếm liên thông toàn hệ thống"
             className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none min-w-0"
           />
@@ -570,7 +809,7 @@ export function QuickCommandModal({
         <div className="max-h-[62vh] overflow-y-auto p-2 space-y-3 evon-scroll">
           {filteredItems.length === 0 ? (
             <div className="py-10 text-center text-xs text-slate-500">
-              Không tìm thấy hồ sơ, phân hệ hoặc thao tác khớp với &quot;{query}&quot;.
+              Không tìm thấy hồ sơ, biểu mẫu, cán bộ hoặc phân hệ khớp với &quot;{query}&quot;.
             </div>
           ) : (
             ORDERED_GROUPS.map((groupName) => {
@@ -578,8 +817,11 @@ export function QuickCommandModal({
               if (groupItems.length === 0) return null;
               return (
                 <div key={groupName} className="space-y-1">
-                  <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    {groupName}
+                  <div className="px-2.5 py-1 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <span>{groupName}</span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {groupItems.length}
+                    </span>
                   </div>
                   {groupItems.map((item) => {
                     const globalIdx = filteredItems.indexOf(item);
@@ -597,7 +839,7 @@ export function QuickCommandModal({
                             : "text-slate-800 hover:bg-slate-50 border border-transparent"
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div
                             className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
                               isHighlighted
@@ -607,9 +849,20 @@ export function QuickCommandModal({
                           >
                             <IconComp size={15} />
                           </div>
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-semibold truncate">
-                              {item.label}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs sm:text-sm font-semibold truncate">
+                                {item.label}
+                              </span>
+                              {item.badge && (
+                                <span
+                                  className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                    BADGE_TONE_CLASSES[item.badgeTone || "emerald"]
+                                  }`}
+                                >
+                                  {item.badge}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500 truncate">
                               {item.description}
@@ -632,7 +885,7 @@ export function QuickCommandModal({
         </div>
 
         <div className="px-4 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
-          <span>↑↓ Di chuyển • Enter Mở ngay • Esc Đóng</span>
+          <span>↑↓ Di chuyển • Enter Mở ngay • Esc Đóng • Tìm liên thông 9 phân hệ</span>
           <span className="font-mono font-semibold text-slate-600">Ctrl + K</span>
         </div>
       </div>

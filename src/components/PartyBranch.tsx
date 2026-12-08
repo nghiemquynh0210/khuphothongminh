@@ -1172,8 +1172,11 @@ export default function PartyBranch({
       return;
     }
 
-    if (file.size > 20 * 1024 * 1024) {
-      showToast("Dung lượng tệp tối đa cho phép là 20MB!", "error");
+    const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4MB — khớp giới hạn /api/upload-storage
+    const MAX_INLINE_BASE64_BYTES = 1.5 * 1024 * 1024; // 1.5MB — an toàn cho fallback localStorage
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showToast("Dung lượng tệp tối đa cho phép là 4MB để đảm bảo tải lên ổn định!", "error");
       return;
     }
 
@@ -1181,25 +1184,44 @@ export default function PartyBranch({
       ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
       : `${Math.max(1, Math.round(file.size / 1024))} KB`;
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const localUrl = reader.result as string;
-      onSuccess({
-        name: file.name,
-        url: localUrl,
-        type: isPdf ? "pdf" : "image",
-        size: formattedSize
-      });
-
+    const finishWithFallbackOrStorage = async () => {
       if (!ocrMode) {
-        showToast(`Đã tải lên tệp: ${file.name} (${formattedSize})`, "success");
+        const uploadedUrl = await uploadFileToStorageBucket(file, "admin-forms", "decisions").catch(() => null);
+        if (uploadedUrl) {
+          onSuccess({
+            name: file.name,
+            url: uploadedUrl,
+            type: isPdf ? "pdf" : "image",
+            size: formattedSize,
+          });
+          showToast(`Đã tải lên tệp: ${file.name} (${formattedSize})`, "success");
+          return;
+        }
+        if (file.size > MAX_INLINE_BASE64_BYTES) {
+          showToast("Không thể tải lên kho lưu trữ và tệp vượt mức lưu cục bộ (1.5MB). Vui lòng nén tệp nhỏ hơn hoặc thử lại khi có mạng!", "error");
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          onSuccess({
+            name: file.name,
+            url: String(reader.result || ""),
+            type: isPdf ? "pdf" : "image",
+            size: formattedSize,
+          });
+          showToast(`Đã lưu tạm tệp trên thiết bị: ${file.name} (${formattedSize})`, "success");
+        };
+        reader.onerror = () => {
+          showToast("Không thể đọc tệp tin đã chọn!", "error");
+        };
+        reader.readAsDataURL(file);
         return;
       }
 
       setIsScanningDecisionOcr(true);
       try {
         const [uploadedUrl, ocr] = await Promise.all([
-          uploadFileToStorageBucket(file, "admin-forms", "decisions"),
+          uploadFileToStorageBucket(file, "admin-forms", "decisions").catch(() => null),
           extractDecisionDocumentViaOcr(file, associations, residents),
         ]);
 
@@ -1210,6 +1232,23 @@ export default function PartyBranch({
             type: isPdf ? "pdf" : "image",
             size: formattedSize,
           });
+        } else if (file.size <= MAX_INLINE_BASE64_BYTES) {
+          const fallbackUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(file);
+          });
+          if (fallbackUrl) {
+            onSuccess({
+              name: file.name,
+              url: fallbackUrl,
+              type: isPdf ? "pdf" : "image",
+              size: formattedSize,
+            });
+          }
+        } else {
+          showToast("Tệp lớn hơn 1.5MB không thể lưu Base64 ngoại tuyến (tránh đầy bộ nhớ). Vui lòng kết nối mạng và thử lại!", "error");
         }
 
         if (ocrMode === "add_member") {
@@ -1264,15 +1303,13 @@ export default function PartyBranch({
           );
         }
       } catch {
-        showToast(`Đã tải lên tệp: ${file.name} (${formattedSize})`, "success");
+        showToast(`Đã xử lý tệp: ${file.name} (${formattedSize})`, "success");
       } finally {
         setIsScanningDecisionOcr(false);
       }
     };
-    reader.onerror = () => {
-      showToast("Không thể đọc tệp tin đã chọn!", "error");
-    };
-    reader.readAsDataURL(file);
+
+    void finishWithFallbackOrStorage();
   };
 
   const handleApplyStandaloneDecisionOcr = () => {
@@ -1516,6 +1553,10 @@ export default function PartyBranch({
   const handleUploadMemberAvatar = (memberCccd: string, file: File) => {
     if (!file.type.startsWith("image/")) {
       showToast("Chỉ hỗ trợ tệp định dạng hình ảnh (PNG, JPG, WebP)!", "error");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showToast("Ảnh đại diện vượt quá 2MB. Vui lòng chọn ảnh gọn hơn để tránh đầy bộ nhớ!", "error");
       return;
     }
     const reader = new FileReader();
@@ -5483,49 +5524,8 @@ export default function PartyBranch({
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <div className="flex justify-between items-center">
                   <label className="text-xs font-bold text-slate-700 block">
-                    6. Đính kèm Quyết định (Hình ảnh, File PDF)
+                    6. Đính kèm Quyết định (Hình ảnh, File PDF — tối đa 4MB)
                   </label>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-slate-600">Gắn mẫu test:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const residentObj = residents.find(r => r.cccd === selectedResidentCccd);
-                        const name = residentObj ? residentObj.fullName : "Hoi_vien";
-                        setMemberDecisionFile({
-                          name: `Quyet_dinh_ket_nap_${name.replace(/\s+/g, "_")}.pdf`,
-                          type: "pdf",
-                          size: "285 KB",
-                          url: "data:application/pdf;base64,JVBERi0xLjQKJ"
-                        });
-                        if (!memberDecisionNumber) setMemberDecisionNumber("QĐ-24/UBND-KP3");
-                        if (!memberJoinDate) setMemberJoinDate(new Date().toLocaleDateString("vi-VN"));
-                        showToast("Đã gắn mẫu file PDF Quyết định", "success");
-                      }}
-                      className="text-rose-600 hover:underline font-semibold cursor-pointer"
-                    >
-                      [Mẫu PDF]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const residentObj = residents.find(r => r.cccd === selectedResidentCccd);
-                        const name = residentObj ? residentObj.fullName : "Hoi_vien";
-                        setMemberDecisionFile({
-                          name: `Anh_chup_Quyet_dinh_${name.replace(/\s+/g, "_")}.jpg`,
-                          type: "image",
-                          size: "420 KB",
-                          url: "https://images.unsplash.com/photo-1568602471122-7832951cc4c5?w=900"
-                        });
-                        if (!memberDecisionNumber) setMemberDecisionNumber("QĐ-25/UBND-KP3");
-                        if (!memberJoinDate) setMemberJoinDate(new Date().toLocaleDateString("vi-VN"));
-                        showToast("Đã gắn mẫu ảnh chụp Quyết định", "success");
-                      }}
-                      className="text-emerald-600 hover:underline font-semibold cursor-pointer"
-                    >
-                      [Mẫu Ảnh]
-                    </button>
-                  </div>
                 </div>
 
                 {memberDecisionFile ? (
@@ -5570,7 +5570,7 @@ export default function PartyBranch({
                       <>
                         <UploadCloud size={24} className="text-indigo-600" />
                         <span className="text-xs font-bold text-slate-800">Tải ảnh / PDF Quyết định (AI OCR tự điền Số QĐ, Ngày ký &amp; Chức vụ)</span>
-                        <span className="text-xs text-slate-600">Hỗ trợ file PDF hoặc hình ảnh (PNG, JPG, WebP) tối đa 20MB</span>
+                        <span className="text-xs text-slate-600">Hỗ trợ file PDF hoặc hình ảnh (PNG, JPG, WebP) tối đa 4MB</span>
                       </>
                     )}
                     <input
@@ -5873,43 +5873,8 @@ export default function PartyBranch({
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <div className="flex justify-between items-center">
                   <label className="text-xs font-bold text-slate-700 block">
-                    5. Tệp Quyết định đính kèm (Hình ảnh, PDF)
+                    5. Tệp Quyết định đính kèm (Hình ảnh, PDF — tối đa 4MB)
                   </label>
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-slate-600">Gắn mẫu:</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditMemberDecisionFile({
-                          name: `Quyet_dinh_chuan_y_${editingMember.fullName.replace(/\s+/g, "_")}.pdf`,
-                          type: "pdf",
-                          size: "245 KB",
-                          url: "data:application/pdf;base64,JVBERi0xLjQKJ"
-                        });
-                        if (!editMemberDecisionNumber) setEditMemberDecisionNumber("QĐ-08/UBND-KP3");
-                        showToast("Đã gắn mẫu Quyết định (file PDF)", "success");
-                      }}
-                      className="text-rose-600 hover:underline font-semibold cursor-pointer"
-                    >
-                      [Mẫu PDF]
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditMemberDecisionFile({
-                          name: `Anh_chup_QĐ_${editingMember.fullName.replace(/\s+/g, "_")}.jpg`,
-                          type: "image",
-                          size: "380 KB",
-                          url: "https://images.unsplash.com/photo-1568602471122-7832951cc4c5?w=900"
-                        });
-                        if (!editMemberDecisionNumber) setEditMemberDecisionNumber("QĐ-14/UBND-KP3");
-                        showToast("Đã gắn mẫu ảnh chụp Quyết định", "success");
-                      }}
-                      className="text-emerald-600 hover:underline font-semibold cursor-pointer"
-                    >
-                      [Mẫu Ảnh]
-                    </button>
-                  </div>
                 </div>
 
                 {editMemberDecisionFile ? (
@@ -5973,7 +5938,7 @@ export default function PartyBranch({
                       <>
                         <UploadCloud size={24} className="text-indigo-600" />
                         <span className="text-xs font-bold text-slate-800">Tải ảnh / PDF Quyết định (AI OCR tự động điền thông tin)</span>
-                        <span className="text-xs text-slate-600">Hỗ trợ file PDF hoặc hình ảnh (PNG, JPG, WebP) tối đa 20MB</span>
+                        <span className="text-xs text-slate-600">Hỗ trợ file PDF hoặc hình ảnh (PNG, JPG, WebP) tối đa 4MB</span>
                       </>
                     )}
                     <input

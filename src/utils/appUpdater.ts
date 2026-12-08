@@ -8,6 +8,45 @@ const PRODUCTION_API_BASE = "https://bdhkp3.vercel.app";
 const CHECK_COOLDOWN_MS = 5 * 60 * 1000;
 const FALLBACK_APP_VERSION = "4.1.0";
 
+export const APP_CURRENT_VERSION = FALLBACK_APP_VERSION;
+
+export function formatAppChannelLabel(
+  channel?: string | null,
+  platform?: string | null
+): string {
+  if (channel === "playStore") return "Play Store";
+  if (channel === "directApk") return "APK nội bộ";
+  if (channel === "appStore" || platform === "ios") return "iOS App";
+  return "Web";
+}
+
+function compareClientSemver(a: string, b: string): number {
+  const parse = (v: string) =>
+    String(v || "0")
+      .trim()
+      .replace(/^v/i, "")
+      .split("-")[0]
+      .split(".")
+      .map((part) => {
+        const n = Number.parseInt(part, 10);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      });
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+export function getLastUpdateCheckedAt(): number {
+  return lastCheckedAt;
+}
+
 export interface DirectApkDistributionInfo {
   channel: "playStore" | "directApk";
   supportsDirectApk: boolean;
@@ -196,12 +235,17 @@ export async function checkForAppUpdates(options?: {
   manual?: boolean;
 }): Promise<AppVersionCheckResult | null> {
   const isManual = Boolean(options?.manual);
-  if (!Capacitor.isNativePlatform()) {
+  const isNative = Capacitor.isNativePlatform();
+
+  if (!isNative && !isManual) {
+    return null;
+  }
+
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
     if (isManual) {
       setState({
-        status: "up_to_date",
-        currentVersion: FALLBACK_APP_VERSION,
-        channel: "web",
+        status: "error",
+        message: "Đang mất kết nối mạng. Vui lòng kết nối Internet để kiểm tra cập nhật.",
       });
     }
     return null;
@@ -227,10 +271,57 @@ export async function checkForAppUpdates(options?: {
       ...(info.versionCode ? { versionCode: String(info.versionCode) } : {}),
     });
 
-    const resp = await fetch(`${PRODUCTION_API_BASE}/api/app-version?${qs.toString()}`, {
+    const apiUrl = isNative
+      ? `${PRODUCTION_API_BASE}/api/app-version?${qs.toString()}`
+      : `/api/app-version?${qs.toString()}`;
+
+    const resp = await fetch(apiUrl, {
       method: "GET",
       cache: "no-store",
     });
+
+    if (!isNative) {
+      const contentType = resp.headers?.get?.("content-type") || "";
+      if (!resp.ok) {
+        throw new Error(`Không thể kiểm tra phiên bản (HTTP ${resp.status}).`);
+      }
+      if (contentType && !contentType.toLowerCase().includes("json")) {
+        setState({
+          status: "up_to_date",
+          currentVersion: info.bundleVersion,
+          channel: info.channel,
+        });
+        return null;
+      }
+      const data = (await resp.json()) as AppVersionCheckResult;
+      const latestWebVersion = data?.latestBundleVersion || data?.latestNativeVersion || info.bundleVersion;
+      if (
+        data?.ok &&
+        compareClientSemver(latestWebVersion, info.bundleVersion) > 0
+      ) {
+        setState({
+          status: "available",
+          info: {
+            ...data,
+            platform: "web",
+            channel: "web",
+            action: "ota_update",
+            releaseNotes:
+              data.releaseNotes ||
+              `Đã có phiên bản Web mới v${latestWebVersion}. Nhấn tải lại trang để áp dụng bản cập nhật.`,
+          },
+        });
+        return data;
+      }
+
+      setState({
+        status: "up_to_date",
+        currentVersion: info.bundleVersion,
+        channel: info.channel,
+      });
+      return data;
+    }
+
     if (!resp.ok) {
       throw new Error(`Không thể kiểm tra phiên bản (HTTP ${resp.status}).`);
     }
@@ -311,6 +402,13 @@ export async function applyPendingUpdateAction(): Promise<void> {
   }
 
   const info = st.info;
+
+  if (!Capacitor.isNativePlatform() && info.platform === "web") {
+    if (typeof window !== "undefined") {
+      window.location.reload();
+    }
+    return;
+  }
 
   if (info.action === "native_direct_apk") {
     if (!isTrustedClientUpdateUrl(info.downloadUrl) || !/^[0-9a-f]{64}$/i.test(info.sha256)) {

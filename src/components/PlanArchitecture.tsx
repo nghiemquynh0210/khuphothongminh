@@ -105,10 +105,10 @@ const roadmapPhases: RoadmapPhase[] = [
     iconName: "Cpu",
     objective: "Thiết kế kiến trúc hệ thống tổng thể, mô hình luồng dữ liệu, sơ đồ kết nối API bảo mật và phương án triển khai.",
     requirements: [
-      "Lựa chọn công nghệ: NextJS/React, Express backend proxy, Supabase Cloud, PostgreSQL, PostGIS",
-      "Thiết kế cơ chế giấu API Key của các bên thứ ba (Gemini API, Google Maps) ở phía server bảo mật",
-      "Xác định mô hình giao tiếp thời gian thực qua WebSockets / Server-Sent Events cho thông báo",
-      "Thiết kế phương án triển khai Containerized (Docker) trên Google Cloud Run"
+      "Lựa chọn công nghệ thực tế: React + Vite TypeScript, Vercel Serverless Functions, Supabase Cloud (PostgreSQL), Leaflet GIS, Capacitor 8 + Capgo OTA",
+      "Thiết kế cơ chế giấu API Key của các bên thứ ba (Gemini API, Zalo OA) ở phía Vercel Serverless (/api/*)",
+      "Xác định mô hình đồng bộ dữ liệu đám mây qua Supabase Client kết hợp lưu đệm cục bộ cho di động",
+      "Thiết kế phương án triển khai đa nền tảng: Web PWA trên Vercel, ứng dụng Android/iOS (Capacitor 8 + OTA) và Zalo Mini App"
     ],
     outputs: [
       "Kiến trúc tổng quan (Architecture Diagram) dưới dạng Mermaid",
@@ -117,21 +117,21 @@ const roadmapPhases: RoadmapPhase[] = [
       "Sơ đồ hạ tầng triển khai đám mây (Deployment Diagram)"
     ],
     criteria: [
-      "Kiến trúc tối ưu hóa phi máy chủ (Serverless) chịu tải được lượng người dùng lớn",
-      "Sơ đồ Mermaid thiết kế rõ ràng, chính xác, không bị lỗi cú pháp"
+      "Kiến trúc Serverless gọn nhẹ trên Vercel + Supabase Cloud, dễ bảo trì cho quy mô cấp Khu phố",
+      "Sơ đồ Mermaid thiết kế rõ ràng, phản ánh đúng hạ tầng vận hành thực tế"
     ],
-    prompt: "Bạn là Enterprise Solution Architect. Hãy thiết kế kiến trúc hệ thống dạng Mermaid cho nền tảng Khu phố thông minh. Frontend sử dụng NextJS/React, backend sử dụng Express, database PostgreSQL + PostGIS, tích hợp Gemini và Google Maps. Cung cấp sơ đồ Data Flow, API, và Deployment."
+    prompt: "Bạn là Solution Architect. Hãy thiết kế kiến trúc hệ thống dạng Mermaid cho nền tảng Khu phố thông minh dùng React + Vite, Vercel Serverless API, Supabase Cloud (PostgreSQL), Leaflet GIS, Capacitor 8 OTA và Gemini API."
   },
   {
     id: 3,
     title: "Giai đoạn 03",
     name: "Thiết kế cơ sở dữ liệu",
     iconName: "Database",
-    objective: "Thiết kế mô hình dữ liệu quan hệ chuẩn hóa 3NF, tích hợp thuộc tính địa lý không gian PostGIS cho bản đồ số.",
+    objective: "Thiết kế mô hình dữ liệu quan hệ chuẩn hóa trên PostgreSQL (Supabase Cloud), lưu tọa độ Lat/Lng và đa giác GeoJSON cho bản đồ số.",
     requirements: [
       "Thiết kế cấu trúc bảng dữ liệu cho toàn bộ 10 phân hệ, bao gồm các bảng kết nối quan hệ",
       "Xác định chi tiết kiểu dữ liệu, ràng buộc khóa ngoại (Foreign Key) và chỉ mục Index",
-      "Tích hợp các kiểu dữ liệu hình học (Point, MultiPolygon) phục vụ GIS của PostGIS"
+      "Lưu trữ tọa độ điểm GPS (lat/lng) và đa giác ranh giới GeoJSON phục vụ hiển thị trên Leaflet GIS"
     ],
     outputs: [
       "Từ điển dữ liệu (Data Dictionary) chi tiết 44 bảng thiết kế",
@@ -215,7 +215,7 @@ const roadmapPhases: RoadmapPhase[] = [
     title: "Giai đoạn 07",
     name: "Xây dựng database thực tế",
     iconName: "Code",
-    objective: "Sinh các tập lệnh SQL Migration khởi tạo toàn bộ cấu trúc cơ sở dữ liệu Postgres + PostGIS trên Supabase.",
+    objective: "Sinh các tập lệnh SQL Migration khởi tạo cấu trúc cơ sở dữ liệu PostgreSQL trên Supabase Cloud.",
     requirements: [
       "Xây dựng bộ kịch bản khởi tạo 44 bảng dữ liệu, các chỉ mục tìm kiếm Index",
       "Lập trình Trigger tự động cập nhật trường thời gian updated_at và ghi vết log hệ thống",
@@ -240,7 +240,7 @@ const roadmapPhases: RoadmapPhase[] = [
     objective: "Tích hợp hệ thống xác thực tài khoản an toàn qua Supabase Auth và quản lý phiên làm việc bảo mật.",
     requirements: [
       "Lập trình trang đăng nhập (Login), đăng ký tài khoản (Register), quên mật khẩu",
-      "Tích hợp xác thực hai yếu tố / gửi mã OTP xác nhận tài khoản",
+      "Quản lý phiên đăng nhập JWT qua Supabase Auth; quy hoạch nâng cấp xác thực 2 bước (TOTP) cho tài khoản quản trị ở giai đoạn mở rộng",
       "Xây dựng cơ chế lưu giữ trạng thái đăng nhập, giải mã JWT kiểm tra vai trò người dùng"
     ],
     outputs: [
@@ -391,7 +391,7 @@ const roadmapPhases: RoadmapPhase[] = [
     title: "Giai đoạn 15",
     name: "Tích hợp bản đồ số GIS",
     iconName: "MapPin",
-    objective: "Tích hợp Leaflet/OpenStreetMap và PostGIS hiển thị trực quan không gian địa bàn Khu phố 3 và các phân khu GIS.",
+    objective: "Tích hợp Leaflet/OpenStreetMap với dữ liệu tọa độ GPS (Lat/Lng) và GeoJSON hiển thị trực quan không gian địa bàn Khu phố 3.",
     requirements: [
       "Vẽ và số hóa ranh giới đa giác (MultiPolygon) địa bàn KP3 & các phân khu GIS trên bản đồ số",
       "Định vị tọa độ (Point) của từng hộ dân, hộ kinh doanh trên bản đồ nền",
@@ -437,7 +437,7 @@ const roadmapPhases: RoadmapPhase[] = [
     iconName: "Bot",
     objective: "Xây dựng hệ thống 4 AI Agents chuyên trách (Bí thư, Trưởng KP, Mặt trận, ANTT) sử dụng Gemini API.",
     requirements: [
-      "Tích hợp SDK @google/genai gọi model Gemini 3.5 Flash server-side",
+      "Tích hợp SDK @google/genai gọi model Gemini Flash qua Vercel Serverless (/api/chat)",
       "Huấn luyện tập lệnh System Instruction chuyên sâu cho từng vai trò trợ lý",
       "Thiết kế giao diện chat đa luồng đẹp mắt, hỗ trợ soạn thảo văn bản tự động"
     ],
@@ -501,22 +501,22 @@ const roadmapPhases: RoadmapPhase[] = [
     title: "Giai đoạn 20",
     name: "Triển khai vận hành",
     iconName: "Globe",
-    objective: "Đóng gói mã nguồn, triển khai lên Google Cloud Run, cấu hình domain SSL và tự động hóa sao lưu hằng ngày.",
+    objective: "Triển khai Web/API lên Vercel Serverless, cấu hình Supabase Cloud, HTTPS và đóng gói Capacitor 8 Android/iOS (hỗ trợ Capgo OTA).",
     requirements: [
-      "Tối ưu hóa Dockerfile đóng gói ứng dụng Node.js/Express + React",
-      "Cấu hình môi trường đám mây Supabase và tên miền chính thức của khu phố",
-      "Thiết lập kịch bản tự động snapshot dữ liệu hằng đêm để phòng ngừa rủi ro"
+      "Cấu hình build Vite Production và các Vercel Serverless Functions (/api/*) kèm biến môi trường bảo mật",
+      "Cấu hình môi trường Supabase Cloud và đóng gói ứng dụng Android (AAB/APK) & iOS qua Capacitor 8",
+      "Thiết lập kênh cập nhật OTA kiểm tra mã băm SHA-256 và quy trình xuất sao lưu dữ liệu định kỳ (lộ trình nâng cấp PITR ở Phase 3)"
     ],
     outputs: [
-      "Ứng dụng chạy chính thức trên môi trường internet kết nối HTTPS an toàn",
-      "Hệ thống giám sát trạng thái máy chủ (Monitoring logs) trực quan",
-      "Quy trình tự động sao lưu dữ liệu Postgres hằng ngày"
+      "Ứng dụng Web PWA và API Serverless chạy chính thức trên Vercel kết nối HTTPS",
+      "Kênh phát hành di động Capacitor 8 (Play Store AAB / Direct APK / iOS) tích hợp Capgo OTA",
+      "Quy trình vận hành, kiểm tra sức khỏe (/api/health) và lộ trình sao lưu/PITR trên Supabase Pro"
     ],
     criteria: [
-      "Ứng dụng truy cập nhanh, ổn định liên tục với tỷ lệ uptime đạt 99.9%",
-      "Bảo mật thông tin dữ liệu cư dân tuyệt đối trên server đám mây"
+      "Web, API Serverless và ứng dụng di động vận hành ổn định, kiểm soát chặt biến môi trường server",
+      "Minh bạch rõ phạm vi vận hành hiện hành và các hạng mục cần nâng cấp hạ tầng ở Phase 3"
     ],
-    prompt: "Hãy viết hướng dẫn triển khai hoàn chỉnh ứng dụng Express + React lên Google Cloud Run và cấu hình Supabase Production. Bao gồm thiết lập biến môi trường, tối ưu hóa tệp Dockerfile, cài đặt tên miền và chứng chỉ SSL."
+    prompt: "Hãy viết hướng dẫn triển khai ứng dụng React/Vite + Vercel Serverless + Supabase Cloud và đóng gói Capacitor 8 Android/iOS hỗ trợ Capgo OTA kèm cấu hình biến môi trường bảo mật."
   },
   {
     id: 21,
@@ -553,7 +553,7 @@ const getPhaseExtraInfo = (id: number) => {
     case 2:
       return {
         risk: "Lộ API Key hoặc kết nối API bị quá tải khi người dân truy cập đồng thời.",
-        mitigation: "Sử dụng API Proxy server-side, giấu kín key ở server, tích hợp Redis cache phản hồi.",
+        mitigation: "Sử dụng Vercel Serverless API (/api/*) làm proxy bảo mật, giấu kín khóa trên biến môi trường server và áp dụng giới hạn tần suất (rate-limit).",
         handover: ["Tài liệu đặc tả kiến trúc", "Sơ đồ Mermaid thiết kế", "Mẫu cấu hình bảo mật API"]
       };
     case 3:
@@ -577,7 +577,7 @@ const getPhaseExtraInfo = (id: number) => {
     case 6:
       return {
         risk: "Lỗi xung đột phiên bản Node.js hoặc thư viện Vite giữa các máy phát triển.",
-        mitigation: "Cố định phiên bản thư viện trong package.json, cấu hình Dockerfile chuẩn ngay từ đầu.",
+        mitigation: "Cố định phiên bản thư viện qua lockfile và chuẩn hóa cấu hình Vite, TypeScript, ESLint ngay từ đầu.",
         handover: ["Mã nguồn khung xương", "Cấu hình Linter & TSConfig", "Hướng dẫn cài đặt môi trường"]
       };
     case 7:
@@ -660,9 +660,9 @@ const getPhaseExtraInfo = (id: number) => {
       };
     case 20:
       return {
-        risk: "Máy chủ Cloud Run bị quá tải hoặc cơ sở dữ liệu Supabase bị khóa do dùng quá hạn mức miễn phí.",
-        mitigation: "Nâng cấp gói Supabase Pro, cấu hình Auto-scaling cho Cloud Run tối thiểu 1 và tối đa 10 container.",
-        handover: ["Dockerfile & Config YAML", "Tài liệu hướng dẫn khôi phục hệ thống", "Log vận hành ban đầu"]
+        risk: "Gói Supabase miễn phí chưa có sao lưu tự động hằng đêm/PITR và có giới hạn băng thông khi dữ liệu tăng mạnh.",
+        mitigation: "Duy trì lịch xuất sao lưu định kỳ; lên kế hoạch nâng cấp gói Supabase Pro (PITR) và tách Staging/Production khi mở rộng cấp Phường.",
+        handover: ["Cấu hình Vercel & Capacitor 8 OTA", "Tài liệu hướng dẫn vận hành & khôi phục", "Lộ trình nâng cấp Phase 3 (Enterprise)"]
       };
     case 21:
       return {
@@ -1437,10 +1437,33 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
     return sql;
   };
 
-  // GIS advanced SQL queries
-  const gisSqlSchema = `-- 1. Kích hoạt tiện ích mở rộng không gian PostGIS nếu chưa có\nCREATE EXTENSION IF NOT EXISTS postgis;\n\n-- 2. Tạo bảng quản lý ranh giới địa lý khu phố & phân khu (MultiPolygon)\nCREATE TABLE boundaries (\n  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n  name VARCHAR(100) NOT NULL,\n  geom GEOMETRY(MultiPolygon, 4326) -- SRID 4326 (WGS84)\n);\n\n-- 3. Tạo bảng lưu trữ vị trí GPS của từng hộ dân (Point)\nCREATE TABLE households_map (\n  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n  household_id UUID REFERENCES households(id),\n  geom GEOMETRY(Point, 4326)\n);\n\n-- 4. Tạo bảng quản lý vị trí camera giám sát an ninh (Point)\nCREATE TABLE cameras (\n  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n  camera_code VARCHAR(50) UNIQUE,\n  stream_url VARCHAR(500),\n  geom GEOMETRY(Point, 4326)\n);`;
+  // Mô hình dữ liệu tọa độ GIS hiện hành (Leaflet + GeoJSON / Lat-Lng trên PostgreSQL)
+  const gisSqlSchema = `-- 1. Bảng lưu ranh giới địa bàn & phân khu dạng GeoJSON (đang dùng với Leaflet)
+CREATE TABLE gis_boundaries (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name VARCHAR(100) NOT NULL,
+  geojson JSONB NOT NULL, -- Chuẩn tọa độ WGS84 (lat/lng)
+  updated_at TIMESTAMPTZ DEFAULT now()
+);
 
-  const gisQueryExample = `-- 1. Tìm các hộ dân nằm bên trong ranh giới của 'Cụm Đường Lương Định Của'\nSELECT h.household_id, h.id\nFROM households_map h, boundaries b\nWHERE b.name = 'Cụm Đường Lương Định Của'\n  AND ST_Contains(b.geom, h.geom);\n\n-- 2. Tìm kiếm Camera an ninh trong bán kính 100m tính từ điểm nóng phản ánh tai nạn\nSELECT c.camera_code, ST_Distance(c.geom, ST_SetSRID(ST_MakePoint(106.723456, 10.787654), 4326)) as distance_meters\nFROM cameras c\nWHERE ST_DWithin(\n  c.geom,\n  ST_SetSRID(ST_MakePoint(106.723456, 10.787654), 4326),\n  0.001 -- Khoảng 100 mét trong hệ tọa độ WGS84\n)\nORDER BY distance_meters ASC;`;
+-- 2. Lưu tọa độ GPS (latitude / longitude) trên hồ sơ hộ dân, cơ sở KD & phản ánh
+-- (Cột coordinates dạng "10.787654, 106.723456" hiển thị trực tiếp trên Leaflet/OpenStreetMap)
+CREATE INDEX idx_field_reports_created_at ON field_reports (created_at DESC);
+
+-- 3. Lộ trình Phase 3 (Quy mô cấp Phường / Multi-Tenant):
+-- Bổ sung tenant_id và chỉ mục không gian chuyên sâu khi mở rộng lên >100.000 nhân khẩu.`;
+
+  const gisQueryExample = `-- 1. Truy vấn điểm phản ánh hiện trường mới nhất có tọa độ GPS hiển thị lên Leaflet
+SELECT id, title, category, status, coordinates, created_at
+FROM field_reports
+WHERE coordinates IS NOT NULL
+ORDER BY created_at DESC
+LIMIT 100;
+
+-- 2. Lọc nhanh cơ sở nhà trọ / kinh doanh có tọa độ phục vụ kiểm tra PCCC địa bàn
+SELECT id, name, address, safety_certified, coordinates
+FROM businesses
+WHERE is_accommodation = true AND coordinates IS NOT NULL;`;
 
   // RBAC permissions matrix
   const rbacRoles = [
@@ -1646,7 +1669,7 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
                   Mô hình dòng chảy dữ liệu kỹ thuật (Data Flow)
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Hệ thống "Khu phố thông minh" được xây dựng theo mô hình dịch vụ phi máy chủ (Serverless Architecture) sử dụng Vite React, Express và Supabase, giúp đảm bảo khả năng mở rộng tối đa, vận hành trơn tru cho trên 12.000 dân cư.
+                  Hệ thống &quot;Khu phố thông minh&quot; hiện đang vận hành thực tế theo kiến trúc Serverless gọn nhẹ gồm <strong>React + Vite TypeScript</strong>, <strong>Vercel Serverless Functions</strong>, <strong>Supabase Cloud (PostgreSQL)</strong>, <strong>Leaflet GIS</strong> và ứng dụng di động <strong>Capacitor 8 + Self-hosted Capgo OTA</strong> (kèm Zalo Mini App).
                 </p>
 
                 {/* Simulated Mermaid rendering via Tailwind */}
@@ -1654,62 +1677,62 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
                   <button
                     type="button"
                     onClick={() => handleCopy(`graph TD
-    Client[Client App: React/Tailwind] -->|HTTPS/WS| APIGateway[API Gateway: Express Server]
-    APIGateway -->|Bussiness Rules & JWT| Auth[Authentication Layer]
-    APIGateway -->|Query / Mutate| DB[(PostgreSQL + PostGIS)]
-    APIGateway -->|Document AI & Drafting| AI[Gemini 3.5 Flash API]
-    APIGateway -->|Upload File| Storage[Supabase Cloud Storage]
-    DB -->|Real-time Events| Dashboard[Dashboard Trực quan]`, "mermaid-overall")}
+    Client[Web PWA / Capacitor 8 Mobile / Zalo Mini App] -->|HTTPS| Vercel[Vercel Edge & Serverless API (/api/*)]
+    Client -->|Supabase Auth JWT| SupabaseAuth[Supabase Auth & RBAC]
+    Vercel -->|Server-side Proxy| AI[Google Gemini API (/api/chat)]
+    Vercel -->|OTA Manifest + SHA-256| OTA[Self-hosted Capgo OTA]
+    Client -->|Read / Write| DB[(Supabase PostgreSQL + Storage)]
+    Vercel -->|Webhook & OA Push| Zalo[Zalo OA / Thông báo]`, "mermaid-overall")}
                     className="absolute top-2 right-2 text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 p-1.5 rounded-lg border border-slate-200 cursor-pointer"
                     title="Sao chép sơ đồ Mermaid"
                   >
                     {copiedText === "mermaid-overall" ? <Check size={12} className="text-emerald-700" /> : <Copy size={12} />}
                   </button>
-                  <div className="text-emerald-800 font-bold mb-1">// Mermaid Sơ đồ Kiến trúc</div>
+                  <div className="text-emerald-800 font-bold mb-1">// Mermaid Sơ đồ Kiến trúc Đang Vận Hành (v4.1–v4.2)</div>
                   <div>graph TD</div>
-                  <div className="pl-4">Client[Client App: React/Tailwind] --&gt;|HTTPS/WS| APIGateway[API Gateway: Express Server]</div>
-                  <div className="pl-4">APIGateway --&gt;|Bussiness Rules &amp; JWT| Auth[Authentication Layer]</div>
-                  <div className="pl-4">APIGateway --&gt;|Query / Mutate| DB[(PostgreSQL + PostGIS)]</div>
-                  <div className="pl-4">APIGateway --&gt;|Document AI &amp; Drafting| AI[Gemini 3.5 Flash API]</div>
-                  <div className="pl-4">APIGateway --&gt;|Upload File| Storage[Supabase Cloud Storage]</div>
-                  <div className="pl-4">DB --&gt;|Real-time Events| Dashboard[Dashboard Trực quan]</div>
+                  <div className="pl-4">Client[Web PWA / Capacitor 8 Mobile / Zalo Mini App] --&gt;|HTTPS| Vercel[Vercel Serverless API (/api/*)]</div>
+                  <div className="pl-4">Client --&gt;|Supabase Auth JWT| SupabaseAuth[Supabase Auth &amp; RBAC]</div>
+                  <div className="pl-4">Vercel --&gt;|Server-side Proxy| AI[Google Gemini API (/api/chat)]</div>
+                  <div className="pl-4">Vercel --&gt;|OTA Manifest + SHA-256| OTA[Self-hosted Capgo OTA]</div>
+                  <div className="pl-4">Client --&gt;|Read / Write| DB[(Supabase PostgreSQL + Storage)]</div>
+                  <div className="pl-4">Vercel --&gt;|Webhook &amp; OA Push| Zalo[Zalo OA / Thông báo]</div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="border border-slate-100 rounded-lg p-3 space-y-1">
-                    <span className="font-bold text-xs text-slate-900 block">Frontend &amp; UI Client</span>
-                    <span className="text-xs text-slate-500 block leading-relaxed">Xây dựng trên nền tảng React và Tailwind CSS, tích hợp hoạt ảnh mượt mà từ thư viện Motion. Thiết kế responsive tối ưu trên cả điện thoại di động và máy tính bảng cán bộ.</span>
+                    <span className="font-bold text-xs text-slate-900 block">Frontend &amp; Ứng dụng Di động</span>
+                    <span className="text-xs text-slate-500 block leading-relaxed">React 19, Vite, Tailwind CSS; đóng gói đa nền tảng Android (Google Play AAB / Direct APK) &amp; iOS qua Capacitor 8 kèm cơ chế cập nhật nóng Capgo OTA kiểm tra SHA-256.</span>
                   </div>
                   <div className="border border-slate-100 rounded-lg p-3 space-y-1">
-                    <span className="font-bold text-xs text-indigo-700 block">Backend &amp; API Layer</span>
-                    <span className="text-xs text-slate-500 block leading-relaxed">Sử dụng Express kết hợp công cụ TSX chạy trực tiếp mã nguồn TypeScript. Đóng vai trò proxy bảo mật, giấu hoàn toàn API Key của Gemini và các khóa nhạy cảm khỏi trình duyệt.</span>
+                    <span className="font-bold text-xs text-indigo-700 block">Backend Vercel Serverless &amp; Supabase</span>
+                    <span className="text-xs text-slate-500 block leading-relaxed">Các endpoint Serverless trên Vercel (/api/chat, /api/notifications, /api/app-version, /api/upload-storage) giữ bí mật khóa Gemini/Zalo phía server và kết nối Supabase Cloud (PostgreSQL).</span>
                   </div>
                 </div>
               </div>
 
               <div className="lg:col-span-5 space-y-6">
                 <div className="bg-white border border-slate-200 border-l-4 border-l-indigo-600 text-slate-900 rounded-xl p-5 space-y-3">
-                  <h4 className="font-bold text-xs font-mono tracking-wider text-indigo-800 uppercase">Thông số kỹ thuật đề xuất</h4>
+                  <h4 className="font-bold text-xs font-mono tracking-wider text-indigo-800 uppercase">Thông số hạ tầng hiện hành (v4.1–v4.2)</h4>
                   <ul className="space-y-2 text-xs text-slate-700">
                     <li className="flex justify-between border-b border-slate-100 pb-1.5">
-                      <span className="text-slate-600">Database Engine:</span>
-                      <span className="font-mono font-bold text-emerald-700">PostgreSQL v16.x</span>
+                      <span className="text-slate-600">Web &amp; API Hosting:</span>
+                      <span className="font-mono font-bold text-emerald-700">Vercel Serverless</span>
                     </li>
                     <li className="flex justify-between border-b border-slate-100 pb-1.5">
-                      <span className="text-slate-600">Spatial Ext:</span>
-                      <span className="font-mono font-bold text-emerald-700">PostGIS v3.4</span>
+                      <span className="text-slate-600">Database &amp; Auth:</span>
+                      <span className="font-mono font-bold text-indigo-700">Supabase Cloud (PostgreSQL)</span>
                     </li>
                     <li className="flex justify-between border-b border-slate-100 pb-1.5">
-                      <span className="text-slate-600">Cloud Backend:</span>
-                      <span className="font-mono font-bold text-indigo-700">Supabase Suite</span>
+                      <span className="text-slate-600">Bản đồ số GIS:</span>
+                      <span className="font-mono font-bold text-emerald-700">Leaflet + OSM (Lat/Lng &amp; GeoJSON)</span>
                     </li>
                     <li className="flex justify-between border-b border-slate-100 pb-1.5">
-                      <span className="text-slate-600">AI Platform:</span>
-                      <span className="font-mono font-bold text-indigo-700">Google GenAI SDK (Gemini)</span>
+                      <span className="text-slate-600">Mobile &amp; OTA:</span>
+                      <span className="font-mono font-bold text-indigo-700">Capacitor 8 + Capgo OTA (SHA-256)</span>
                     </li>
                     <li className="flex justify-between">
-                      <span className="text-slate-600">Security Standard:</span>
-                      <span className="font-mono font-bold text-emerald-700">JWT + PostgreSQL RLS</span>
+                      <span className="text-slate-600">AI Platform:</span>
+                      <span className="font-mono font-bold text-indigo-700">Google GenAI SDK (Gemini)</span>
                     </li>
                   </ul>
                 </div>
@@ -1867,16 +1890,16 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
             </div>
           )}
 
-          {/* POSTGIS / GIS TAB */}
+          {/* GIS / LEAFLET TAB */}
           {activeArchTab === "gis" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <MapPin size={18} className="text-emerald-700" />
-                  Mô hình lưu trữ không gian PostGIS
+                  Mô hình Bản đồ số Leaflet &amp; Tọa độ GeoJSON (Hiện hành)
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Để vẽ ranh giới Khu phố 3, các phân khu GIS và hiển thị bản đồ trực quan mật độ nhân khẩu, hệ thống tận dụng tối đa sức mạnh của tiện ích **PostGIS** của PostgreSQL, hỗ trợ các đối tượng hình học dạng điểm (Point) và đa giác (Polygon) theo chuẩn không gian WGS84 (SRID 4326).
+                  Phiên bản đang vận hành (v4.1–v4.2) sử dụng <strong>Leaflet + OpenStreetMap</strong> kết hợp lưu trữ tọa độ GPS (<code>latitude, longitude</code>) và đa giác ranh giới GeoJSON trực tiếp trên Supabase PostgreSQL — nhẹ, miễn phí bản quyền và hiển thị tốt trên cả di động. Khi mở rộng lên cấp Phường/Quận (Phase 3), cơ sở dữ liệu có thể bổ sung chỉ mục không gian chuyên sâu.
                 </p>
 
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed relative max-h-[300px] overflow-y-auto">
@@ -1894,10 +1917,10 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
               <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                   <Code size={18} className="text-indigo-700" />
-                  Các câu truy vấn không gian mẫu (Spatial Query)
+                  Truy vấn dữ liệu tọa độ địa bàn (Hiện hành)
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  PostGIS hỗ trợ tính toán khoảng cách thực tế, kiểm tra điểm nằm trong đa giác và khoanh vùng camera giám sát xung quanh các khu nhà trọ hoặc điểm nóng ANTT vô cùng nhanh chóng:
+                  Các điểm phản ánh hiện trường 1022, cơ sở kinh doanh, nhà trọ PCCC và điểm nóng ANTT được truy vấn từ PostgreSQL theo tọa độ GPS để hiển thị lớp bản đồ tương tác tức thời trên Leaflet:
                 </p>
 
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed relative max-h-[300px] overflow-y-auto">
@@ -1988,7 +2011,7 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
                   Mô hình 4 Trợ lý Trí tuệ Nhân tạo riêng biệt
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Để hỗ trợ cán bộ tối đa trong các nghiệp vụ hành chính phức tạp, hệ thống thiết lập cơ chế nạp ngữ cảnh nghiệp vụ khác nhau (Context Injection) cho mô hình Gemini 3.5 Flash để hình thành 4 trợ lý ảo chuyên trách:
+                  Để hỗ trợ cán bộ tối đa trong các nghiệp vụ hành chính phức tạp, hệ thống thiết lập cơ chế nạp ngữ cảnh nghiệp vụ khác nhau (Context Injection) qua Vercel Serverless API (<code>/api/chat</code>) gọi mô hình Google Gemini để hình thành 4 trợ lý ảo chuyên trách:
                 </p>
 
                 <div className="space-y-3">
@@ -2025,19 +2048,19 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
                   Kiến trúc kết nối API Gemini
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Tất cả các cuộc gọi mô hình AI đều được thực hiện từ máy chủ Express (`server.ts`) qua gói SDK `@google/genai` bảo mật, sử dụng khóa `process.env.GEMINI_API_KEY` ẩn.
+                  Tất cả các cuộc gọi mô hình AI đều được thực hiện từ Vercel Serverless Function (<code>api/chat.ts</code>) qua gói SDK <code>@google/genai</code> bảo mật, sử dụng khóa <code>process.env.GEMINI_API_KEY</code> ẩn hoàn toàn khỏi trình duyệt.
                 </p>
 
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 text-slate-800 font-mono text-xs leading-relaxed relative overflow-x-auto">
-                  <div className="text-slate-600 mb-1">// server.ts - Trích đoạn cuộc gọi AI</div>
-                  <span className="text-indigo-700 font-semibold">import</span> {"{ GoogleGenAI }"} <span className="text-indigo-700 font-semibold">from</span> <span className="text-emerald-700">"@google/genai"</span>;
+                  <div className="text-slate-600 mb-1">// api/chat.ts - Vercel Serverless AI Proxy</div>
+                  <span className="text-indigo-700 font-semibold">import</span> {"{ GoogleGenAI }"} <span className="text-indigo-700 font-semibold">from</span> <span className="text-emerald-700">&quot;@google/genai&quot;</span>;
                   <br />
                   <span className="text-indigo-700 font-semibold">const</span> ai = <span className="text-indigo-700 font-semibold">new</span> GoogleGenAI({"{"} apiKey: process.env.GEMINI_API_KEY {"}"});
                   <br />
                   <br />
                   <span className="text-indigo-700 font-semibold">const</span> response = <span className="text-indigo-700 font-semibold">await</span> ai.models.generateContent({"{"}
                   <br />
-                  &nbsp;&nbsp;model: <span className="text-emerald-700">"gemini-3.5-flash"</span>,
+                  &nbsp;&nbsp;model: <span className="text-emerald-700">&quot;gemini-2.5-flash&quot;</span>,
                   <br />
                   &nbsp;&nbsp;contents: messages,
                   <br />
@@ -2055,55 +2078,73 @@ Sau khi các **Tổ nhân dân tự quản kết thúc hoạt động** theo ch�
             </div>
           )}
 
-          {/* SECURITY & BACKUP TAB */}
+          {/* SECURITY & BACKUP TAB (HONEST CURRENT STATE + PHASE 3 ENTERPRISE ROADMAP) */}
           {activeArchTab === "security" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <ShieldCheck size={18} className="text-indigo-600" />
-                  Quy trình bảo mật nhiều lớp
-                </h3>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck size={18} className="text-emerald-600" />
+                    Đang vận hành thực tế (v4.1 – v4.2)
+                  </h3>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    Minh bạch hiện trạng
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Để phòng chống rò rỉ thông tin cá nhân của 12.000 cư dân, hệ thống áp dụng tiêu chuẩn bảo mật chính phủ số:
+                  Phản ánh trung thực các cơ chế bảo mật và vận hành đang áp dụng trên hạ tầng <strong>Vercel Serverless + Supabase Cloud + Capacitor 8 OTA</strong>:
                 </p>
 
                 <div className="space-y-3 text-xs text-slate-600">
                   <div className="flex gap-2.5 items-start">
-                    <span className="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5">Lớp 1</span>
-                    <p><strong>Mã hóa đường truyền SSL/TLS:</strong> 100% dữ liệu đi từ trình duyệt của cư dân đến máy chủ được mã hóa bảo mật chống nghe lén HTTPS.</p>
+                    <span className="bg-emerald-50 text-emerald-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5 shrink-0">Lớp 1</span>
+                    <p><strong>Mã hóa đường truyền HTTPS/TLS:</strong> 100% kết nối Web PWA, ứng dụng di động Capacitor 8 và Zalo Mini App đi qua giao thức HTTPS trên Vercel Edge &amp; Supabase Cloud.</p>
                   </div>
                   <div className="flex gap-2.5 items-start">
-                    <span className="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5">Lớp 2</span>
-                    <p><strong>Bảo mật danh tính JWT:</strong> Xác thực phiên làm việc thông qua token JWT ký số thời gian hết hạn 24 giờ, hỗ trợ Multi-Factor Authentication (MFA).</p>
+                    <span className="bg-emerald-50 text-emerald-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5 shrink-0">Lớp 2</span>
+                    <p><strong>Xác thực Supabase Auth JWT &amp; Audit Log:</strong> Quản lý phiên bằng JWT của Supabase Auth, kiểm tra Bearer token ở các API cán bộ, khử công thức Excel và ghi nhận Audit Log cho thao tác xuất dữ liệu nhạy cảm. <em>(Xác thực 2 bước TOTP hiện chưa kích hoạt bắt buộc, thuộc lộ trình nâng cấp Phase 3.)</em></p>
                   </div>
                   <div className="flex gap-2.5 items-start">
-                    <span className="bg-indigo-50 text-indigo-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5">Lớp 3</span>
-                    <p><strong>Row Level Security (RLS):</strong> Chính sách bảo mật Postgres RLS chặn hoàn toàn việc can thiệp trái phép. Kể cả tin tặc bypass được API cũng không thể đọc dữ liệu hộ dân khác do DB kiểm tra UUID người dùng trực tiếp.</p>
+                    <span className="bg-emerald-50 text-emerald-700 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5 shrink-0">Lớp 3</span>
+                    <p><strong>Cập nhật OTA có kiểm chứng SHA-256:</strong> Kênh Capgo OTA tự vận hành xác minh mã băm SHA-256 trước khi nạp bản cập nhật JS/UI trên Android &amp; iOS; tách riêng bản Google Play (AAB) và APK nội bộ.</p>
+                  </div>
+                  <div className="flex gap-2.5 items-start">
+                    <span className="bg-amber-50 text-amber-800 text-xs font-bold px-2 py-0.5 rounded-full mt-0.5 shrink-0">Sao lưu</span>
+                    <p><strong>Hiện trạng sao lưu (Supabase Free Tier):</strong> Dữ liệu lưu tập trung trên Supabase Cloud PostgreSQL kết hợp quản trị viên chủ động xuất sao lưu định kỳ (Excel/JSON). Hệ thống hiện <strong>chưa</strong> có sao lưu tự động hằng đêm/PITR và chưa có cam kết uptime thương mại.</p>
                   </div>
                 </div>
               </div>
 
               <div className="lg:col-span-6 bg-white border border-slate-200 rounded-xl p-6 shadow-sm space-y-4">
-                <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Database size={18} className="text-emerald-600" />
-                  Chiến lược Sao lưu & Khôi phục thiên tai
-                </h3>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Database size={18} className="text-indigo-600" />
+                    Lộ trình Nâng cấp Enterprise &amp; Đa Khu phố (Phase 3)
+                  </h3>
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
+                    Kế hoạch mở rộng
+                  </span>
+                </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Đảm bảo hệ thống hoạt động liên tục không gián đoạn 24/7/365, kế hoạch sao lưu được thiết lập tự động hóa hoàn toàn trên nền tảng Supabase Cloud:
+                  Các hạng mục hạ tầng &amp; tuân thủ Nghị định 13/2023/NĐ-CP sẽ triển khai theo phê duyệt khi nhân rộng quy mô toàn Phường / Quận (100.000+ nhân khẩu):
                 </p>
 
                 <div className="space-y-3 text-xs text-slate-600">
-                  <div className="flex gap-2 border-b border-slate-50 pb-2">
-                    <div className="text-slate-950 font-bold shrink-0 w-24">Sao lưu hằng ngày (Daily):</div>
-                    <span className="text-slate-500">Hệ thống tự động Snapshot toàn bộ Database Postgres + PostGIS vào lúc 02:00 sáng mỗi ngày, lưu giữ 30 phiên bản gần nhất.</span>
+                  <div className="flex gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="text-slate-950 font-bold shrink-0 w-28">Supabase Pro &amp; PITR:</div>
+                    <span className="text-slate-600">Nâng cấp gói trả phí để kích hoạt sao lưu tự động hằng ngày, khôi phục theo điểm thời gian (PITR 7 ngày) và xuất bản sao mã hóa GPG định kỳ ra lưu trữ độc lập (S3/R2).</span>
                   </div>
-                  <div className="flex gap-2 border-b border-slate-50 pb-2">
-                    <div className="text-slate-950 font-bold shrink-0 w-24">Sao lưu hằng tuần (Weekly):</div>
-                    <span className="text-slate-500">Nén toàn bộ file đính kèm, hình ảnh hiện trường cư dân gửi và kết xuất lưu trữ lạnh (Cold Storage) ngoại tuyến an toàn.</span>
+                  <div className="flex gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="text-slate-950 font-bold shrink-0 w-28">Siết RLS, TOTP &amp; Private Storage:</div>
+                    <span className="text-slate-600">Bật bắt buộc xác thực 2 bước (TOTP) cho tài khoản quản trị xem CCCD, chuyển toàn bộ kho ảnh Sổ đỏ/CCCD sang bucket riêng tư dùng Signed URL ngắn hạn và hoàn thiện RLS chặt trên mọi bảng.</span>
+                  </div>
+                  <div className="flex gap-2 border-b border-slate-100 pb-2.5">
+                    <div className="text-slate-950 font-bold shrink-0 w-28">Kiến trúc Multi-Tenant:</div>
+                    <span className="text-slate-600">Phân vùng dữ liệu theo <code>tenant_id</code> cho nhiều Khu phố, chuyển sang phân trang máy chủ kết hợp chỉ mục <code>pg_trgm/unaccent</code> để chống quá tải bộ nhớ di động.</span>
                   </div>
                   <div className="flex gap-2">
-                    <div className="text-slate-950 font-bold shrink-0 w-24">Lưu trữ tối thiểu:</div>
-                    <span className="text-slate-500 font-bold text-indigo-600">Lưu trữ tối thiểu 5 năm đối với hồ sơ hành chính, lịch sinh hoạt Đảng bộ và báo cáo tổng hợp khu phố.</span>
+                    <div className="text-slate-950 font-bold shrink-0 w-28">Giám sát &amp; Cảnh báo:</div>
+                    <span className="text-slate-600">Tích hợp Sentry APM (đã lọc bỏ PII CCCD/SĐT) và giám sát điểm cuối <code>/api/health</code> kèm cảnh báo sự cố cho ban quản trị kỹ thuật.</span>
                   </div>
                 </div>
               </div>

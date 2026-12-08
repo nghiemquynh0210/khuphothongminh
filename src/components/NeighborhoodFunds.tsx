@@ -53,6 +53,7 @@ import {
 } from "../utils/supabaseSync";
 import { getStoredAssociations } from "../data/associationsData";
 import { extractKeyLeadersSummary } from "../utils/leadershipSync";
+import { recordAuditLog } from "../utils/auditLogger";
 import VietQrModal from "./funds/VietQrModal";
 import { BatchHouseholdVietQrModal } from "./funds/BatchHouseholdVietQrModal";
 import HouseholdFundLookup from "./funds/HouseholdFundLookup";
@@ -65,6 +66,7 @@ import {
   ReceiptPrintModal,
 } from "./funds/FundModals";
 import {
+  buildPublicFundTransparencyHtml,
   DEFAULT_FUND_CATEGORIES,
   doesRecordMatchCategory,
   exportFundsWorkbookXlsx,
@@ -828,12 +830,50 @@ export default function NeighborhoodFunds({
                   onClick: () => setShowAddChiModal(true),
                 },
                 {
+                  id: "print_public_a4",
+                  label: "In Bảng Công khai Quỹ (A4 — Không lộ PII)",
+                  description: "Bản niêm yết Nhà văn hóa ẩn CCCD/SĐT & viết tắt tên hộ theo NĐ 13",
+                  icon: <Printer size={18} className="text-indigo-700" />,
+                  onClick: () => {
+                    const html = buildPublicFundTransparencyHtml({
+                      categories,
+                      contributions,
+                      expenditures,
+                      approverName: resolvedApproverName,
+                    });
+                    const win = window.open("", "_blank", "width=920,height=1050");
+                    if (!win) {
+                      showToast("Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up để in A4.");
+                      return;
+                    }
+                    win.document.open();
+                    win.document.write(html);
+                    win.document.close();
+                    win.focus();
+                    void recordAuditLog({
+                      actorName: resolvedApproverName,
+                      actorRole: isAdmin ? "Quản trị viên KP3" : "Cán bộ Tài chính KP3",
+                      category: "DATA_EXPORT",
+                      actionTitle: "In Bảng Công khai Quỹ Khu phố (A4 — Không lộ PII)",
+                      targetSummary: `${categories.length} quỹ, ${contributions.filter((c) => c.status === "Đã nộp").length} phiếu thu & ${expenditures.length} phiếu chi`,
+                    });
+                    showToast("Đã mở Bảng Công khai Quỹ A4 (đã ẩn PII theo NĐ 13/2023).");
+                  },
+                },
+                {
                   id: "export_funds",
                   label: "Xuất Báo cáo Tài chính 4 Sheet (.xlsx)",
                   description: "Sổ thu, Sổ chi, Danh mục quỹ & Tổng hợp tồn quỹ",
                   icon: <FileSpreadsheet size={18} className="text-blue-600" />,
                   onClick: () => {
-                    exportFundsWorkbookXlsx({ categories, contributions, expenditures });
+                    void exportFundsWorkbookXlsx({ categories, contributions, expenditures });
+                    void recordAuditLog({
+                      actorName: resolvedApproverName,
+                      actorRole: isAdmin ? "Quản trị viên KP3" : "Cán bộ Tài chính KP3",
+                      category: "DATA_EXPORT",
+                      actionTitle: "Xuất Báo cáo Tài chính Quỹ Khu phố 4 sheet (.xlsx)",
+                      targetSummary: `${categories.length} quỹ, ${contributions.length} phiếu thu & ${expenditures.length} phiếu chi`,
+                    });
                     showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
                   },
                 },
@@ -870,13 +910,54 @@ export default function NeighborhoodFunds({
                 <Button
                   variant="outline"
                   size="md"
-                  className="hover:bg-slate-100"
-                  leftIcon={<FileSpreadsheet size={15} className="text-emerald-600" />}
+                  className="hover:bg-indigo-50 border-indigo-200 text-indigo-900"
+                  leftIcon={<Printer size={15} className="text-indigo-700" />}
+                  title="In Bảng Công khai Quỹ (A4 — Không lộ PII)"
                   onClick={() => {
-                    exportFundsWorkbookXlsx({
+                    const html = buildPublicFundTransparencyHtml({
                       categories,
                       contributions,
                       expenditures,
+                      approverName: resolvedApproverName,
+                    });
+                    const win = window.open("", "_blank", "width=920,height=1050");
+                    if (!win) {
+                      showToast("Trình duyệt đang chặn cửa sổ in. Vui lòng cho phép pop-up để in A4.");
+                      return;
+                    }
+                    win.document.open();
+                    win.document.write(html);
+                    win.document.close();
+                    win.focus();
+                    void recordAuditLog({
+                      actorName: resolvedApproverName,
+                      actorRole: isAdmin ? "Quản trị viên KP3" : "Cán bộ Tài chính KP3",
+                      category: "DATA_EXPORT",
+                      actionTitle: "In Bảng Công khai Quỹ Khu phố (A4 — Không lộ PII)",
+                      targetSummary: `${categories.length} quỹ, ${contributions.filter((c) => c.status === "Đã nộp").length} phiếu thu & ${expenditures.length} phiếu chi`,
+                    });
+                    showToast("Đã mở Bảng Công khai Quỹ A4 (đã ẩn PII theo NĐ 13/2023).");
+                  }}
+                >
+                  In Công khai (A4)
+                </Button>
+                <Button
+                  variant="outline"
+                  size="md"
+                  className="hover:bg-slate-100"
+                  leftIcon={<FileSpreadsheet size={15} className="text-emerald-600" />}
+                  onClick={() => {
+                    void exportFundsWorkbookXlsx({
+                      categories,
+                      contributions,
+                      expenditures,
+                    });
+                    void recordAuditLog({
+                      actorName: resolvedApproverName,
+                      actorRole: isAdmin ? "Quản trị viên KP3" : "Cán bộ Tài chính KP3",
+                      category: "DATA_EXPORT",
+                      actionTitle: "Xuất Báo cáo Tài chính Quỹ Khu phố 4 sheet (.xlsx)",
+                      targetSummary: `${categories.length} quỹ, ${contributions.length} phiếu thu & ${expenditures.length} phiếu chi`,
                     });
                     showToast("Đã xuất báo cáo tài chính Excel (.xlsx) gồm 4 sheet.");
                   }}

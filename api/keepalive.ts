@@ -385,7 +385,7 @@ async function postZaloOaMessageWithRetry(
   };
 
   try {
-    let { httpOk, json } = await sendOnce(accessToken);
+    const { httpOk, json } = await sendOnce(accessToken);
     if ((json?.error === -216 || json?.error === -220) && cfg) {
       const refreshed = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs);
       if (refreshed && refreshed !== accessToken) {

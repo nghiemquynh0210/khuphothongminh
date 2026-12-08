@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
   Camera,
   Check,
   CheckCircle2,
+  FileClock,
   Home,
   Loader2,
   LocateFixed,
@@ -12,10 +13,16 @@ import {
   Plus,
   Send,
   Sparkles,
+  Trash2,
   UserCheck,
   X,
 } from "lucide-react";
 import { FieldReport, Household, ReportCategory, ReportPriority, Resident } from "../types";
+import {
+  clearFormDraft,
+  loadFormDraft,
+  saveFormDraft,
+} from "../hooks/useFormDraft";
 import {
   KP3_STREETS,
   KP3_TEAMS,
@@ -66,6 +73,34 @@ export interface ReportFormPageProps {
   onSaved?: (savedReport: FieldReport, mode: "create" | "edit") => void;
 }
 
+export const REPORT_FORM_DRAFT_KEY = "kp3_report_form_draft_v1";
+
+interface ReportFormDraftData {
+  title: string;
+  category: ReportCategory;
+  priority: ReportPriority;
+  location: string;
+  alleyGroup: string;
+  description: string;
+  reporterName: string;
+  reporterPhone: string;
+  isAnonymous: boolean;
+  assignedUnit: string;
+}
+
+function hasMeaningfulDraft(draft: Partial<ReportFormDraftData> | null | undefined, defaultReporterName: string): boolean {
+  if (!draft) return false;
+  return Boolean(
+    (draft.title || "").trim() ||
+    (draft.location || "").trim() ||
+    (draft.description || "").trim() ||
+    (draft.alleyGroup || "").trim() ||
+    (draft.reporterPhone || "").trim() ||
+    ((draft.reporterName || "").trim() &&
+      (draft.reporterName || "").trim() !== defaultReporterName.trim())
+  );
+}
+
 export default function ReportFormPage({
   mode,
   reportId,
@@ -114,10 +149,14 @@ export default function ReportFormPage({
 
   const [isResidentModalOpen, setIsResidentModalOpen] = useState(false);
   const [isHouseholdModalOpen, setIsHouseholdModalOpen] = useState(false);
+  const [restoredDraftAt, setRestoredDraftAt] = useState<string | null>(null);
+  const draftHydratedRef = useRef(false);
 
   useEffect(() => {
     setErrorMsg(null);
     if (mode === "edit" && targetReport) {
+      draftHydratedRef.current = true;
+      setRestoredDraftAt(null);
       setTitle(targetReport.title);
       setCategory(targetReport.category);
       setPriority(targetReport.priority || "Bình thường");
@@ -142,16 +181,34 @@ export default function ReportFormPage({
       setReporterResidentId(targetReport.reporterResidentId);
     } else if (mode === "create") {
       const defaultCat: ReportCategory = "Rác thải";
-      setTitle("");
-      setCategory(defaultCat);
-      setPriority(getCategoryMeta(defaultCat).defaultPriority);
-      setLocation("");
-      setAlleyGroup("");
-      setDescription("");
-      setReporterName(defaultReporterName);
-      setReporterPhone("");
-      setIsAnonymous(false);
-      setAssignedUnit(getCategoryMeta(defaultCat).defaultUnit);
+      const existingDraft = loadFormDraft<ReportFormDraftData>(REPORT_FORM_DRAFT_KEY);
+      if (existingDraft?.data && hasMeaningfulDraft(existingDraft.data, defaultReporterName)) {
+        const d = existingDraft.data;
+        const safeCat = (d.category || defaultCat) as ReportCategory;
+        setTitle(d.title || "");
+        setCategory(safeCat);
+        setPriority(d.priority || getCategoryMeta(safeCat).defaultPriority);
+        setLocation(d.location || "");
+        setAlleyGroup(d.alleyGroup || "");
+        setDescription(d.description || "");
+        setReporterName(d.reporterName !== undefined ? d.reporterName : defaultReporterName);
+        setReporterPhone(d.reporterPhone || "");
+        setIsAnonymous(Boolean(d.isAnonymous));
+        setAssignedUnit(d.assignedUnit || getCategoryMeta(safeCat).defaultUnit);
+        setRestoredDraftAt(existingDraft.savedAt || new Date().toISOString());
+      } else {
+        setTitle("");
+        setCategory(defaultCat);
+        setPriority(getCategoryMeta(defaultCat).defaultPriority);
+        setLocation("");
+        setAlleyGroup("");
+        setDescription("");
+        setReporterName(defaultReporterName);
+        setReporterPhone("");
+        setIsAnonymous(false);
+        setAssignedUnit(getCategoryMeta(defaultCat).defaultUnit);
+        setRestoredDraftAt(null);
+      }
       setBeforeImages([]);
       setGpsCoords({});
       setTimemarkHash(undefined);
@@ -161,8 +218,58 @@ export default function ReportFormPage({
       setPhotoTakenAt(undefined);
       setLinkedHouseholdCode(undefined);
       setReporterResidentId(undefined);
+      draftHydratedRef.current = true;
     }
   }, [mode, targetReport, defaultReporterName]);
+
+  // Auto-save field report draft to localStorage while typing (create mode only; excludes large images)
+  useEffect(() => {
+    if (mode !== "create" || !draftHydratedRef.current) return;
+    const payload: ReportFormDraftData = {
+      title,
+      category,
+      priority,
+      location,
+      alleyGroup,
+      description,
+      reporterName,
+      reporterPhone,
+      isAnonymous,
+      assignedUnit,
+    };
+    if (hasMeaningfulDraft(payload, defaultReporterName)) {
+      saveFormDraft(REPORT_FORM_DRAFT_KEY, payload);
+    }
+  }, [
+    mode,
+    title,
+    category,
+    priority,
+    location,
+    alleyGroup,
+    description,
+    reporterName,
+    reporterPhone,
+    isAnonymous,
+    assignedUnit,
+    defaultReporterName,
+  ]);
+
+  const handleClearDraft = () => {
+    const defaultCat: ReportCategory = "Rác thải";
+    clearFormDraft(REPORT_FORM_DRAFT_KEY);
+    setRestoredDraftAt(null);
+    setTitle("");
+    setCategory(defaultCat);
+    setPriority(getCategoryMeta(defaultCat).defaultPriority);
+    setLocation("");
+    setAlleyGroup("");
+    setDescription("");
+    setReporterName(defaultReporterName);
+    setReporterPhone("");
+    setIsAnonymous(false);
+    setAssignedUnit(getCategoryMeta(defaultCat).defaultUnit);
+  };
 
   const handleSelectResident = (res: Resident) => {
     setReporterName(res.fullName);
@@ -398,6 +505,9 @@ export default function ReportFormPage({
       messages: [],
     };
 
+    clearFormDraft(REPORT_FORM_DRAFT_KEY);
+    setRestoredDraftAt(null);
+
     if (onAddReport) {
       onAddReport(newReport);
     }
@@ -473,6 +583,37 @@ export default function ReportFormPage({
           </Button>
         }
       />
+
+      {mode === "create" && restoredDraftAt && (
+        <div
+          role="status"
+          data-testid="report-draft-restored-banner"
+          className="px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <FileClock size={16} className="text-amber-700 shrink-0" />
+            <span className="font-semibold">
+              Đã khôi phục bản nháp chưa gửi
+              {(() => {
+                const dt = new Date(restoredDraftAt);
+                if (Number.isNaN(dt.getTime())) return "";
+                return ` (lưu lúc ${dt.toLocaleTimeString("vi-VN", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })} ${dt.toLocaleDateString("vi-VN")})`;
+              })()}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleClearDraft}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 font-bold cursor-pointer transition-colors shrink-0"
+          >
+            <Trash2 size={13} />
+            <span>Xóa nháp</span>
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
         <InlineNotice

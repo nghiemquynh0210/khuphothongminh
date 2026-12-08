@@ -3010,6 +3010,11 @@ export default function App() {
             businesses={businesses}
             reports={reports}
             tasks={tasks}
+            schedules={allSchedules}
+            forms={administrativeForms}
+            newsList={newsList}
+            communityEvents={communityEvents}
+            associations={associations}
             onSelectTab={(tab) => {
               setActiveTab(tab);
               setCitizenSubView(null);
@@ -3298,6 +3303,9 @@ export default function App() {
               schedules={allSchedules}
               fundContributions={fundContributions}
               fundExpenditures={fundExpenditures}
+              welfareRecipients={welfareRecipients}
+              communityEvents={communityEvents}
+              pendingAccountsCount={pendingRegistrations.length}
               welfareCount={welfareRecipients.length}
               setActiveTab={setActiveTab}
               currentUser={currentUser}
