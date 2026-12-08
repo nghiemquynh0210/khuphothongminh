@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { applyApiCors, fetchWithTimeout } from "./_cors";
+import { applyApiCors, fetchWithTimeout } from "./_cors.js";
 
 export interface AppReleaseManifest {
   appId: string;
