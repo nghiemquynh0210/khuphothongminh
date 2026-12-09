@@ -1,4 +1,4 @@
-name: Supabase Anti-Pause Keep-Alive
+name: Supabase Anti-Pause Keep-Alive & Auto Meeting Reminders
 
 on:
   schedule:
@@ -9,19 +9,27 @@ on:
 
 jobs:
   keepalive:
-    name: Ping KP3 Web App & Supabase PostgreSQL
+    name: Ping KP3 Production & Dispatch Due Meeting Reminders
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Probe Primary Production Keep-Alive Endpoint (bdhkp3.vercel.app)
+      - name: Probe Primary Production Keep-Alive & Auto-Remind (bdhkp3.vercel.app)
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
-          echo "Probing https://bdhkp3.vercel.app/api/keepalive?check_meetings=1 ..."
-          RESPONSE=$(curl -fsSL --max-time 15 -H "Cache-Control: no-cache" "https://bdhkp3.vercel.app/api/keepalive?check_meetings=1")
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "::error::Missing GitHub Actions secret CRON_SECRET — auto meeting reminders cannot authenticate!"
+            exit 1
+          fi
+          echo "Probing https://bdhkp3.vercel.app/api/keepalive?check_meetings=1 (authenticated scheduled-probe)..."
+          RESPONSE=$(curl -fsSL --max-time 15 \
+            -H "Cache-Control: no-cache" \
+            -H "x-kp3-cron-secret: ${CRON_SECRET}" \
+            "https://bdhkp3.vercel.app/api/keepalive?check_meetings=1")
           echo "Response: $RESPONSE"
           echo "$RESPONSE" | grep -q '"ok":true'
-
-      - name: Probe Backup Production Keep-Alive Endpoint (khuphothongminh-six.vercel.app)
-        continue-on-error: true
-        run: |
-          curl -fsSL --max-time 15 -H "Cache-Control: no-cache" "https://khuphothongminh-six.vercel.app/api/keepalive" || true
+          if ! echo "$RESPONSE" | grep -q '"trigger":"scheduled-probe"'; then
+            echo "::error::Expected trigger=scheduled-probe (got http-probe). Check that CRON_SECRET matches Vercel bdhkp3!"
+            exit 1
+          fi
