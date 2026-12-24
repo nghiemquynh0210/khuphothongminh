@@ -134,9 +134,18 @@ interface ZaloOaSavedConfig {
   includeExpiredWithin7d: boolean;
   autoRemindMeeting60mEnabled?: boolean;
   meetingRemindMinutesBefore?: number;
+  tokenRefreshedAt?: string;
+  lastTokenCheckAt?: string;
+  lastTokenStatus?: "valid" | "refreshed" | "error" | "unknown";
+  lastTokenError?: string;
+  lastTokenErrorCode?: number | string;
+  lastTokenErrorAt?: string;
   updatedAt?: string;
   updatedBy?: string;
 }
+
+// Singleflight lock ngăn 2 lời gọi song song trong cùng warm instance đốt refresh_token dùng 1 lần của Zalo OAuth v4
+let inFlightZaloRefreshPromise: Promise<{ token: string; error?: string; errorCode?: number | string; refreshed?: boolean }> | null = null;
 
 export function parseMeetingStartVnInfo(
   dateIso?: string,
@@ -739,46 +748,143 @@ async function refreshZaloAccessTokenIfNeeded(
   forceRefresh = false
 ): Promise<string> {
   const direct = (cfg.accessToken || process.env.ZALO_OA_ACCESS_TOKEN || "").trim();
-  const refresh = (cfg.refreshToken || process.env.ZALO_OA_REFRESH_TOKEN || "").trim();
-  const appId = (cfg.appId || process.env.ZALO_APP_ID || ZALO_OA_KP3_DEFAULTS.linkedAppId).trim();
-  const appSecret = (cfg.appSecret || process.env.ZALO_APP_SECRET || "").trim();
-
   if (direct && !forceRefresh) return direct;
-  if (!refresh || !appId || !appSecret) return direct || "";
 
-  try {
-    const params = new URLSearchParams({
-      refresh_token: refresh,
-      app_id: appId,
-      grant_type: "refresh_token",
-    });
-    const r = await fetchWithTimeout(
-      "https://oauth.zaloapp.com/v4/oa/access_token",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          secret_key: appSecret,
-        },
-        body: params.toString(),
-      },
-      12_000
-    );
-    const j = await r.json().catch(() => ({}));
-    if (j?.access_token) {
-      const nextCfg: ZaloOaSavedConfig = {
-        ...cfg,
-        accessToken: j.access_token,
-        refreshToken: j.refresh_token || cfg.refreshToken,
-        updatedAt: new Date().toISOString(),
-      };
-      await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, nextCfg);
-      return String(j.access_token);
-    }
-  } catch {
-    // ignore refresh failure
+  // Chống race condition trong cùng warm serverless instance (singleflight)
+  if (inFlightZaloRefreshPromise) {
+    const res = await inFlightZaloRefreshPromise;
+    return res.token || direct || "";
   }
-  return direct || "";
+
+  const runRefresh = async (): Promise<{
+    token: string;
+    error?: string;
+    errorCode?: number | string;
+    refreshed?: boolean;
+  }> => {
+    const failedAccessToken = direct;
+    // Double-checked read: đọc lại cấu hình mới nhất từ Supabase phòng trường hợp
+    // cron/request khác vừa xoay vòng refresh_token thành công trước đó vài mili-giây.
+    let latestCfg: ZaloOaSavedConfig = cfg;
+    try {
+      const fresh = await readPrivateSetting<ZaloOaSavedConfig>(
+        supabaseUrl,
+        serviceRoleKey,
+        CONFIG_KEY
+      );
+      if (fresh && typeof fresh === "object") {
+        latestCfg = { ...cfg, ...fresh };
+        const freshAccess = (latestCfg.accessToken || "").trim();
+        if (forceRefresh && freshAccess && freshAccess !== failedAccessToken) {
+          Object.assign(cfg, latestCfg);
+          return { token: freshAccess, refreshed: true };
+        }
+      }
+    } catch {
+      // Fallback sang cfg hiện có nếu đọc tạm lỗi
+    }
+
+    const refresh = (latestCfg.refreshToken || process.env.ZALO_OA_REFRESH_TOKEN || "").trim();
+    const appId = (latestCfg.appId || process.env.ZALO_APP_ID || ZALO_OA_KP3_DEFAULTS.linkedAppId).trim();
+    const appSecret = (latestCfg.appSecret || process.env.ZALO_APP_SECRET || "").trim();
+
+    if (!refresh || !appId || !appSecret) {
+      const errMsg = !refresh
+        ? "Thiếu Refresh Token OAuth v4"
+        : !appSecret
+          ? "Thiếu Zalo App Secret"
+          : "Thiếu Zalo App ID";
+      const nowIso = new Date().toISOString();
+      const errCfg: ZaloOaSavedConfig = {
+        ...latestCfg,
+        lastTokenStatus: "error",
+        lastTokenError: errMsg,
+        lastTokenErrorCode: "missing_oauth_config",
+        lastTokenErrorAt: nowIso,
+        lastTokenCheckAt: nowIso,
+      };
+      Object.assign(cfg, errCfg);
+      await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, errCfg).catch(() => {});
+      return { token: "", error: errMsg, errorCode: "missing_oauth_config" };
+    }
+
+    try {
+      const params = new URLSearchParams({
+        refresh_token: refresh,
+        app_id: appId,
+        grant_type: "refresh_token",
+      });
+      const r = await fetchWithTimeout(
+        "https://oauth.zaloapp.com/v4/oa/access_token",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            secret_key: appSecret,
+          },
+          body: params.toString(),
+        },
+        12_000
+      );
+      const j = await r.json().catch(() => ({}));
+      const nowIso = new Date().toISOString();
+      if (j?.access_token) {
+        const nextCfg: ZaloOaSavedConfig = {
+          ...latestCfg,
+          accessToken: String(j.access_token).trim(),
+          refreshToken: j.refresh_token ? String(j.refresh_token).trim() : latestCfg.refreshToken,
+          tokenRefreshedAt: nowIso,
+          lastTokenCheckAt: nowIso,
+          lastTokenStatus: "refreshed",
+          lastTokenError: undefined,
+          lastTokenErrorCode: undefined,
+          lastTokenErrorAt: undefined,
+          updatedAt: nowIso,
+        };
+        Object.assign(cfg, nextCfg);
+        await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, nextCfg);
+        return { token: String(j.access_token).trim(), refreshed: true };
+      }
+
+      const errorCode = j?.error ?? j?.error_name ?? `http_${r.status}`;
+      const errorMsg = String(
+        j?.error_description || j?.message || `Zalo OAuth v4 từ chối gia hạn (mã ${errorCode})`
+      );
+      const errCfg: ZaloOaSavedConfig = {
+        ...latestCfg,
+        lastTokenStatus: "error",
+        lastTokenError: errorMsg,
+        lastTokenErrorCode: errorCode,
+        lastTokenErrorAt: nowIso,
+        lastTokenCheckAt: nowIso,
+      };
+      Object.assign(cfg, errCfg);
+      await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, errCfg).catch(() => {});
+      return { token: "", error: errorMsg, errorCode };
+    } catch (err: any) {
+      const nowIso = new Date().toISOString();
+      const errorMsg = err?.message || "Lỗi kết nối tới oauth.zaloapp.com";
+      const errCfg: ZaloOaSavedConfig = {
+        ...latestCfg,
+        lastTokenStatus: "error",
+        lastTokenError: errorMsg,
+        lastTokenErrorCode: "network_error",
+        lastTokenErrorAt: nowIso,
+        lastTokenCheckAt: nowIso,
+      };
+      Object.assign(cfg, errCfg);
+      await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, errCfg).catch(() => {});
+      return { token: "", error: errorMsg, errorCode: "network_error" };
+    }
+  };
+
+  inFlightZaloRefreshPromise = runRefresh();
+  try {
+    const res = await inFlightZaloRefreshPromise;
+    return res.token || direct || "";
+  } finally {
+    inFlightZaloRefreshPromise = null;
+  }
 }
 
 async function sendZaloOaCsMessage(
@@ -849,7 +955,13 @@ async function sendZaloOaCsMessage(
       };
     }
 
-    return { ok: false, detail: String(j?.message || `zalo_error_${j?.error}`) };
+    return {
+      ok: false,
+      detail:
+        (j?.error === -216 || j?.error === -220) && refreshCtx?.cfg?.lastTokenError
+          ? `${String(j?.message || "Access token is invalid")} • Tự gia hạn thất bại (${refreshCtx.cfg.lastTokenErrorCode || "error"}: ${refreshCtx.cfg.lastTokenError})`
+          : String(j?.message || `zalo_error_${j?.error}`),
+    };
   } catch (err: any) {
     return { ok: false, detail: err?.message || "network_error" };
   }
@@ -2210,6 +2322,12 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
         hasAppSecret: Boolean((savedCfg.appSecret || process.env.ZALO_APP_SECRET || "").trim()),
         hasEmailKey,
         maskedEmailKey: maskSecret(savedCfg.resendApiKey || process.env.RESEND_API_KEY),
+        tokenRefreshedAt: savedCfg.tokenRefreshedAt,
+        lastTokenCheckAt: savedCfg.lastTokenCheckAt,
+        lastTokenStatus: savedCfg.lastTokenStatus || "unknown",
+        lastTokenError: savedCfg.lastTokenError || "",
+        lastTokenErrorCode: savedCfg.lastTokenErrorCode,
+        lastTokenErrorAt: savedCfg.lastTokenErrorAt,
         updatedAt: savedCfg.updatedAt,
         updatedBy: savedCfg.updatedBy,
       },
@@ -2274,9 +2392,18 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
 
     if (typeof body.accessToken === "string" && body.accessToken.trim()) {
       nextCfg.accessToken = body.accessToken.trim();
+      nextCfg.tokenRefreshedAt = new Date().toISOString();
+      nextCfg.lastTokenStatus = "unknown";
+      nextCfg.lastTokenError = undefined;
+      nextCfg.lastTokenErrorCode = undefined;
+      nextCfg.lastTokenErrorAt = undefined;
     }
     if (typeof body.refreshToken === "string" && body.refreshToken.trim()) {
       nextCfg.refreshToken = body.refreshToken.trim();
+      nextCfg.lastTokenStatus = "unknown";
+      nextCfg.lastTokenError = undefined;
+      nextCfg.lastTokenErrorCode = undefined;
+      nextCfg.lastTokenErrorAt = undefined;
     }
     if (typeof body.appSecret === "string" && body.appSecret.trim()) {
       nextCfg.appSecret = body.appSecret.trim();
@@ -2289,6 +2416,80 @@ Chỉ trả về đúng nội dung tin nhắn thuần văn bản (không markdow
     return res.status(200).json({
       ok: true,
       message: "Đã lưu cấu hình kết nối Zalo OA & tự động nhắc hạn 15 ngày thành công.",
+    });
+  }
+
+  // 3b. Kiểm tra sức khỏe Access Token & chủ động gia hạn an toàn (không gửi tin rác)
+  if (action === "check_token_health") {
+    let activeToken = (savedCfg.accessToken || process.env.ZALO_OA_ACCESS_TOKEN || "").trim();
+    let refreshed = false;
+    const pingOa = async (token: string) => {
+      if (!token) return { error: -216, message: "Thiếu Access Token" };
+      const r = await fetchWithTimeout(
+        "https://openapi.zalo.me/v2.0/oa/getoa",
+        { headers: { access_token: token } },
+        10_000
+      );
+      return await r.json().catch(() => ({ error: r.status, message: "Không đọc được phản hồi Zalo" }));
+    };
+
+    let pingJson = await pingOa(activeToken);
+    if (pingJson?.error && pingJson.error !== 0) {
+      const prevToken = activeToken;
+      const nextToken = await refreshZaloAccessTokenIfNeeded(
+        savedCfg,
+        supabaseUrl,
+        serviceRoleKey,
+        true
+      );
+      if (nextToken && nextToken !== prevToken) {
+        activeToken = nextToken;
+        refreshed = true;
+        pingJson = await pingOa(activeToken);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    if (pingJson?.error === 0) {
+      const nextCfg: ZaloOaSavedConfig = {
+        ...savedCfg,
+        lastTokenCheckAt: nowIso,
+        lastTokenStatus: refreshed ? "refreshed" : "valid",
+        lastTokenError: undefined,
+        lastTokenErrorCode: undefined,
+        lastTokenErrorAt: undefined,
+      };
+      await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, nextCfg);
+      return res.status(200).json({
+        ok: true,
+        status: nextCfg.lastTokenStatus,
+        refreshed,
+        oaName: pingJson?.data?.name || savedCfg.oaName,
+        maskedAccessToken: maskSecret(nextCfg.accessToken || process.env.ZALO_OA_ACCESS_TOKEN),
+        tokenRefreshedAt: nextCfg.tokenRefreshedAt,
+        lastTokenCheckAt: nowIso,
+      });
+    }
+
+    const errDetail = savedCfg.lastTokenError || String(pingJson?.message || `zalo_error_${pingJson?.error}`);
+    const errCode = savedCfg.lastTokenErrorCode ?? pingJson?.error ?? "unknown";
+    const errCfg: ZaloOaSavedConfig = {
+      ...savedCfg,
+      lastTokenCheckAt: nowIso,
+      lastTokenStatus: "error",
+      lastTokenError: errDetail,
+      lastTokenErrorCode: errCode,
+      lastTokenErrorAt: nowIso,
+    };
+    await writePrivateSetting(supabaseUrl, serviceRoleKey, CONFIG_KEY, errCfg).catch(() => {});
+    return res.status(200).json({
+      ok: false,
+      status: "error",
+      refreshed: false,
+      errorCode: errCode,
+      error: errDetail,
+      lastTokenCheckAt: nowIso,
+      lastTokenErrorAt: nowIso,
     });
   }
 

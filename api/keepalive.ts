@@ -245,18 +245,97 @@ interface SharedZaloRunCtx {
   cfg?: Record<string, any>;
   accessToken?: string;
   tokenChecked?: boolean;
+  tokenStatus?: "valid" | "refreshed" | "error" | "unknown";
+  tokenError?: string;
+}
+
+const PROACTIVE_TOKEN_CHECK_INTERVAL_MS = 6 * 3_600_000;
+const PROACTIVE_TOKEN_ROTATE_AGE_MS = 18 * 3_600_000;
+
+async function persistZaloConfigPatch(
+  cfg: Record<string, any>,
+  supabaseUrl: string,
+  headers: Record<string, string>,
+  deadlineMs: number
+): Promise<void> {
+  await fetchWithDeadline(
+    `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
+    {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Content-Type": "application/json",
+        Prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        key: "zalo_oa_config_v1",
+        value: cfg,
+        is_public: false,
+        updated_at: new Date().toISOString(),
+      }),
+    },
+    deadlineMs,
+    2500
+  ).catch(() => {});
 }
 
 async function refreshZaloToken(
   cfg: Record<string, any>,
   supabaseUrl: string,
   headers: Record<string, string>,
-  deadlineMs: number
+  deadlineMs: number,
+  sharedCtx?: SharedZaloRunCtx
 ): Promise<string> {
-  const refreshToken = String(cfg.refreshToken || process.env.ZALO_OA_REFRESH_TOKEN || "").trim();
-  const appSecret = String(cfg.appSecret || process.env.ZALO_APP_SECRET || "").trim();
-  const appId = String(cfg.appId || "432932322782886593").trim();
-  if (!refreshToken || !appSecret || !appId) return "";
+  const failedAccessToken = String(cfg.accessToken || "").trim();
+
+  // Double-checked read: đọc lại cấu hình mới nhất từ Supabase phòng trường hợp
+  // request khác vừa xoay vòng refresh_token dùng 1 lần của Zalo OAuth v4.
+  let latestCfg = cfg;
+  try {
+    const freshRows = await fetchWithDeadline(
+      `${supabaseUrl}/rest/v1/portal_settings?key=eq.zalo_oa_config_v1&select=value`,
+      { headers },
+      deadlineMs,
+      2000
+    ).then((r) => (r.ok ? r.json() : []));
+    const freshVal = freshRows?.[0]?.value;
+    if (freshVal && typeof freshVal === "object") {
+      latestCfg = { ...cfg, ...freshVal };
+      const freshAccess = String(latestCfg.accessToken || "").trim();
+      if (freshAccess && failedAccessToken && freshAccess !== failedAccessToken) {
+        Object.assign(cfg, latestCfg);
+        if (sharedCtx) {
+          sharedCtx.tokenStatus = "refreshed";
+          sharedCtx.tokenError = undefined;
+        }
+        return freshAccess;
+      }
+    }
+  } catch {
+    // tiếp tục bằng cfg hiện có
+  }
+
+  const refreshToken = String(latestCfg.refreshToken || process.env.ZALO_OA_REFRESH_TOKEN || "").trim();
+  const appSecret = String(latestCfg.appSecret || process.env.ZALO_APP_SECRET || "").trim();
+  const appId = String(latestCfg.appId || "432932322782886593").trim();
+  const nowIso = new Date().toISOString();
+  if (!refreshToken || !appSecret || !appId) {
+    const errMsg = !refreshToken ? "Thiếu Refresh Token OAuth v4" : !appSecret ? "Thiếu Zalo App Secret" : "Thiếu App ID";
+    Object.assign(cfg, {
+      ...latestCfg,
+      lastTokenStatus: "error",
+      lastTokenError: errMsg,
+      lastTokenErrorCode: "missing_oauth_config",
+      lastTokenErrorAt: nowIso,
+      lastTokenCheckAt: nowIso,
+    });
+    if (sharedCtx) {
+      sharedCtx.tokenStatus = "error";
+      sharedCtx.tokenError = errMsg;
+    }
+    await persistZaloConfigPatch(cfg, supabaseUrl, headers, deadlineMs);
+    return "";
+  }
 
   try {
     const form = new URLSearchParams();
@@ -279,34 +358,51 @@ async function refreshZaloToken(
     const refJson = await refRes.json().catch(() => ({}));
     if (refJson?.access_token) {
       const nextAccess = String(refJson.access_token).trim();
-      await fetchWithDeadline(
-        `${supabaseUrl}/rest/v1/portal_settings?on_conflict=key`,
-        {
-          method: "POST",
-          headers: {
-            ...headers,
-            "Content-Type": "application/json",
-            Prefer: "resolution=merge-duplicates,return=minimal",
-          },
-          body: JSON.stringify({
-            key: "zalo_oa_config_v1",
-            value: {
-              ...cfg,
-              accessToken: nextAccess,
-              ...(refJson.refresh_token ? { refreshToken: String(refJson.refresh_token).trim() } : {}),
-              updatedAt: new Date().toISOString(),
-            },
-            is_public: false,
-            updated_at: new Date().toISOString(),
-          }),
-        },
-        deadlineMs,
-        2500
-      );
+      const nextCfg = {
+        ...latestCfg,
+        accessToken: nextAccess,
+        ...(refJson.refresh_token ? { refreshToken: String(refJson.refresh_token).trim() } : {}),
+        tokenRefreshedAt: nowIso,
+        lastTokenCheckAt: nowIso,
+        lastTokenStatus: "refreshed",
+        lastTokenError: undefined,
+        lastTokenErrorCode: undefined,
+        lastTokenErrorAt: undefined,
+        updatedAt: nowIso,
+      };
+      Object.assign(cfg, nextCfg);
+      if (sharedCtx) {
+        sharedCtx.tokenStatus = "refreshed";
+        sharedCtx.tokenError = undefined;
+      }
+      await persistZaloConfigPatch(nextCfg, supabaseUrl, headers, deadlineMs);
       return nextAccess;
     }
-  } catch {
-    // ignore refresh error
+
+    const errCode = refJson?.error ?? refJson?.error_name ?? `http_${refRes.status}`;
+    const errMsg = String(
+      refJson?.error_description || refJson?.message || `Zalo OAuth v4 từ chối gia hạn (mã ${errCode})`
+    );
+    const errCfg = {
+      ...latestCfg,
+      lastTokenStatus: "error",
+      lastTokenError: errMsg,
+      lastTokenErrorCode: errCode,
+      lastTokenErrorAt: nowIso,
+      lastTokenCheckAt: nowIso,
+    };
+    Object.assign(cfg, errCfg);
+    if (sharedCtx) {
+      sharedCtx.tokenStatus = "error";
+      sharedCtx.tokenError = `${errCode}: ${errMsg}`;
+    }
+    await persistZaloConfigPatch(errCfg, supabaseUrl, headers, deadlineMs);
+  } catch (err: any) {
+    const errMsg = err?.message || "network_error";
+    if (sharedCtx) {
+      sharedCtx.tokenStatus = "error";
+      sharedCtx.tokenError = errMsg;
+    }
   }
   return "";
 }
@@ -316,20 +412,37 @@ async function ensureValidZaloAccessToken(
   supabaseUrl: string,
   headers: Record<string, string>,
   deadlineMs: number,
-  sharedCtx?: SharedZaloRunCtx
+  sharedCtx?: SharedZaloRunCtx,
+  opts?: { rotateIfOlderThanMs?: number }
 ): Promise<string> {
   if (sharedCtx?.tokenChecked) {
     return sharedCtx.accessToken || "";
   }
   let accessToken = String(cfg.accessToken || process.env.ZALO_OA_ACCESS_TOKEN || "").trim();
   if (!accessToken) {
-    accessToken = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs);
+    accessToken = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs, sharedCtx);
     if (sharedCtx) {
       sharedCtx.tokenChecked = true;
       sharedCtx.accessToken = accessToken;
     }
     return accessToken;
   }
+
+  const lastRefMs = Date.parse(String(cfg.tokenRefreshedAt || cfg.updatedAt || "")) || 0;
+  const shouldProactiveRotate = Boolean(
+    opts?.rotateIfOlderThanMs && lastRefMs > 0 && Date.now() - lastRefMs >= opts.rotateIfOlderThanMs
+  );
+  if (shouldProactiveRotate) {
+    const rotated = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs, sharedCtx);
+    if (rotated) {
+      if (sharedCtx) {
+        sharedCtx.tokenChecked = true;
+        sharedCtx.accessToken = rotated;
+      }
+      return rotated;
+    }
+  }
+
   try {
     const ping = await fetchWithDeadline(
       "https://openapi.zalo.me/v2.0/oa/getoa",
@@ -340,8 +453,26 @@ async function ensureValidZaloAccessToken(
       2500
     );
     const pingJson = await ping.json().catch(() => ({}));
-    if (pingJson?.error && pingJson.error !== 0) {
-      const refreshed = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs);
+    if (pingJson?.error === 0) {
+      const nowIso = new Date().toISOString();
+      if (sharedCtx) {
+        sharedCtx.tokenStatus = "valid";
+        sharedCtx.tokenError = undefined;
+      }
+      if (!cfg.lastTokenCheckAt || Date.now() - Date.parse(String(cfg.lastTokenCheckAt)) >= PROACTIVE_TOKEN_CHECK_INTERVAL_MS) {
+        const okCfg = {
+          ...cfg,
+          lastTokenCheckAt: nowIso,
+          lastTokenStatus: "valid",
+          lastTokenError: undefined,
+          lastTokenErrorCode: undefined,
+          lastTokenErrorAt: undefined,
+        };
+        Object.assign(cfg, okCfg);
+        await persistZaloConfigPatch(okCfg, supabaseUrl, headers, deadlineMs);
+      }
+    } else if (pingJson?.error && pingJson.error !== 0) {
+      const refreshed = await refreshZaloToken(cfg, supabaseUrl, headers, deadlineMs, sharedCtx);
       if (refreshed) accessToken = refreshed;
     }
   } catch {
@@ -485,7 +616,8 @@ async function checkAndDispatchDue60mMeetings(
     supabaseUrl,
     headers,
     deadlineMs,
-    sharedCtx
+    sharedCtx,
+    { rotateIfOlderThanMs: PROACTIVE_TOKEN_ROTATE_AGE_MS }
   );
   if (!accessToken) {
     return { sent: 0, checkedToday: scheduleList.length, dueInWindow: 0 };
@@ -692,7 +824,8 @@ async function checkAndDispatchDueRecurringReports(
     supabaseUrl,
     headers,
     deadlineMs,
-    sharedCtx
+    sharedCtx,
+    { rotateIfOlderThanMs: PROACTIVE_TOKEN_ROTATE_AGE_MS }
   );
   if (!accessToken) return 0;
 
@@ -1274,6 +1407,8 @@ export default async function handler(req: any, res: any) {
               meetings_due_in_window: meetingsDueInWindow,
               meetings_sent: meetingsSent,
               reports_sent: reportsSent,
+              token_status: sharedZaloCtx.tokenStatus || "unknown",
+              ...(sharedZaloCtx.tokenError ? { token_error: sharedZaloCtx.tokenError } : {}),
               pinged_at: new Date().toISOString(),
             },
             is_public: false,
@@ -1324,6 +1459,12 @@ export default async function handler(req: any, res: any) {
       payload.meetingsSent = meetingsSent;
       payload.reportsSent = reportsSent;
       payload.temp15dSent = temp15dSent;
+      if (sharedZaloCtx.tokenStatus) {
+        payload.tokenStatus = sharedZaloCtx.tokenStatus;
+      }
+      if (sharedZaloCtx.tokenError) {
+        payload.tokenError = sharedZaloCtx.tokenError;
+      }
     }
 
     lastVerifiedAtMs = Date.now();

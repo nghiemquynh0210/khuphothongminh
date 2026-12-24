@@ -153,6 +153,11 @@ export function ZaloOaNotificationHub({
   const [maskedEmailKey, setMaskedEmailKey] = useState("");
   const [hasAccessToken, setHasAccessToken] = useState(false);
   const [hasEmailKey, setHasEmailKey] = useState(false);
+  const [tokenStatus, setTokenStatus] = useState<"valid" | "refreshed" | "error" | "unknown">("unknown");
+  const [tokenError, setTokenError] = useState("");
+  const [tokenErrorAt, setTokenErrorAt] = useState("");
+  const [tokenRefreshedAt, setTokenRefreshedAt] = useState("");
+  const [checkingToken, setCheckingToken] = useState(false);
   const [showZaloArticleSync, setShowZaloArticleSync] = useState(false);
 
   // 15-day scan results & Cadre meeting reminders
@@ -254,6 +259,10 @@ export function ZaloOaNotificationHub({
             setMaskedAccessToken(cfgJson.config.maskedAccessToken || "");
             setMaskedRefreshToken(cfgJson.config.maskedRefreshToken || "");
             setMaskedEmailKey(cfgJson.config.maskedEmailKey || "");
+            setTokenStatus(cfgJson.config.lastTokenStatus || "unknown");
+            setTokenError(cfgJson.config.lastTokenError || "");
+            setTokenErrorAt(cfgJson.config.lastTokenErrorAt || "");
+            setTokenRefreshedAt(cfgJson.config.tokenRefreshedAt || "");
           }
           setLinkedFollowersCount(Number(cfgJson.linkedFollowersCount) || 0);
           setRecentLogs(Array.isArray(cfgJson.recentLogs) ? cfgJson.recentLogs : []);
@@ -523,6 +532,44 @@ export function ZaloOaNotificationHub({
     }
   };
 
+  const handleCheckTokenHealth = async () => {
+    setCheckingToken(true);
+    try {
+      const authHeaders = await getStaffAuthHeaders();
+      const resp = await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ action: "check_token_health" }),
+      });
+      const json = await resp.json().catch(() => ({}));
+      if (json?.ok) {
+        setTokenStatus(json.status || "valid");
+        setTokenError("");
+        setTokenErrorAt("");
+        if (json.tokenRefreshedAt) setTokenRefreshedAt(json.tokenRefreshedAt);
+        if (json.maskedAccessToken) setMaskedAccessToken(json.maskedAccessToken);
+        notify(
+          json.refreshed
+            ? "Token cũ đã hết hạn nhưng hệ thống đã tự động gia hạn token Zalo OA mới thành công!"
+            : "Kết nối Zalo OA đang hoạt động tốt!",
+          "success"
+        );
+      } else {
+        setTokenStatus("error");
+        setTokenError(json?.error || "Access token không hợp lệ.");
+        setTokenErrorAt(json?.lastTokenErrorAt || new Date().toISOString());
+        notify(
+          `Kết nối Zalo OA lỗi: ${json?.error || "Access token không hợp lệ"}. Vui lòng dán cặp Access Token & Refresh Token mới.`,
+          "error"
+        );
+      }
+    } catch {
+      notify("Không thể kết nối máy chủ kiểm tra Zalo OA.", "error");
+    } finally {
+      setCheckingToken(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* 1. COMPACT ZALO OA HEADER & INLINE METRICS */}
@@ -606,6 +653,15 @@ export function ZaloOaNotificationHub({
             </a>
             <button
               type="button"
+              onClick={() => void handleCheckTokenHealth()}
+              disabled={checkingToken}
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={13} className={checkingToken ? "animate-spin" : ""} />
+              <span>{checkingToken ? "Đang kiểm tra..." : "Kiểm tra kết nối OA"}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowApiConfig((prev) => !prev)}
               className={`h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                 showApiConfig
@@ -618,6 +674,44 @@ export function ZaloOaNotificationHub({
             </button>
           </div>
         </div>
+
+        {/* Cảnh báo sức khỏe Token Zalo OA để phát hiện sớm lỗi hết hạn / hỏng Refresh Token */}
+        {tokenStatus === "error" && (
+          <div className="mt-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-rose-900">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle size={16} className="text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  Zalo OA Access Token đang lỗi — nhắc lịch tự động tạm gián đoạn!
+                </p>
+                <p className="text-rose-800 mt-0.5">
+                  Chi tiết: <span className="font-mono">{tokenError || "Access token is invalid"}</span>
+                  {tokenErrorAt && (
+                    <span className="text-rose-600">
+                      {" "}• Ghi nhận lúc {new Date(tokenErrorAt).toLocaleString("vi-VN")}
+                    </span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowApiConfig(true)}
+              className="shrink-0 h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+            >
+              Dán Token mới ngay
+            </button>
+          </div>
+        )}
+        {tokenStatus !== "error" && tokenRefreshedAt && (
+          <div className="mt-2.5 text-[11px] text-emerald-700 flex items-center gap-1.5">
+            <Check size={12} />
+            <span>
+              Token Zalo OA tự gia hạn gần nhất:{" "}
+              <strong>{new Date(tokenRefreshedAt).toLocaleString("vi-VN")}</strong>
+            </span>
+          </div>
+        )}
 
         {/* Collapsible OAuth v4 + Webhook + Email Configuration Form */}
         {showApiConfig && (
