@@ -412,3 +412,111 @@ textarea {
   color: #073B72 !important;
 }
 
+/* ==========================================================================
+   PHƯƠNG ÁN A — VIETNAMESE OFFICIAL GOVERNMENT PORTAL 3-LAYER TOKENS
+   Chuẩn Nghị định 42/2022/NĐ-CP & Thông tư 22/2023/TT-BTTTT
+   Scoped strictly to Citizen Landing Portal (.gov-portal-root)
+   ========================================================================== */
+:root {
+  /* Layer 1: Primitive Palette */
+  --gov-red-700: #9E1B1E;
+  --gov-red-800: #7F1518;
+  --gov-red-900: #661013;
+  --gov-navy-800: #0B3B70;
+  --gov-navy-900: #072A54;
+  --gov-gold-500: #C8921F;
+  --gov-gold-300: #E6C875;
+  --gov-gold-50: #FEF9E7;
+  --gov-paper-50: #F6F5F0;
+  --gov-paper-100: #FAF8F3;
+  --gov-border-200: #D8DCE3;
+  --gov-ink-900: #111827;
+  --gov-ink-700: #374151;
+  --gov-ink-500: #4B5563;
+
+  /* Layer 2: Semantic Portal Tokens */
+  --portal-brand: var(--gov-red-700);
+  --portal-brand-hover: var(--gov-red-800);
+  --portal-brand-dark: var(--gov-red-900);
+  --portal-accent-gold: var(--gov-gold-500);
+  --portal-civic-blue: var(--gov-navy-800);
+  --portal-civic-blue-dark: var(--gov-navy-900);
+  --portal-bg: var(--gov-paper-50);
+  --portal-masthead-bg: var(--gov-paper-100);
+  --portal-card-bg: #FFFFFF;
+  --portal-border: var(--gov-border-200);
+  --portal-ink: var(--gov-ink-900);
+  --portal-ink-muted: var(--gov-ink-500);
+
+  /* Layer 3: Component Tokens */
+  --portal-radius: 6px;
+  --portal-radius-sm: 4px;
+  --portal-nav-height: 44px;
+  --portal-font-serif: "Merriweather", "Noto Serif", Georgia, "Times New Roman", serif;
+  --portal-font-sans: "Be Vietnam Pro", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* Accessibility Font-Scale Control (A- / A / A+) for senior citizens */
+html[data-gov-font-scale="sm"] {
+  font-size: 15px !important;
+}
+
+html[data-gov-font-scale="lg"] {
+  font-size: 18px !important;
+}
+
+/* Official Government Portal Scoped Surface & Typography */
+.gov-portal-root {
+  font-family: var(--portal-font-sans);
+  background-color: var(--portal-bg);
+  color: var(--portal-ink);
+}
+
+.gov-portal-root h1,
+.gov-portal-root h2,
+.gov-portal-root h3,
+.gov-portal-root h4,
+.gov-portal-root h5,
+.gov-portal-root h6 {
+  font-family: var(--portal-font-sans);
+  letter-spacing: -0.015em;
+}
+
+.gov-portal-root .font-gov-serif,
+.font-gov-serif {
+  font-family: var(--portal-font-serif) !important;
+  letter-spacing: -0.01em;
+}
+
+.gov-portal-root ::selection {
+  background-color: #FDE68A;
+  color: #7F1518;
+}
+
+.gov-portal-root *:focus-visible {
+  outline: 2px solid var(--portal-brand) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(158, 27, 30, 0.16);
+}
+
+.gov-panel {
+  background-color: var(--portal-card-bg);
+  border: 1px solid var(--portal-border);
+  border-radius: var(--portal-radius);
+}
+
+.gov-panel-red {
+  background-color: var(--portal-card-bg);
+  border: 1px solid var(--portal-border);
+  border-top: 3px solid var(--portal-brand);
+  border-radius: var(--portal-radius);
+}
+
+.gov-panel-navy {
+  background-color: var(--portal-card-bg);
+  border: 1px solid var(--portal-border);
+  border-top: 3px solid var(--portal-civic-blue);
+  border-radius: var(--portal-radius);
+}
+
+

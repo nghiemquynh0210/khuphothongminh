@@ -1,20 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  BellRing,
   Calendar,
   ChevronRight,
   Clock,
   Download,
   Edit2,
   ExternalLink,
+  Eye,
   FileText,
   Home,
   Info,
+  Landmark,
   LayoutDashboard,
   LogOut,
   MapPin,
   MessageCircle,
   MessageSquare,
   Newspaper,
+  Phone,
+  Play,
   PlayCircle,
   Plus,
   Search,
@@ -22,6 +27,7 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
+  User,
   Users,
   X,
 } from "lucide-react";
@@ -47,8 +53,13 @@ import CitizenNewsSection from "./landing/CitizenNewsSection";
 import CitizenQuickServices from "./landing/CitizenQuickServices";
 import CitizenReflectionSection from "./landing/CitizenReflectionSection";
 import CitizenScheduleSection from "./landing/CitizenScheduleSection";
-import { NewsNewspaperFeed } from "./news/NewsNewspaperFeed";
-import { hasYouTubeVideo } from "./news/newsHelpers";
+import {
+  getNewsImage,
+  getNewsReadTime,
+  getNewsSummary,
+  hasYouTubeVideo,
+  normalizeNewsAuthor,
+} from "./news/newsHelpers";
 import {
   DEFAULT_LANDING_CONFIG,
   LandingRoute,
@@ -61,9 +72,8 @@ import {
   navigate,
   useCurrentPath,
 } from "./landing/landingConstants";
-import { Button, buttonVariants } from "./ui/Button";
+import { Button } from "./ui/Button";
 import { Badge } from "./ui/badge";
-import { Card } from "./ui/Card";
 import { cn } from "../lib/utils";
 
 export interface CitizenLandingPageProps {
@@ -94,6 +104,29 @@ export interface CitizenLandingPageProps {
   onOpenDashboard?: () => void;
   onLogoutAdmin?: () => void;
 }
+
+const UPPER_AGENCY_LINKS = [
+  {
+    title: "Không gian số Đảng ủy Phường An Phú",
+    desc: "Cổng thông tin chuyển đổi số nhiệm kỳ 2025–2030",
+    href: "https://danguy.phuonganphu.gov.vn/",
+  },
+  {
+    title: "Cổng Dịch vụ công Quốc gia",
+    desc: "Nộp hồ sơ, tra cứu thủ tục hành chính trực tuyến",
+    href: "https://dichvucong.gov.vn/",
+  },
+  {
+    title: "Cổng Dịch vụ công TP. Hồ Chí Minh",
+    desc: "Giải quyết hồ sơ hành chính công cấp Thành phố",
+    href: "https://dichvucong.hochiminhcity.gov.vn/",
+  },
+  {
+    title: "Cổng Thông tin 1022 TP. Hồ Chí Minh",
+    desc: "Kênh tiếp nhận phản ánh hạ tầng & đô thị 24/7",
+    href: "https://1022.tphcm.gov.vn/",
+  },
+] as const;
 
 function resolveDynamicEventStatus(ev: CommunityEvent): CommunityEvent["status"] {
   const raw = String(ev.dateTime || "").trim();
@@ -277,6 +310,37 @@ export default function CitizenLandingPage({
     return [];
   }, [news]);
 
+  const urgentDirectiveNews = useMemo(() => {
+    return (
+      displayNews.find((n) => n.category === "Thông báo khẩn" && n.isPinned) ||
+      displayNews.find((n) => n.category === "Thông báo khẩn") ||
+      displayNews.find((n) => n.isPinned) ||
+      displayNews[0] ||
+      null
+    );
+  }, [displayNews]);
+
+  const resolvedReportsCount = useMemo(
+    () =>
+      reports.filter(
+        (r) =>
+          r.status === "Đã giải quyết" ||
+          String(r.status || "").toLowerCase().includes("hoàn thành")
+      ).length,
+    [reports]
+  );
+
+  const safeHotline =
+    landingConfig.hotline && !/x{3,}/i.test(landingConfig.hotline)
+      ? landingConfig.hotline
+      : "Liên hệ UBND Phường An Phú / Ban Điều hành KP3";
+
+  const isNativeCapacitorApp =
+    typeof window !== "undefined" &&
+    Boolean(
+      (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()
+    );
+
   useEffect(() => {
     if (currentPath.startsWith("/news/detail/")) {
       setNewsDetailState(null);
@@ -370,37 +434,171 @@ export default function CitizenLandingPage({
   const isNewsSubPage = activeRoute === "news" || activeRoute === "notices";
   const isAboutOrLeadership = activeRoute === "about" || activeRoute === "leadership";
 
+  const heroNews = displayNews[0] || null;
+  const dispatchListNews = displayNews.slice(1, 6);
+  const secondaryStripNews = displayNews.slice(6, 9);
+
+  // Ô tra cứu toàn cổng gắn trực tiếp trên Masthead Hành chính
+  const mastheadSearchSlot = (
+    <div className="relative z-50 w-full">
+      <div className="flex items-stretch">
+        <div className="relative flex-1">
+          <Search
+            size={15}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4B5563] pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            id="portal-quick-search-input"
+            name="portalQuickSearch"
+            type="search"
+            value={portalSearch}
+            onChange={(e) => setPortalSearch(e.target.value)}
+            placeholder="Tra cứu tin tức, biểu mẫu, cán bộ KP3..."
+            aria-label="Tra cứu nhanh cổng thông tin"
+            className="w-full h-10 pl-9 pr-8 rounded-[6px] border border-[#C7CDD8] bg-white text-xs sm:text-sm text-[#111827] focus:outline-none focus:border-[#9E1B1E] focus:ring-2 focus:ring-[#9E1B1E]/20 transition-all placeholder:text-[#6B7280]"
+          />
+          {portalSearch && (
+            <button
+              type="button"
+              onClick={() => setPortalSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#111827] p-0.5 rounded cursor-pointer"
+              aria-label="Xóa nội dung tìm kiếm"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {searchResults && (
+        <div className="absolute left-0 right-0 mt-1.5 bg-white border border-[#D8DCE3] rounded-[6px] shadow-xl z-50 p-2.5 space-y-1 max-h-80 overflow-y-auto text-xs">
+          {searchResults.news.length === 0 &&
+          searchResults.events.length === 0 &&
+          searchResults.forms.length === 0 &&
+          searchResults.leaders.length === 0 ? (
+            <p className="text-[#4B5563] py-3 text-center font-medium">
+              Không tìm thấy kết quả phù hợp cho &quot;{portalSearch}&quot;.
+            </p>
+          ) : (
+            <>
+              {searchResults.news.map((n) => (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => {
+                    openNewsArticle(n);
+                    setPortalSearch("");
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#FAF8F3] font-medium text-[#111827] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-[3px] font-bold uppercase bg-[#FEF2F2] text-[#9E1B1E] border border-[#FECACA]">
+                      Tin tức
+                    </span>
+                    <span className="truncate">{n.title}</span>
+                  </div>
+                  <ChevronRight size={13} className="text-[#6B7280] shrink-0" />
+                </button>
+              ))}
+              {searchResults.events.map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => {
+                    setEventDetail(ev);
+                    setPortalSearch("");
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#FAF8F3] font-medium text-[#111827] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-[3px] font-bold uppercase bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE]">
+                      Sự kiện
+                    </span>
+                    <span className="truncate">{ev.title}</span>
+                  </div>
+                  <ChevronRight size={13} className="text-[#6B7280] shrink-0" />
+                </button>
+              ))}
+              {searchResults.forms.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => {
+                    setPreviewForm(f);
+                    setPortalSearch("");
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#FAF8F3] font-medium text-[#111827] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-[3px] font-bold uppercase bg-[#FEF9E7] text-[#92400E] border border-[#E6C875]">
+                      Biểu mẫu
+                    </span>
+                    <span className="truncate">{f.code} — {f.title}</span>
+                  </div>
+                  <ChevronRight size={13} className="text-[#6B7280] shrink-0" />
+                </button>
+              ))}
+              {searchResults.leaders.map((l) => (
+                <button
+                  key={l.id}
+                  type="button"
+                  onClick={() => {
+                    goTo("leadership");
+                    setPortalSearch("");
+                  }}
+                  className="w-full text-left px-2.5 py-2 rounded-[4px] hover:bg-[#FAF8F3] font-medium text-[#111827] flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-[3px] font-bold uppercase bg-slate-100 text-[#0B3B70] border border-slate-300">
+                      Cán bộ
+                    </span>
+                    <span className="truncate">{l.name} — {l.role}</span>
+                  </div>
+                  <ChevronRight size={13} className="text-[#6B7280] shrink-0" />
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <div className="min-h-screen overflow-x-clip bg-gov-light text-gov-text font-sans antialiased">
+    <div className="gov-portal-root min-h-screen overflow-x-clip antialiased flex flex-col">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-lg focus:border focus:border-slate-300"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:px-4 focus:py-2 focus:rounded-[4px] focus:border-2 focus:border-[#9E1B1E] focus:text-[#111827] focus:font-bold"
       >
         Bỏ qua đến nội dung chính
       </a>
 
-      {/* 1. Thanh Điều hướng Chính (Tinh gọn 6 mục cốt lõi, không lặp menu) */}
+      {/* 1. Đầu trang Hành chính 3 Tầng (Top Utility Bar + Official Masthead + Sticky Primary Nav) */}
       <CitizenHeader
         activeRoute={activeRoute}
         onOpenStaff={handleOpenStaff}
         goTo={goTo}
         isAdmin={canManage}
         landingConfig={landingConfig}
+        searchSlot={mastheadSearchSlot}
       />
 
-      {/* Thanh trạng thái Cán bộ gọn nhẹ (không lặp nút Đăng tin / Tạo sự kiện gây rối ở bên dưới) */}
+      {/* Thanh trạng thái phiên làm việc Cán bộ (nếu đã đăng nhập) */}
       {canManage && (
-        <div className="border-b border-emerald-200/80 bg-emerald-50/90 text-emerald-950">
+        <div className="border-b border-[#E6C875] bg-[#FEF9E7] text-[#111827]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 font-semibold">
-              <ShieldCheck size={14} className="text-emerald-700 shrink-0" aria-hidden="true" />
-              <span>Phiên làm việc Cán bộ: <strong>{adminName || "Cán bộ KP3"}</strong></span>
+              <ShieldCheck size={14} className="text-[#9E1B1E] shrink-0" aria-hidden="true" />
+              <span>
+                Phiên làm việc Cán bộ: <strong className="text-[#9E1B1E]">{adminName || "Cán bộ KP3"}</strong>
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onNavigateToTab("settings")}
-                className="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                className="px-2.5 py-1 rounded-[4px] bg-white hover:bg-[#FAF8F3] border border-[#D8DCE3] text-[#111827] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
                 <Settings size={12} /> Cài đặt Cổng
               </button>
@@ -408,7 +606,7 @@ export default function CitizenLandingPage({
                 <button
                   type="button"
                   onClick={onOpenDashboard}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-[4px] bg-[#0B3B70] hover:bg-[#072A54] text-white font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <LayoutDashboard size={12} /> Bảng Điều hành
                 </button>
@@ -417,7 +615,7 @@ export default function CitizenLandingPage({
                 <button
                   type="button"
                   onClick={onLogoutAdmin}
-                  className="px-2 py-1 rounded-lg hover:bg-rose-50 text-rose-700 font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2 py-1 rounded-[4px] hover:bg-[#FEF2F2] text-[#9E1B1E] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors"
                   title="Đăng xuất phiên Cán bộ"
                 >
                   <LogOut size={12} /> Đăng xuất
@@ -429,33 +627,33 @@ export default function CitizenLandingPage({
       )}
 
       {/* 2. Khu vực Nội dung Chính */}
-      <main id="main-content" tabIndex={-1} className="outline-none">
-        {/* Thanh điều hướng phụ mỏng gọn cho các trang con (Riêng /news dùng thẳng Masthead Báo điện tử để không lặp Header!) */}
+      <main id="main-content" tabIndex={-1} className="outline-none flex-1">
+        {/* Thanh Breadcrumb cho các chuyên trang con */}
         {activeRoute !== "all" && !isNewsSubPage && currentNavItem && (
-          <div className="bg-white border-b border-slate-200/80">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-              <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <div className="bg-white border-b border-[#D8DCE3]">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-semibold text-[#4B5563]">
                 <Link
                   to={ROUTES.HOME}
-                  className="hover:text-emerald-700 inline-flex items-center gap-1 min-h-[28px] py-1 px-1 -ml-1 rounded-md cursor-pointer transition-colors"
+                  className="hover:text-[#9E1B1E] inline-flex items-center gap-1 min-h-[28px] py-1 px-1 -ml-1 rounded-[4px] cursor-pointer transition-colors"
                 >
                   <Home size={13} aria-hidden="true" /> Trang chủ
                 </Link>
-                <ChevronRight size={13} className="text-slate-400" aria-hidden="true" />
-                <span className="text-slate-900 font-bold">
+                <ChevronRight size={13} className="text-[#9CA3AF]" aria-hidden="true" />
+                <span className="text-[#9E1B1E] font-bold">
                   {isAboutOrLeadership ? "Giới thiệu & Danh bạ Cán bộ KP3" : currentNavItem.label}
                 </span>
               </nav>
 
               {isAboutOrLeadership && (
-                <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200 text-xs">
+                <div className="inline-flex items-center p-0.5 rounded-[5px] bg-[#F6F5F0] border border-[#D8DCE3] text-xs">
                   <Link
                     to={ROUTES.ABOUT}
                     className={cn(
-                      "px-3 py-1 rounded-lg font-bold transition-colors inline-flex items-center gap-1.5",
+                      "px-3 py-1 rounded-[4px] font-bold transition-colors inline-flex items-center gap-1.5",
                       activeRoute === "about"
-                        ? "bg-white text-emerald-800 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-[#9E1B1E] text-white"
+                        : "text-[#374151] hover:text-[#9E1B1E]"
                     )}
                   >
                     <Info size={13} /> Giới thiệu Khu phố 3
@@ -463,10 +661,10 @@ export default function CitizenLandingPage({
                   <Link
                     to={ROUTES.LEADERSHIP}
                     className={cn(
-                      "px-3 py-1 rounded-lg font-bold transition-colors inline-flex items-center gap-1.5",
+                      "px-3 py-1 rounded-[4px] font-bold transition-colors inline-flex items-center gap-1.5",
                       activeRoute === "leadership"
-                        ? "bg-white text-emerald-800 shadow-2xs"
-                        : "text-slate-600 hover:text-slate-900"
+                        ? "bg-[#9E1B1E] text-white"
+                        : "text-[#374151] hover:text-[#9E1B1E]"
                     )}
                   >
                     <Users size={13} /> Danh bạ Ban Điều hành
@@ -477,464 +675,947 @@ export default function CitizenLandingPage({
           </div>
         )}
 
-        {/* ROUTE 0: TRANG CHỦ CỔNG CƯ DÂN — 1 Dải Tra cứu + Tác vụ nhanh & Điểm tin Tiêu điểm (Không chồng 2 thẻ tiêu đề!) */}
+        {/* ROUTE 0: TRANG CHỦ CỔNG THÔNG TIN HÀNH CHÍNH 12 CỘT (PHƯƠNG ÁN A) */}
         {activeRoute === "all" ? (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
-            {/* Dải Tác nghiệp & Tra cứu Toàn cổng hợp nhất (Thay thế 2 hộp tiêu đề rời rạc trước đây) */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:px-6 sm:py-4 shadow-2xs space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                <h1 className="text-base sm:text-lg font-black text-gov-navy tracking-tight">
-                  {landingConfig.siteTitle || "Cổng Dịch vụ Cư dân số — Khu phố 3, Phường An Phú"}
-                </h1>
-                <span className="text-xs font-medium text-slate-600">
-                  {landingConfig.siteSubtitle || "TP. Hồ Chí Minh • Phục vụ cư dân 24/7"}
-                </span>
-              </div>
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-extrabold uppercase tracking-wide text-slate-500 mr-1">
-                  Dịch vụ nhanh:
-                </span>
-                <a
-                  href="https://zalo.me/s/30172911027069915/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors shadow-2xs"
-                >
-                  <MessageCircle size={13} className="text-white" />
-                  <span>Zalo Mini App</span>
-                </a>
-                <Link
-                  to={ROUTES.REFLECTION}
-                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-900 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <MessageSquare size={13} className="text-rose-700" />
-                  <span>Gửi / Tra cứu Phản ánh 1022</span>
-                </Link>
-                <Link
-                  to={ROUTES.FORMS}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <FileText size={13} className="text-emerald-700" />
-                  <span>Biểu mẫu Cư trú ({forms.length})</span>
-                </Link>
-                <Link
-                  to={ROUTES.SCHEDULE}
-                  className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <Calendar size={13} className="text-blue-700" />
-                  <span>Lịch tiếp dân</span>
-                </Link>
-                <Link
-                  to={ROUTES.LEADERSHIP}
-                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <Users size={13} className="text-slate-600" />
-                  <span>Danh bạ Cán bộ KP3</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => onNavigateToTab("gis")}
-                  className="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-900 border border-teal-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <MapPin size={13} className="text-teal-700" aria-hidden="true" />
-                  <span>Bản đồ số GIS</span>
-                </button>
-              </div>
+          <div
+            className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5"
+            data-gov-portal-home="phuong-an-a"
+          >
+            <h1 className="sr-only">
+              {landingConfig.siteTitle || "Cổng Thông tin Điện tử Khu phố 3 – Phường An Phú"} — TP. Hồ Chí Minh
+            </h1>
 
-              {/* Ô Tra cứu nhanh toàn cổng (Placeholder gọn, không bao giờ bị cắt cụt) */}
-              <div className="relative w-full xl:w-88 shrink-0">
-                <Search
-                  size={15}
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
-                  aria-hidden="true"
-                />
-                <input
-                  id="portal-quick-search-input"
-                  name="portalQuickSearch"
-                  type="search"
-                  value={portalSearch}
-                  onChange={(e) => setPortalSearch(e.target.value)}
-                  placeholder="Tìm tin tức, biểu mẫu, cán bộ..."
-                  aria-label="Tra cứu nhanh cổng thông tin"
-                  className="w-full h-10 pl-9 pr-8 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-white focus:bg-white text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition-all placeholder:text-slate-500"
-                />
-                {portalSearch && (
+            {/* DẢI THÔNG BÁO / CHỈ ĐẠO MỚI (Chuẩn Cổng TTĐT Hành chính) */}
+            {(landingConfig.bannerNotice?.trim() || urgentDirectiveNews) && (
+              <div
+                role="status"
+                className="bg-[#FEF9E7] border border-[#E6C875] rounded-[6px] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs sm:text-[13px]"
+              >
+                <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#9E1B1E] text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0 mt-0.5 sm:mt-0">
+                    <BellRing size={11} aria-hidden="true" />
+                    <span>
+                      {landingConfig.bannerNotice?.trim() ? "Thông báo" : "Chỉ đạo mới"}
+                    </span>
+                  </span>
+                  {landingConfig.bannerNotice?.trim() ? (
+                    <p className="font-semibold text-[#111827] leading-snug">
+                      {landingConfig.bannerNotice}
+                    </p>
+                  ) : urgentDirectiveNews ? (
+                    <button
+                      type="button"
+                      onClick={() => openNewsArticle(urgentDirectiveNews)}
+                      className="text-left font-semibold text-[#111827] hover:text-[#9E1B1E] truncate transition-colors cursor-pointer"
+                    >
+                      {urgentDirectiveNews.title}
+                    </button>
+                  ) : null}
+                </div>
+
+                {!landingConfig.bannerNotice?.trim() && urgentDirectiveNews && (
                   <button
                     type="button"
-                    onClick={() => setPortalSearch("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 rounded cursor-pointer"
-                    aria-label="Xóa nội dung tìm kiếm"
+                    onClick={() => openNewsArticle(urgentDirectiveNews)}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#9E1B1E] hover:underline shrink-0 self-end sm:self-center cursor-pointer whitespace-nowrap"
                   >
-                    <X size={14} />
+                    <span>Xem chi tiết</span>
+                    <ChevronRight size={13} aria-hidden="true" />
                   </button>
                 )}
-                {searchResults && (
-                  <div className="absolute left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl z-30 p-3 space-y-1.5 max-h-80 overflow-y-auto text-xs">
-                    {searchResults.news.length === 0 &&
-                    searchResults.events.length === 0 &&
-                    searchResults.forms.length === 0 &&
-                    searchResults.leaders.length === 0 ? (
-                      <p className="text-slate-500 py-3 text-center font-medium">
-                        Không tìm thấy kết quả phù hợp cho &quot;{portalSearch}&quot;.
-                      </p>
-                    ) : (
-                      <>
-                        {searchResults.news.map((n) => (
-                          <button
-                            key={n.id}
-                            type="button"
-                            onClick={() => {
-                              openNewsArticle(n);
-                              setPortalSearch("");
+              </div>
+            )}
+
+            {/* HÀNG 1 (12 CỘT): 8 CỘT TIN TỨC TIÊU ĐIỂM | 4 CỘT DỊCH VỤ CƯ DÂN TRỰC TUYẾN & ĐƯỜNG DÂY NÓNG */}
+            <section aria-label="Tin tức tiêu điểm và Dịch vụ cư dân" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* 8 CỘT TRÁI: TIN TỨC – SỰ KIỆN NỔI BẬT */}
+              <div className="lg:col-span-8 gov-panel-red p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E7EB]">
+                  <h2 className="font-gov-serif text-base sm:text-[17px] font-black uppercase text-[#9E1B1E] flex items-center gap-2">
+                    <Newspaper size={18} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+                    <span>Tin tức – Sự kiện nổi bật</span>
+                  </h2>
+
+                  <div className="flex items-center gap-2">
+                    {canManage && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setNewsEditorState({ open: true, item: null })}
+                        leftIcon={<Plus size={14} aria-hidden="true" />}
+                        className="h-8 px-2.5 rounded-[4px] bg-[#9E1B1E] hover:bg-[#7F1518] text-white text-xs font-bold"
+                      >
+                        Đăng bản tin
+                      </Button>
+                    )}
+                    <Link
+                      to={ROUTES.NEWS}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] transition-colors whitespace-nowrap"
+                    >
+                      <span>Xem tất cả</span>
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+
+                {!heroNews ? (
+                  <div className="py-10 text-center space-y-2 text-sm text-[#4B5563]">
+                    <p className="font-semibold text-[#111827]">
+                      Chưa có bản tin điều hành nào được công bố.
+                    </p>
+                    <p className="text-xs">
+                      Thông tin chính thức từ Ban Điều hành Khu phố 3 sẽ được cập nhật tại đây.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+                      {/* Bản tin tiêu điểm chính (7/12) */}
+                      <article className="md:col-span-7 flex flex-col justify-between">
+                        <div>
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openNewsArticle(heroNews)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                openNewsArticle(heroNews);
+                              }
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer"
+                            className="group cursor-pointer space-y-3"
                           >
-                            <div className="flex items-center gap-2 truncate">
-                              <Badge variant="success" className="shrink-0 text-[10px] px-1.5 py-0 font-bold">
-                                Tin tức
-                              </Badge>
-                              <span className="truncate">{n.title}</span>
+                            <div className="relative aspect-[16/10] w-full rounded-[4px] overflow-hidden border border-[#D8DCE3] bg-[#F6F5F0]">
+                              <img
+                                src={getNewsImage(heroNews)}
+                                alt={heroNews.title}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-[3px] bg-[#9E1B1E] text-white text-[10px] font-extrabold uppercase tracking-wider">
+                                  Tiêu điểm
+                                </span>
+                                {hasYouTubeVideo(heroNews) && (
+                                  <span className="px-2 py-0.5 rounded-[3px] bg-[#111827]/90 text-[#FDE68A] text-[10px] font-bold inline-flex items-center gap-1">
+                                    <PlayCircle size={11} aria-hidden="true" />
+                                    <span>Video tuyên truyền</span>
+                                  </span>
+                                )}
+                              </div>
+                              {hasYouTubeVideo(heroNews) && (
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors"
+                                >
+                                  <span className="w-12 h-12 rounded-full bg-[#9E1B1E]/95 text-white border-2 border-[#FDE68A] flex items-center justify-center shadow-md">
+                                    <Play size={20} className="fill-current ml-0.5" />
+                                  </span>
+                                </span>
+                              )}
                             </div>
-                            <ChevronRight size={13} className="text-slate-400 shrink-0" />
+
+                            <div className="space-y-2">
+                              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                                <span className="uppercase tracking-wide text-[#9E1B1E] font-bold">
+                                  {heroNews.category}
+                                </span>
+                                <span className="text-[#9CA3AF]">&bull;</span>
+                                <span className="text-[#4B5563] tabular-nums">{heroNews.date}</span>
+                                <span className="text-[#9CA3AF]">&bull;</span>
+                                <span className="text-[#4B5563] inline-flex items-center gap-1 tabular-nums">
+                                  <Clock size={11} aria-hidden="true" />
+                                  {getNewsReadTime(heroNews)}
+                                </span>
+                              </div>
+
+                              <h3 className="font-gov-serif text-base sm:text-[18px] font-black text-[#111827] group-hover:text-[#9E1B1E] transition-colors leading-snug line-clamp-3">
+                                {heroNews.title}
+                              </h3>
+
+                              <p className="text-xs sm:text-[13.5px] text-[#374151] leading-relaxed line-clamp-3">
+                                {getNewsSummary(heroNews)}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 pt-2.5 border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 text-[#4B5563] font-medium truncate">
+                            <User size={12} className="text-[#0B3B70] shrink-0" aria-hidden="true" />
+                            <span className="truncate">{normalizeNewsAuthor(heroNews.author)}</span>
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {canManage && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setNewsEditorState({ open: true, item: heroNews })}
+                                  className="p-1.5 rounded-[4px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F6F5F0] cursor-pointer"
+                                  title="Sửa bản tin"
+                                  aria-label="Sửa bản tin tiêu điểm"
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({ kind: "news", id: heroNews.id, title: heroNews.title })
+                                  }
+                                  className="p-1.5 rounded-[4px] text-[#9E1B1E] hover:bg-[#FEF2F2] cursor-pointer"
+                                  title="Xóa bản tin"
+                                  aria-label="Xóa bản tin tiêu điểm"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openNewsArticle(heroNews)}
+                              className="inline-flex items-center gap-1 font-bold text-[#9E1B1E] hover:underline cursor-pointer whitespace-nowrap"
+                            >
+                              <span>{hasYouTubeVideo(heroNews) ? "Xem video" : "Đọc tiếp"}</span>
+                              <ChevronRight size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+
+                      {/* Danh sách Điểm tin mới nhất (5/12 — chuẩn cột tin báo chính thống) */}
+                      <div className="md:col-span-5 md:border-l md:border-[#E5E7EB] md:pl-4 flex flex-col divide-y divide-[#E5E7EB]">
+                        {dispatchListNews.length === 0 ? (
+                          <p className="text-xs text-[#4B5563] py-4">
+                            Đang cập nhật các tin tức tiếp theo của Khu phố 3.
+                          </p>
+                        ) : (
+                          dispatchListNews.map((item, idx) => (
+                            <article
+                              key={item.id}
+                              className={cn(
+                                "group py-2.5 first:pt-0 last:pb-0 flex flex-col gap-1.5"
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openNewsArticle(item)}
+                                className="text-left w-full cursor-pointer flex items-start gap-2.5"
+                              >
+                                {idx === 0 ? (
+                                  <div className="relative w-20 h-14 rounded-[4px] overflow-hidden border border-[#D8DCE3] bg-[#F6F5F0] shrink-0 mt-0.5">
+                                    <img
+                                      src={getNewsImage(item)}
+                                      alt={item.title}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    {hasYouTubeVideo(item) && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="absolute inset-0 bg-black/25 flex items-center justify-center"
+                                      >
+                                        <Play size={14} className="text-white fill-current" />
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-1.5 h-1.5 bg-[#9E1B1E] shrink-0 mt-2"
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <h3 className="text-[13px] font-semibold text-[#111827] group-hover:text-[#9E1B1E] transition-colors leading-snug line-clamp-2">
+                                    {item.title}
+                                  </h3>
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#4B5563] tabular-nums">
+                                    <span>{item.date}</span>
+                                    {hasYouTubeVideo(item) && (
+                                      <span className="inline-flex items-center gap-0.5 text-[#9E1B1E] font-bold">
+                                        <PlayCircle size={11} aria-hidden="true" />
+                                        <span>Video</span>
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </button>
+
+                              {canManage && (
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setNewsEditorState({ open: true, item })}
+                                    className="px-1.5 py-0.5 rounded-[3px] text-[11px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F6F5F0] inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Edit2 size={11} /> Sửa
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteTarget({ kind: "news", id: item.id, title: item.title })
+                                    }
+                                    className="px-1.5 py-0.5 rounded-[3px] text-[11px] text-[#9E1B1E] hover:bg-[#FEF2F2] inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Trash2 size={11} /> Xóa
+                                  </button>
+                                </div>
+                              )}
+                            </article>
+                          ))
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Dải 3 tin phụ phía dưới (nếu có > 6 tin) */}
+                    {secondaryStripNews.length > 0 && (
+                      <div className="pt-4 border-t border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                        {secondaryStripNews.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => openNewsArticle(item)}
+                            className="group text-left bg-[#FAF8F3] hover:bg-white border border-[#D8DCE3] hover:border-[#9E1B1E]/60 rounded-[5px] p-3 space-y-1.5 transition-colors cursor-pointer flex flex-col justify-between"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-bold text-[#0B3B70] uppercase truncate">
+                                  {item.category}
+                                </span>
+                                <span className="text-[#4B5563] tabular-nums shrink-0">{item.date}</span>
+                              </div>
+                              <h4 className="text-xs sm:text-[13px] font-bold text-[#111827] group-hover:text-[#9E1B1E] line-clamp-2 leading-snug">
+                                {item.title}
+                              </h4>
+                            </div>
+                            {hasYouTubeVideo(item) && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9E1B1E]">
+                                <PlayCircle size={12} aria-hidden="true" />
+                                <span>Có video tuyên truyền</span>
+                              </span>
+                            )}
                           </button>
                         ))}
-                        {searchResults.events.map((ev) => (
-                          <button
-                            key={ev.id}
-                            type="button"
-                            onClick={() => {
-                              setEventDetail(ev);
-                              setPortalSearch("");
-                            }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <Badge variant="secondary" className="shrink-0 text-[10px] px-1.5 py-0 font-bold bg-blue-50 text-gov-navy border-blue-200">
-                                Sự kiện
-                              </Badge>
-                              <span className="truncate">{ev.title}</span>
-                            </div>
-                            <ChevronRight size={13} className="text-slate-400 shrink-0" />
-                          </button>
-                        ))}
-                        {searchResults.forms.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => {
-                              setPreviewForm(f);
-                              setPortalSearch("");
-                            }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <Badge variant="warning" className="shrink-0 text-[10px] px-1.5 py-0 font-bold">
-                                Biểu mẫu
-                              </Badge>
-                              <span className="truncate">{f.code} — {f.title}</span>
-                            </div>
-                            <ChevronRight size={13} className="text-slate-400 shrink-0" />
-                          </button>
-                        ))}
-                        {searchResults.leaders.map((l) => (
-                          <button
-                            key={l.id}
-                            type="button"
-                            onClick={() => {
-                              goTo("leadership");
-                              setPortalSearch("");
-                            }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-800 flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 truncate">
-                              <Badge variant="outline" className="shrink-0 text-[10px] px-1.5 py-0 font-bold border-purple-200 text-purple-700 bg-purple-50">
-                                Cán bộ
-                              </Badge>
-                              <span className="truncate">{l.name} — {l.role}</span>
-                            </div>
-                            <ChevronRight size={13} className="text-slate-400 shrink-0" />
-                          </button>
-                        ))}
-                      </>
+                      </div>
                     )}
                   </div>
                 )}
               </div>
-              </div>
-            </div>
 
-            {/* Banner Zalo Mini App Chính Thức */}
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-blue-600/40">
-              <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                {!zaloBannerQrError ? (
-                  <img
-                    src="/zalo_mini_app_v2_qr_code.png"
-                    alt="QR Code Zalo Mini App KP3"
-                    className="w-16 h-16 sm:w-20 sm:h-20 bg-white p-1 rounded-xl shadow shrink-0 object-contain"
-                    onError={() => setZaloBannerQrError(true)}
-                  />
-                ) : (
-                  <div
-                    className="w-16 h-16 sm:w-20 sm:h-20 bg-white/15 border border-white/25 rounded-xl flex items-center justify-center shrink-0"
-                    aria-hidden="true"
-                  >
-                    <MessageCircle size={28} className="text-white" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                    <span className="bg-emerald-400 text-slate-900 text-[10px] font-black uppercase px-2 py-0.5 rounded-full whitespace-nowrap">
-                      Mới • Zalo Mini App
-                    </span>
-                    <span className="text-xs text-blue-200 font-medium">Phiên bản v6 • Có Cổng Cán bộ</span>
-                  </div>
-                  <h3 className="text-base sm:text-lg font-bold leading-tight">
-                    Khu Phố 3 - Phường An Phú trên Zalo
-                  </h3>
-                  <p className="text-xs text-blue-100 mt-1 max-w-xl">
-                    Quét mã QR bằng ứng dụng Zalo trên điện thoại hoặc bấm nút mở trực tiếp để gửi phản ánh 1022, tra cứu cư trú &amp; tải biểu mẫu hành chính mọi lúc mọi nơi.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <a
-                  href="https://zalo.me/s/30172911027069915/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-800 font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all whitespace-nowrap"
-                >
-                  <MessageCircle size={15} className="text-blue-600 shrink-0" />
-                  <span>Mở trên Zalo</span>
-                  <ExternalLink size={13} className="text-blue-400 shrink-0" />
-                </a>
-                {!(typeof window !== 'undefined' && (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) && (
-                  <a
-                    href="https://github.com/nghiemquynh0210/khuphothongminh/releases/latest/download/KP3-AnPhu.apk"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs inline-flex items-center gap-1.5 shadow-sm transition-all whitespace-nowrap"
-                  >
-                    <Smartphone size={15} className="shrink-0" />
-                    <span>Tải App Android (.APK)</span>
-                    <Download size={13} className="shrink-0" />
-                  </a>
-                )}
-                <a
-                  href="https://zalo.me/bdhkhupho3"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3.5 py-2.5 rounded-xl bg-blue-900/60 hover:bg-blue-900 text-white font-bold text-xs inline-flex items-center gap-1.5 border border-white/20 transition-all whitespace-nowrap"
-                >
-                  <span>Quan tâm Zalo OA</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Điểm tin Báo điện tử Khu phố 3 (Chế độ tinh gọn Trang chủ, không lặp hộp tiêu đề / ô tìm kiếm) */}
-            <Card className="bg-white rounded-2xl border-slate-200/90 p-5 sm:p-7 shadow-2xs space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-700 shrink-0">
-                    <Newspaper size={18} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                      Điểm tin &amp; Thông báo Khu phố 3
+              {/* 4 CỘT PHẢI: DỊCH VỤ CƯ DÂN TRỰC TUYẾN & ĐƯỜNG DÂY NÓNG */}
+              <aside className="lg:col-span-4 space-y-4">
+                {/* Khối 6 Dịch vụ Cư dân 1 chạm (Kiểu Danh mục Công vụ sắc nét) */}
+                <div className="gov-panel-navy p-4 space-y-3">
+                  <div className="pb-2.5 border-b border-[#E5E7EB]">
+                    <h2 className="font-gov-serif text-[15px] font-black uppercase text-[#0B3B70]">
+                      Dịch vụ cư dân trực tuyến
                     </h2>
-                    <p className="text-xs text-slate-500">
-                      Thông tin điều hành chính thức và đời sống dân cư Phường An Phú
+                    <p className="text-[11px] text-[#4B5563] mt-0.5">
+                      Truy cập nhanh thủ tục &amp; tiện ích Khu phố 3
                     </p>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  {canManage && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="emerald"
-                      onClick={() => setNewsEditorState({ open: true, item: null })}
-                      leftIcon={<Plus size={14} aria-hidden="true" />}
-                      className="font-bold"
+                  <div className="space-y-1.5">
+                    <Link
+                      to={ROUTES.REFLECTION}
+                      className="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#9E1B1E] bg-[#FAF8F3] hover:bg-white hover:border-[#9E1B1E] transition-colors"
                     >
-                      Đăng bản tin
-                    </Button>
-                  )}
-                  <Link
-                    to={ROUTES.NEWS}
-                    className={buttonVariants({
-                      variant: "outline",
-                      size: "sm",
-                      className: "font-bold text-emerald-800 hover:text-emerald-900 border-slate-200 gap-1",
-                    })}
-                  >
-                    Chuyên trang Tin tức <ChevronRight size={14} aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#9E1B1E] text-white flex items-center justify-center shrink-0">
+                          <MessageSquare size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#9E1B1E] truncate">
+                            Gửi / Tra cứu Phản ánh 1022
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Kiến nghị hạ tầng, môi trường, ANTT
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} className="text-[#4B5563] group-hover:text-[#9E1B1E] shrink-0" aria-hidden="true" />
+                    </Link>
 
-              <NewsNewspaperFeed
-                newsList={displayNews}
-                onSelectNews={(item) => openNewsArticle(item)}
-                onEditNews={canManage ? (item) => setNewsEditorState({ open: true, item }) : undefined}
-                onDeleteNews={
-                  canManage
-                    ? (item) => setDeleteTarget({ kind: "news", id: item.id, title: item.title })
-                    : undefined
-                }
-                showMasthead={false}
-                compactHome={true}
-                bannerNotice={landingConfig.bannerNotice}
-                itemsPerPage={6}
-              />
-            </Card>
-
-            {/* Lịch Sự kiện Cộng đồng sắp tới (3 thẻ tiêu biểu) */}
-            <Card className="bg-white rounded-2xl border-slate-200/90 p-5 sm:p-7 shadow-2xs space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200/70 flex items-center justify-center text-gov-blue shrink-0">
-                    <Calendar size={18} aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight">
-                      Sự kiện &amp; Sinh hoạt Cộng đồng
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Lịch họp khu phố, tiêm chủng mở rộng và phong trào thi đua
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {canManage && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="emerald"
-                      onClick={() => setEventEditorState({ open: true, item: null })}
-                      leftIcon={<Plus size={14} aria-hidden="true" />}
-                      className="font-bold"
+                    <Link
+                      to={ROUTES.FORMS}
+                      className="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#0B3B70] bg-white hover:bg-[#FAF8F3] hover:border-[#0B3B70] transition-colors"
                     >
-                      Tạo sự kiện
-                    </Button>
-                  )}
-                  <Link
-                    to={ROUTES.SCHEDULE}
-                    className={buttonVariants({
-                      variant: "outline",
-                      size: "sm",
-                      className: "font-bold text-gov-blue hover:text-gov-blue border-slate-200 gap-1",
-                    })}
-                  >
-                    Xem lịch đầy đủ <ChevronRight size={14} aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#0B3B70] text-white flex items-center justify-center shrink-0">
+                          <FileText size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#0B3B70] truncate">
+                            Biểu mẫu Thủ tục Cư trú ({forms.length})
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Tờ khai CT01, xác nhận cư trú, mẫu chuẩn
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} className="text-[#4B5563] group-hover:text-[#0B3B70] shrink-0" aria-hidden="true" />
+                    </Link>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {normalizedEvents.slice(0, 3).map((ev) => (
-                  <Card
-                    key={ev.id}
-                    variant="interactive"
-                    className="p-4 rounded-xl border-slate-200/90 hover:border-gov-blue/60 hover:shadow-sm bg-white flex flex-col justify-between gap-3 transition-all"
-                  >
+                    <Link
+                      to={ROUTES.SCHEDULE}
+                      className="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#0B3B70] bg-white hover:bg-[#FAF8F3] hover:border-[#0B3B70] transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] flex items-center justify-center shrink-0">
+                          <Calendar size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#0B3B70] truncate">
+                            Lịch Tiếp dân &amp; Họp Khu phố
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Lịch trực ban, sinh hoạt &amp; sự kiện
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} className="text-[#4B5563] group-hover:text-[#0B3B70] shrink-0" aria-hidden="true" />
+                    </Link>
+
+                    <Link
+                      to={ROUTES.LEADERSHIP}
+                      className="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#C8921F] bg-white hover:bg-[#FAF8F3] hover:border-[#C8921F] transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#FEF9E7] text-[#92400E] border border-[#E6C875] flex items-center justify-center shrink-0">
+                          <Users size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#9E1B1E] truncate">
+                            Danh bạ Ban Điều hành &amp; Cấp ủy
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Liên hệ cán bộ phụ trách và CSKV
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
+                    </Link>
+
                     <button
                       type="button"
-                      onClick={() => setEventDetail(ev)}
-                      className="text-left space-y-2.5 cursor-pointer w-full"
+                      onClick={() => onNavigateToTab("gis")}
+                      className="w-full text-left group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#0B3B70] bg-white hover:bg-[#FAF8F3] hover:border-[#0B3B70] transition-colors cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge
-                            variant={
-                              ev.status === "Đang diễn ra"
-                                ? "success"
-                                : ev.status === "Sắp diễn ra"
-                                ? "secondary"
-                                : "outline"
-                            }
-                            className={cn(
-                              "font-semibold text-xs",
-                              ev.status === "Sắp diễn ra" && "bg-blue-50 text-gov-navy border-blue-200"
-                            )}
-                          >
-                            {ev.status}
-                          </Badge>
-                          {hasYouTubeVideo(ev) && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
-                              <PlayCircle size={11} aria-hidden="true" /> Video
-                            </span>
-                          )}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] flex items-center justify-center shrink-0">
+                          <MapPin size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#0B3B70] truncate">
+                            Bản đồ số Địa bàn GIS
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Tuyến đường, cụm PCCC &amp; nhà văn hóa
+                          </p>
                         </div>
-                        <Badge variant="outline" className="font-mono text-slate-600 text-[11px] bg-slate-50 border-slate-200">
-                          ~{ev.expectedAttendees} người
-                        </Badge>
                       </div>
-                      <h3 className="font-bold text-sm text-slate-900 line-clamp-2 leading-snug hover:text-gov-blue transition-colors">
-                        {ev.title}
-                      </h3>
-                      <div className="space-y-1 text-xs text-slate-600">
-                        <p className="flex items-center gap-1.5">
-                          <Clock size={13} className="text-gov-blue shrink-0" aria-hidden="true" />{" "}
-                          <span className="truncate">{ev.dateTime}</span>
-                        </p>
-                        <p className="flex items-center gap-1.5">
-                          <MapPin size={13} className="text-rose-600 shrink-0" aria-hidden="true" />{" "}
-                          <span className="truncate">{ev.location}</span>
-                        </p>
-                      </div>
+                      <ChevronRight size={15} className="text-[#4B5563] group-hover:text-[#0B3B70] shrink-0" aria-hidden="true" />
                     </button>
 
-                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                      <span className="truncate text-slate-500 font-medium">{ev.organizer}</span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {canManage && (
-                          <>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEventEditorState({ open: true, item: ev });
-                              }}
-                              className="h-8 w-8 text-slate-600 hover:text-slate-900 hover:bg-slate-100"
-                              title="Sửa sự kiện"
-                            >
-                              <Edit2 size={13} />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="dangerGhost"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget({ kind: "event", id: ev.id, title: ev.title });
-                              }}
-                              className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                              title="Xóa sự kiện"
-                            >
-                              <Trash2 size={13} />
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setEventDetail(ev)}
-                          className="text-gov-blue hover:text-gov-blue hover:bg-blue-50 font-bold h-8 px-2 cursor-pointer"
-                        >
-                          Chi tiết →
-                        </Button>
+                    <a
+                      href="https://zalo.me/s/30172911027069915/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-[5px] border border-[#D8DCE3] border-l-[3px] border-l-[#0B3B70] bg-[#F8FAFC] hover:bg-white hover:border-[#0B3B70] transition-colors"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-[4px] bg-[#0B3B70] text-white flex items-center justify-center shrink-0">
+                          <MessageCircle size={15} aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#111827] group-hover:text-[#0B3B70] truncate">
+                            Mở Zalo Mini App Khu phố 3
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] truncate">
+                            Tiện ích cư dân 1 chạm trên Zalo
+                          </p>
+                        </div>
                       </div>
+                      <ExternalLink size={14} className="text-[#4B5563] group-hover:text-[#0B3B70] shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
+                </div>
+
+                {/* Khối Đường dây nóng & Giờ Tiếp dân Hành chính */}
+                <div className="gov-panel-red p-4 space-y-2.5">
+                  <h2 className="font-gov-serif text-sm font-black uppercase text-[#9E1B1E] flex items-center gap-1.5">
+                    <Phone size={15} aria-hidden="true" />
+                    <span>Đường dây nóng &amp; Tiếp dân</span>
+                  </h2>
+                  <div className="space-y-1.5 text-xs text-[#374151]">
+                    <p className="font-bold text-[#111827] text-[13px]">{safeHotline}</p>
+                    <p className="flex items-start gap-1.5">
+                      <Clock size={13} className="text-[#9E1B1E] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{landingConfig.workingHours}</span>
+                    </p>
+                    <p className="flex items-start gap-1.5">
+                      <MapPin size={13} className="text-[#0B3B70] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{landingConfig.contactAddress}</span>
+                    </p>
+                  </div>
+                </div>
+              </aside>
+            </section>
+
+            {/* HÀNG 2 (12 CỘT): 7 CỘT BIỂU MẪU & LỊCH TIẾP DÂN | 5 CỘT CÔNG KHAI SỐ LIỆU, ZALO/APP & LIÊN KẾT */}
+            <section aria-label="Văn bản biểu mẫu, lịch công tác và công khai số liệu" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* 7 CỘT TRÁI: VĂN BẢN BIỂU MẪU + LỊCH TIẾP DÂN & SỰ KIỆN */}
+              <div className="lg:col-span-7 space-y-5">
+                {/* Bảng Văn bản & Biểu mẫu Hành chính */}
+                <div className="gov-panel-red p-4 sm:p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E5E7EB]">
+                    <h2 className="font-gov-serif text-base font-black uppercase text-[#9E1B1E] flex items-center gap-2">
+                      <FileText size={17} strokeWidth={2} aria-hidden="true" />
+                      <span>Văn bản &amp; Biểu mẫu hành chính</span>
+                    </h2>
+                    <Link
+                      to={ROUTES.FORMS}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] whitespace-nowrap"
+                    >
+                      <span>Tất cả biểu mẫu ({forms.length})</span>
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </Link>
+                  </div>
+
+                  {forms.length === 0 ? (
+                    <p className="text-xs text-[#4B5563] py-4">
+                      Hiện chưa có biểu mẫu công khai trong danh mục.
+                    </p>
+                  ) : (
+                    <>
+                      {/* Mobile Stacked List (< sm): thoáng, không bị bóp cột tên biểu mẫu */}
+                      <div className="sm:hidden divide-y divide-[#E5E7EB]">
+                        {forms.slice(0, 5).map((form) => (
+                          <div key={`m-${form.id}`} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-block px-1.5 py-0.5 rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#0B3B70] font-bold text-[11px] tabular-nums">
+                                {form.code}
+                              </span>
+                              <span className="text-[11px] text-[#4B5563] truncate">
+                                {form.category}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewForm(form)}
+                              className="text-left text-[13px] font-semibold text-[#111827] hover:text-[#9E1B1E] leading-snug cursor-pointer block w-full"
+                            >
+                              {form.title}
+                            </button>
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewForm(form)}
+                                className="h-8 px-3 rounded-[4px] border border-[#D8DCE3] bg-white hover:bg-[#FAF8F3] text-[#374151] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Eye size={13} aria-hidden="true" />
+                                <span>Xem trước</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadForm(form)}
+                                className="h-8 px-3 rounded-[4px] bg-[#0B3B70] hover:bg-[#072A54] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Download size={13} aria-hidden="true" />
+                                <span>Tải biểu mẫu</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop / Tablet Official Table (sm+) */}
+                      <div className="hidden sm:block overflow-x-auto -mx-1 px-1">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b-2 border-[#D8DCE3] bg-[#FAF8F3] text-[#374151] uppercase text-[11px]">
+                              <th scope="col" className="py-2 px-2.5 font-bold w-28">
+                                Mã hiệu
+                              </th>
+                              <th scope="col" className="py-2 px-2.5 font-bold">
+                                Tên biểu mẫu / Thủ tục
+                              </th>
+                              <th scope="col" className="py-2 px-2.5 font-bold text-right w-32">
+                                Tài liệu
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E5E7EB]">
+                            {forms.slice(0, 5).map((form) => (
+                              <tr
+                                key={form.id}
+                                className="hover:bg-[#FAF8F3]/80 transition-colors"
+                              >
+                                <td className="py-2.5 px-2.5 align-top">
+                                  <span className="inline-block px-1.5 py-0.5 rounded-[3px] bg-[#EFF6FF] border border-[#BFDBFE] text-[#0B3B70] font-bold text-[11px] tabular-nums whitespace-nowrap">
+                                    {form.code}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-2.5 align-top">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewForm(form)}
+                                    className="text-left font-semibold text-[#111827] hover:text-[#9E1B1E] leading-snug cursor-pointer block"
+                                  >
+                                    {form.title}
+                                  </button>
+                                  <span className="text-[11px] text-[#4B5563] block mt-0.5">
+                                    {form.category}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-2.5 align-top text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewForm(form)}
+                                      className="h-7 px-2 rounded-[4px] border border-[#D8DCE3] bg-white hover:bg-[#FAF8F3] text-[#374151] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      title={`Xem trước ${form.code}`}
+                                    >
+                                      <Eye size={12} aria-hidden="true" />
+                                      <span>Xem</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadForm(form)}
+                                      className="h-7 px-2 rounded-[4px] bg-[#0B3B70] hover:bg-[#072A54] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      title={`Tải xuống ${form.code}`}
+                                    >
+                                      <Download size={12} aria-hidden="true" />
+                                      <span>Tải</span>
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Lịch Tiếp dân & Sự kiện Cộng đồng */}
+                <div className="gov-panel-navy p-4 sm:p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E5E7EB]">
+                    <h2 className="font-gov-serif text-base font-black uppercase text-[#0B3B70] flex items-center gap-2">
+                      <Calendar size={17} strokeWidth={2} aria-hidden="true" />
+                      <span>Lịch tiếp dân &amp; Sự kiện cộng đồng</span>
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      {canManage && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setEventEditorState({ open: true, item: null })}
+                          leftIcon={<Plus size={14} aria-hidden="true" />}
+                          className="h-8 px-2.5 rounded-[4px] bg-[#0B3B70] hover:bg-[#072A54] text-white text-xs font-bold"
+                        >
+                          Tạo sự kiện
+                        </Button>
+                      )}
+                      <Link
+                        to={ROUTES.SCHEDULE}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] whitespace-nowrap"
+                      >
+                        <span>Xem lịch đầy đủ</span>
+                        <ChevronRight size={14} aria-hidden="true" />
+                      </Link>
                     </div>
-                  </Card>
-                ))}
+                  </div>
+
+                  {normalizedEvents.length === 0 ? (
+                    <p className="text-xs text-[#4B5563] py-4">
+                      Chưa có sự kiện cộng đồng nào được công bố trong tuần này.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#E5E7EB]">
+                      {normalizedEvents.slice(0, 4).map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setEventDetail(ev)}
+                            className="text-left space-y-1.5 flex-1 min-w-0 cursor-pointer group"
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "px-2 py-0.5 rounded-[3px] text-[11px] font-bold border",
+                                  ev.status === "Đang diễn ra"
+                                    ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                                    : ev.status === "Sắp diễn ra"
+                                    ? "bg-[#EFF6FF] text-[#0B3B70] border-[#BFDBFE]"
+                                    : "bg-slate-100 text-[#4B5563] border-[#D8DCE3]"
+                                )}
+                              >
+                                {ev.status}
+                              </span>
+                              {hasYouTubeVideo(ev) && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] bg-[#FEF2F2] text-[#9E1B1E] border border-[#FECACA] text-[11px] font-bold">
+                                  <PlayCircle size={11} aria-hidden="true" /> Video
+                                </span>
+                              )}
+                              <span className="text-[11px] text-[#4B5563] font-medium tabular-nums">
+                                ~{ev.expectedAttendees} người tham dự
+                              </span>
+                            </div>
+
+                            <h3 className="font-bold text-sm text-[#111827] group-hover:text-[#9E1B1E] transition-colors leading-snug">
+                              {ev.title}
+                            </h3>
+
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5563]">
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <Clock size={12} className="text-[#0B3B70] shrink-0" aria-hidden="true" />
+                                <span>{ev.dateTime}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin size={12} className="text-[#9E1B1E] shrink-0" aria-hidden="true" />
+                                <span>{ev.location}</span>
+                              </span>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                            {canManage && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setEventEditorState({ open: true, item: ev })}
+                                  className="p-1.5 rounded-[4px] text-[#4B5563] hover:text-[#111827] hover:bg-[#F6F5F0] cursor-pointer"
+                                  title="Sửa sự kiện"
+                                  aria-label={`Sửa sự kiện ${ev.title}`}
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeleteTarget({ kind: "event", id: ev.id, title: ev.title })
+                                  }
+                                  className="p-1.5 rounded-[4px] text-[#9E1B1E] hover:bg-[#FEF2F2] cursor-pointer"
+                                  title="Xóa sự kiện"
+                                  aria-label={`Xóa sự kiện ${ev.title}`}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setEventDetail(ev)}
+                              className="h-8 px-2.5 rounded-[4px] border border-[#D8DCE3] bg-white hover:bg-[#FAF8F3] text-[#0B3B70] text-xs font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                            >
+                              <span>Chi tiết</span>
+                              <ChevronRight size={13} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {effectivePublicSchedules.length > 0 && (
+                    <div className="pt-2.5 border-t border-[#E5E7EB] flex items-center justify-between gap-2 text-xs text-[#374151]">
+                      <span>
+                        Có <strong className="text-[#0B3B70] tabular-nums">{effectivePublicSchedules.length}</strong> lịch công tác / tiếp dân công khai đang mở.
+                      </span>
+                      <Link
+                        to={ROUTES.SCHEDULE}
+                        className="font-bold text-[#9E1B1E] hover:underline whitespace-nowrap"
+                      >
+                        Mở lịch công tác
+                      </Link>
+                    </div>
+                  )}
+                </div>
               </div>
-            </Card>
+
+              {/* 5 CỘT PHẢI: CÔNG KHAI SỐ LIỆU + KÊNH SỐ ZALO/APP + LIÊN KẾT CƠ QUAN CẤP TRÊN */}
+              <div className="lg:col-span-5 space-y-5">
+                {/* Công khai Số liệu Địa bàn Khu phố 3 (Dữ liệu thực, tabular-nums) */}
+                <div className="gov-panel-navy p-4 sm:p-5 space-y-3.5">
+                  <div className="pb-2.5 border-b border-[#E5E7EB]">
+                    <h2 className="font-gov-serif text-base font-black uppercase text-[#0B3B70]">
+                      Công khai số liệu địa bàn
+                    </h2>
+                    <p className="text-[11px] text-[#4B5563] mt-0.5">
+                      Cập nhật trực tiếp từ Cổng dữ liệu Khu phố 3, Phường An Phú
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-[5px] bg-[#FAF8F3] border border-[#D8DCE3]">
+                      <p className="text-[11px] font-bold uppercase text-[#4B5563]">
+                        Biểu mẫu công khai
+                      </p>
+                      <p className="font-gov-serif text-2xl font-black text-[#0B3B70] tabular-nums mt-1">
+                        {forms.length}
+                      </p>
+                      <p className="text-[11px] text-[#4B5563] mt-0.5">
+                        Thủ tục cư trú &amp; hành chính
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-[5px] bg-[#FAF8F3] border border-[#D8DCE3]">
+                      <p className="text-[11px] font-bold uppercase text-[#4B5563]">
+                        Bản tin &amp; Thông báo
+                      </p>
+                      <p className="font-gov-serif text-2xl font-black text-[#9E1B1E] tabular-nums mt-1">
+                        {displayNews.length}
+                      </p>
+                      <p className="text-[11px] text-[#4B5563] mt-0.5">
+                        Tin điều hành chính thức
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-[5px] bg-[#FAF8F3] border border-[#D8DCE3]">
+                      <p className="text-[11px] font-bold uppercase text-[#4B5563]">
+                        Phản ánh 1022
+                      </p>
+                      <p className="font-gov-serif text-2xl font-black text-[#111827] tabular-nums mt-1">
+                        {reports.length}
+                      </p>
+                      <p className="text-[11px] text-[#4B5563] mt-0.5 tabular-nums">
+                        {resolvedReportsCount > 0
+                          ? `Đã giải quyết ${resolvedReportsCount} kiến nghị`
+                          : "Tiếp nhận trực tuyến 24/7"}
+                      </p>
+                    </div>
+
+                    <div className="p-3 rounded-[5px] bg-[#FAF8F3] border border-[#D8DCE3]">
+                      <p className="text-[11px] font-bold uppercase text-[#4B5563]">
+                        Đô thị văn minh
+                      </p>
+                      <p className="font-gov-serif text-2xl font-black text-[#0B3B70] tabular-nums mt-1">
+                        {landingConfig.about?.civilizedStatValue || "100%"}
+                      </p>
+                      <p className="text-[11px] text-[#4B5563] mt-0.5 line-clamp-1">
+                        {landingConfig.about?.civilizedStatLabel || "Tuyến đường xanh - sạch - đẹp"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Kênh Tương tác Số Chính thức: Zalo Mini App, Zalo OA & Ứng dụng Android (Gọn trang trọng, không gradient tím) */}
+                <div className="gov-panel-red p-4 sm:p-5 space-y-3.5">
+                  <div className="pb-2.5 border-b border-[#E5E7EB] flex items-center justify-between gap-2">
+                    <h2 className="font-gov-serif text-base font-black uppercase text-[#9E1B1E]">
+                      Kênh tương tác số chính thức
+                    </h2>
+                    <Badge
+                      variant="outline"
+                      className="rounded-[3px] border-[#C8921F] bg-[#FEF9E7] text-[#7F1518] text-[10px] font-bold uppercase"
+                    >
+                      Zalo &amp; App
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-start gap-3.5">
+                    {!zaloBannerQrError ? (
+                      <img
+                        src="/zalo_mini_app_v2_qr_code.png"
+                        alt="QR Code Zalo Mini App Khu phố 3"
+                        className="w-20 h-20 rounded-[4px] border border-[#D8DCE3] bg-white p-1 shrink-0 object-contain"
+                        onError={() => setZaloBannerQrError(true)}
+                      />
+                    ) : (
+                      <div
+                        className="w-20 h-20 rounded-[4px] border border-[#D8DCE3] bg-[#FAF8F3] flex items-center justify-center shrink-0 text-[#0B3B70]"
+                        aria-hidden="true"
+                      >
+                        <MessageCircle size={28} />
+                      </div>
+                    )}
+
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="text-sm font-bold text-[#111827] leading-snug">
+                        Khu Phố 3 – Phường An Phú trên Zalo
+                      </h3>
+                      <p className="text-xs text-[#4B5563] leading-relaxed">
+                        Quét mã QR bằng Zalo hoặc chọn kênh bên dưới để gửi phản ánh 1022, tải biểu mẫu hành chính và nhận nhắc gia hạn tạm trú.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href="https://zalo.me/s/30172911027069915/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-9 px-3 rounded-[5px] bg-[#0B3B70] hover:bg-[#072A54] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <MessageCircle size={14} aria-hidden="true" />
+                      <span>Mở Zalo Mini App</span>
+                      <ExternalLink size={12} className="opacity-80" aria-hidden="true" />
+                    </a>
+
+                    <a
+                      href="https://zalo.me/bdhkhupho3"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="h-9 px-3 rounded-[5px] border border-[#0B3B70] bg-white hover:bg-[#EFF6FF] text-[#0B3B70] font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    >
+                      <span>Quan tâm Zalo OA</span>
+                    </a>
+
+                    {!isNativeCapacitorApp && (
+                      <a
+                        href="https://github.com/nghiemquynh0210/khuphothongminh/releases/latest/download/KP3-AnPhu.apk"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="h-9 px-3 rounded-[5px] bg-[#9E1B1E] hover:bg-[#7F1518] text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <Smartphone size={14} aria-hidden="true" />
+                        <span>Tải App Android (.APK)</span>
+                        <Download size={12} aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Khối Liên kết Cổng Thông tin Cơ quan Cấp trên */}
+                <div className="gov-panel p-4 space-y-2.5">
+                  <h2 className="font-gov-serif text-sm font-black uppercase text-[#111827] pb-2 border-b border-[#E5E7EB] flex items-center gap-1.5">
+                    <Landmark size={15} className="text-[#9E1B1E]" aria-hidden="true" />
+                    <span>Liên kết cơ quan cấp trên</span>
+                  </h2>
+                  <ul className="divide-y divide-[#E5E7EB]">
+                    {UPPER_AGENCY_LINKS.map((agency) => (
+                      <li key={agency.href} className="py-2 first:pt-0 last:pb-0">
+                        <a
+                          href={agency.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-[#0B3B70] group-hover:text-[#9E1B1E] transition-colors leading-snug">
+                              {agency.title}
+                            </p>
+                            <p className="text-[11px] text-[#4B5563] mt-0.5 leading-snug">
+                              {agency.desc}
+                            </p>
+                          </div>
+                          <ExternalLink
+                            size={13}
+                            className="text-[#6B7280] group-hover:text-[#9E1B1E] shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </section>
           </div>
         ) : (
-          /* CÁC CHUYÊN TRANG CON */
+          /* CÁC CHUYÊN TRANG CON (Bảo toàn 100% nghiệp vụ hiện hữu) */
           <div className="pb-16 min-h-[60vh]">
             {activeRoute === "about" && <CitizenAboutKP3Section landingConfig={landingConfig} />}
 
@@ -1017,7 +1698,7 @@ export default function CitizenLandingPage({
         )}
       </main>
 
-      {/* 3. Footer */}
+      {/* 3. Footer Hành chính chuẩn Thông tư 22/2023/TT-BTTTT */}
       <CitizenFooter
         onOpenStaff={handleOpenStaff}
         isAdmin={isAdmin}
