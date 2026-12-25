@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
+  ImagePlus,
   Loader2,
   MapPin,
   ShieldAlert,
@@ -330,29 +331,55 @@ export default function ReportResolvePage({
                 </div>
               ))}
               {afterImages.length < DEFAULT_MAX_IMAGES_PER_SET && (
-                <label className="aspect-square rounded-xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-emerald-800 cursor-pointer p-2 text-center transition-colors">
-                  {isUploading ? (
-                    <Loader2 size={20} className="animate-spin" />
-                  ) : (
-                    <>
-                      <Camera size={20} />
-                      <span className="text-xs font-semibold">
-                        Tải ảnh xong
-                      </span>
-                    </>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    capture="environment"
-                    className="sr-only"
-                    onChange={(e) => {
-                      handleUploadFiles(e.target.files);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                </label>
+                <>
+                  <label className="aspect-square rounded-xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-emerald-800 cursor-pointer p-2 text-center transition-colors">
+                    {isUploading ? (
+                      <Loader2 size={20} className="animate-spin" />
+                    ) : (
+                      <>
+                        <ImagePlus size={20} />
+                        <span className="text-xs font-semibold leading-tight">
+                          Chọn từ máy
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="sr-only"
+                      aria-label="Chọn ảnh kết quả có sẵn từ thư viện hoặc máy"
+                      onChange={(e) => {
+                        handleUploadFiles(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+
+                  <label className="aspect-square rounded-xl border-2 border-dashed border-emerald-300 hover:border-emerald-500 bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-emerald-800 cursor-pointer p-2 text-center transition-colors">
+                    {isUploading ? (
+                      <Loader2 size={20} className="animate-spin" />
+                    ) : (
+                      <>
+                        <Camera size={20} />
+                        <span className="text-xs font-semibold leading-tight">
+                          Chụp ảnh mới
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="sr-only"
+                      aria-label="Chụp ảnh kết quả trực tiếp bằng camera"
+                      onChange={(e) => {
+                        handleUploadFiles(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                </>
               )}
             </div>
             <p className="text-xs text-slate-600">

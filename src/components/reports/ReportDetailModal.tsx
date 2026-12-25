@@ -821,7 +821,6 @@ export function ReportDetailModal({
                       type="file"
                       accept="image/*"
                       multiple
-                      capture="environment"
                       className="sr-only"
                       aria-label="Đính kèm ảnh vào tin nhắn"
                       onChange={(e) => {

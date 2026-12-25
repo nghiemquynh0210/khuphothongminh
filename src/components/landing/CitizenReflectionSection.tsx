@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  ImagePlus,
   Inbox,
   LocateFixed,
   MapPin,
@@ -637,23 +638,40 @@ export default function CitizenReflectionSection({
                 <span className="text-sm font-bold block">5. Ảnh hiện trường (tuỳ chọn · JPG/PNG/WebP · tối đa 3 ảnh)</span>
                 <div className="flex flex-wrap items-center gap-3">
                   {repImages.length < 3 && (
-                    <label htmlFor="rep-image-file" className={`${btnGhost} border-dashed cursor-pointer`}>
-                      <Camera size={18} aria-hidden="true" /> Chọn / chụp ảnh ({repImages.length}/3)
-                      <input
-                        id="rep-image-file"
-                        name="repImageFile"
-                        type="file"
-                        accept={ALLOWED_IMAGE_TYPES.join(",")}
-                        multiple
-                        capture="environment"
-                        className="sr-only"
-                        aria-label="Chọn hoặc chụp ảnh hiện trường"
-                        onChange={e => {
-                          handleImageChange(e.target.files);
-                          e.currentTarget.value = "";
-                        }}
-                      />
-                    </label>
+                    <>
+                      <label htmlFor="rep-image-file" className={`${btnGhost} border-dashed cursor-pointer`}>
+                        <ImagePlus size={18} aria-hidden="true" /> Chọn ảnh từ máy ({repImages.length}/3)
+                        <input
+                          id="rep-image-file"
+                          name="repImageFile"
+                          type="file"
+                          accept={ALLOWED_IMAGE_TYPES.join(",")}
+                          multiple
+                          className="sr-only"
+                          aria-label="Chọn ảnh hiện trường có sẵn từ thư viện hoặc máy"
+                          onChange={e => {
+                            handleImageChange(e.target.files);
+                            e.currentTarget.value = "";
+                          }}
+                        />
+                      </label>
+                      <label htmlFor="rep-image-camera" className={`${btnGhost} border-dashed cursor-pointer`}>
+                        <Camera size={18} aria-hidden="true" /> Chụp ảnh mới
+                        <input
+                          id="rep-image-camera"
+                          name="repImageCamera"
+                          type="file"
+                          accept={ALLOWED_IMAGE_TYPES.join(",")}
+                          capture="environment"
+                          className="sr-only"
+                          aria-label="Chụp ảnh hiện trường trực tiếp bằng camera"
+                          onChange={e => {
+                            handleImageChange(e.target.files);
+                            e.currentTarget.value = "";
+                          }}
+                        />
+                      </label>
+                    </>
                   )}
                   {repImages.map((imgUrl, idx) => (
                     <div key={`rep-img-${idx}`} className="flex items-center gap-2 p-1.5 bg-gov-light rounded-xl border border-slate-200">

@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   FileClock,
   Home,
+  ImagePlus,
   Loader2,
   LocateFixed,
   MessageSquareWarning,
@@ -791,37 +792,71 @@ export default function ReportFormPage({
             ))}
 
             {beforeImages.length < DEFAULT_MAX_IMAGES_PER_SET && (
-              <label className="aspect-square rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/70 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-slate-600 cursor-pointer transition-colors p-2 text-center">
-                {isUploading ? (
-                  <Loader2
-                    size={20}
-                    className="animate-spin text-emerald-700"
+              <>
+                <label className="aspect-square rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/70 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-slate-600 cursor-pointer transition-colors p-2 text-center">
+                  {isUploading ? (
+                    <Loader2
+                      size={20}
+                      className="animate-spin text-emerald-700"
+                    />
+                  ) : (
+                    <>
+                      <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-emerald-700">
+                        <ImagePlus size={16} />
+                      </div>
+                      <span className="text-xs font-semibold text-slate-700 leading-tight">
+                        Chọn từ máy / Timemark
+                      </span>
+                      <span className="text-[11px] text-slate-600 flex items-center gap-0.5">
+                        <Plus size={11} /> Tối đa {DEFAULT_MAX_IMAGES_PER_SET}
+                      </span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="sr-only"
+                    aria-label="Chọn ảnh hiện trường có sẵn từ thư viện hoặc máy"
+                    onChange={(e) => {
+                      handleImageFiles(e.target.files);
+                      e.currentTarget.value = "";
+                    }}
                   />
-                ) : (
-                  <>
-                    <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-emerald-700">
-                      <Camera size={16} />
-                    </div>
-                    <span className="text-xs font-semibold text-slate-700">
-                      Thêm / Chụp ảnh
-                    </span>
-                    <span className="text-[11px] text-slate-600 flex items-center gap-0.5">
-                      <Plus size={11} /> Tối đa {DEFAULT_MAX_IMAGES_PER_SET}
-                    </span>
-                  </>
-                )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  capture="environment"
-                  className="sr-only"
-                  onChange={(e) => {
-                    handleImageFiles(e.target.files);
-                    e.currentTarget.value = "";
-                  }}
-                />
-              </label>
+                </label>
+
+                <label className="aspect-square rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-slate-50/70 hover:bg-emerald-50/40 flex flex-col items-center justify-center gap-1.5 text-slate-600 cursor-pointer transition-colors p-2 text-center">
+                  {isUploading ? (
+                    <Loader2
+                      size={20}
+                      className="animate-spin text-emerald-700"
+                    />
+                  ) : (
+                    <>
+                      <div className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-emerald-700">
+                        <Camera size={16} />
+                      </div>
+                      <span className="text-xs font-semibold text-slate-700 leading-tight">
+                        Chụp ảnh mới
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        Camera trực tiếp
+                      </span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="sr-only"
+                    aria-label="Chụp ảnh hiện trường trực tiếp bằng camera"
+                    onChange={(e) => {
+                      handleImageFiles(e.target.files);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+              </>
             )}
           </div>
 
