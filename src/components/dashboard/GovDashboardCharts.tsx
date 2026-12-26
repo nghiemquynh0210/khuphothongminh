@@ -8,6 +8,7 @@ import {
   Legend,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -225,16 +226,16 @@ export const ResidencyAndAgeCharts: React.FC<ResidencyAndAgeChartsProps> = ({
           </div>
 
           {/* Bảng số liệu đối chiếu bắt buộc (chuẩn ui-ux-pro-max A11y cho Donut) */}
-          <div className="sm:col-span-8 space-y-1.5">
+          <div className="sm:col-span-8 space-y-1.5 min-w-0">
             {residencyRows.map((row) => (
               <button
                 key={row.key}
                 type="button"
                 onClick={() => onFilterResidents?.(row.filter)}
                 title={(row as { fullLabel?: string }).fullLabel || row.name}
-                className="w-full px-2 py-1 rounded-[4px] hover:bg-white border border-transparent hover:border-[#D8DCE3] flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                className="w-full px-2 py-1 rounded-[4px] hover:bg-white border border-transparent hover:border-[#D8DCE3] flex items-center justify-between gap-3 text-xs transition-colors cursor-pointer"
               >
-                <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 min-w-0 shrink-0">
                   <span
                     className="w-2.5 h-2.5 rounded-[2px] shrink-0"
                     style={{ backgroundColor: row.color }}
@@ -242,7 +243,7 @@ export const ResidencyAndAgeCharts: React.FC<ResidencyAndAgeChartsProps> = ({
                   />
                   <span className="text-[#374151] font-medium whitespace-nowrap">{row.name}</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 shrink-0 tabular-nums">
+                <span className="inline-flex items-center gap-2 shrink-0 tabular-nums pl-2">
                   <strong className="text-[#111827]">{formatVNNumber(row.value)}</strong>
                   <span className="text-[11px] text-[#4B5563] w-11 text-right">
                     {formatDecimalVN(row.pct, 1)}%
@@ -683,12 +684,14 @@ export const TasksAndFinanceCharts: React.FC<TasksAndFinanceChartsProps> = ({
       },
       {
         name: "Tồn Quỹ Hiện tại",
-        value: Math.max(0, netFundBalance),
+        value: netFundBalance,
         color: netFundBalance >= 0 ? GOV_CHART_COLORS.green : GOV_CHART_COLORS.red,
       },
     ],
     [totalFundCollected, totalFundSpent, netFundBalance]
   );
+
+  const hasNegativeBalance = netFundBalance < 0;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -807,7 +810,10 @@ export const TasksAndFinanceCharts: React.FC<TasksAndFinanceChartsProps> = ({
           aria-label={`Biểu đồ Quỹ Khu phố: Tổng thu ${formatVNNumber(totalFundCollected)} đồng, Tổng chi ${formatVNNumber(totalFundSpent)} đồng, Tồn quỹ ${formatVNNumber(netFundBalance)} đồng`}
         >
           <ResponsiveContainer width="100%" height={195}>
-            <BarChart data={financeData} margin={{ top: 20, right: 12, left: 6, bottom: 4 }}>
+            <BarChart
+              data={financeData}
+              margin={{ top: 20, right: 12, left: 6, bottom: hasNegativeBalance ? 16 : 4 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke={GOV_CHART_COLORS.grid} vertical={false} />
               <XAxis
                 dataKey="name"
@@ -816,12 +822,16 @@ export const TasksAndFinanceCharts: React.FC<TasksAndFinanceChartsProps> = ({
                 tickLine={false}
               />
               <YAxis
+                domain={hasNegativeBalance ? ["auto", "auto"] : [0, "auto"]}
                 tickFormatter={(v) => formatCompactMillions(Number(v) || 0)}
                 tick={{ fontSize: 11, fill: GOV_CHART_COLORS.axis }}
                 axisLine={false}
                 tickLine={false}
-                width={50}
+                width={54}
               />
+              {hasNegativeBalance && (
+                <ReferenceLine y={0} stroke="#374151" strokeWidth={1.25} />
+              )}
               <Tooltip
                 formatter={(val: any) => [`${formatVNNumber(Number(val) || 0)}đ`, "Số tiền"]}
                 contentStyle={{
@@ -830,7 +840,12 @@ export const TasksAndFinanceCharts: React.FC<TasksAndFinanceChartsProps> = ({
                   borderColor: "#D8DCE3",
                 }}
               />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={52} isAnimationActive={false}>
+              <Bar
+                dataKey="value"
+                radius={[4, 4, 0, 0]}
+                maxBarSize={52}
+                isAnimationActive={false}
+              >
                 {financeData.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}

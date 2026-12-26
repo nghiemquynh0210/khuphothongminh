@@ -157,6 +157,9 @@ export default function CitizenLandingPage({
   events,
   publicSchedules,
   news = [],
+  residents = [],
+  households = [],
+  businesses = [],
   onAddReport,
   onOpenStaffLogin,
   onSwitchToCanBo,
@@ -305,7 +308,12 @@ export default function CitizenLandingPage({
 
   const displayNews = useMemo(() => {
     if (news && news.length > 0) {
-      return [...news].sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned));
+      return [...news].sort((a, b) => {
+        if (Boolean(a.isPinned) !== Boolean(b.isPinned)) {
+          return a.isPinned ? -1 : 1;
+        }
+        return String(b.id || "").localeCompare(String(a.id || ""));
+      });
     }
     return [];
   }, [news]);
@@ -828,7 +836,7 @@ export default function CitizenLandingPage({
                                 </span>
                               </div>
 
-                              <h3 className="font-gov-serif text-base sm:text-[18px] font-black text-[#111827] group-hover:text-[#9E1B1E] transition-colors leading-snug line-clamp-3">
+                              <h3 className="font-gov-serif text-base sm:text-[18px] font-black text-[#111827] group-hover:text-[#9E1B1E] transition-colors leading-snug">
                                 {heroNews.title}
                               </h3>
 
@@ -1617,7 +1625,14 @@ export default function CitizenLandingPage({
         ) : (
           /* CÁC CHUYÊN TRANG CON (Bảo toàn 100% nghiệp vụ hiện hữu) */
           <div className="pb-16 min-h-[60vh]">
-            {activeRoute === "about" && <CitizenAboutKP3Section landingConfig={landingConfig} />}
+            {activeRoute === "about" && (
+              <CitizenAboutKP3Section
+                landingConfig={landingConfig}
+                residents={residents}
+                households={households}
+                businesses={businesses}
+              />
+            )}
 
             {activeRoute === "services" && (
               <div className="pt-6">

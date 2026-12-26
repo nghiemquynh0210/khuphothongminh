@@ -84,7 +84,19 @@ export default function CitizenNewsSection({
   const [prevInitialCategory, setPrevInitialCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [isInitialHydrating, setIsInitialHydrating] = useState<boolean>(
+    () => displayNews.length === 0
+  );
   const itemsPerPage = 6;
+
+  React.useEffect(() => {
+    if (displayNews.length > 0) {
+      setIsInitialHydrating(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setIsInitialHydrating(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [displayNews.length]);
 
   if (initialCategory !== prevInitialCategory) {
     setPrevInitialCategory(initialCategory);
@@ -446,7 +458,24 @@ export default function CitizenNewsSection({
           )}
 
           {/* Luồng bài viết theo dòng thời gian */}
-          {filteredArticles.length === 0 ? (
+          {isInitialHydrating && displayNews.length === 0 ? (
+            <div className="space-y-4" role="status" aria-label="Đang tải danh sách bản tin">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3 animate-pulse">
+                <div className="h-56 w-full rounded-xl bg-slate-200" />
+                <div className="h-5 w-3/4 rounded bg-slate-200" />
+                <div className="h-4 w-full rounded bg-slate-100" />
+              </div>
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 flex gap-4 animate-pulse">
+                <div className="w-40 h-28 rounded-xl bg-slate-200 shrink-0" />
+                <div className="flex-1 space-y-2 py-1">
+                  <div className="h-4 w-2/3 rounded bg-slate-200" />
+                  <div className="h-3 w-full rounded bg-slate-100" />
+                  <div className="h-3 w-1/2 rounded bg-slate-100" />
+                </div>
+              </div>
+              <span className="sr-only">Đang tải tin tức và thông báo...</span>
+            </div>
+          ) : filteredArticles.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center space-y-2.5">
               <Newspaper size={36} className="mx-auto text-slate-300" />
               <p className="text-sm font-bold text-slate-700">

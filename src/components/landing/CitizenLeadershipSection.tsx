@@ -15,6 +15,16 @@ export interface CitizenLeadershipSectionProps {
   headingAs?: "h1" | "h2";
 }
 
+const GENERIC_STOCK_AVATAR_IDS = [
+  "photo-1494790108377-be9c29b29330",
+  "photo-1535713875002-d1d0cf377fde",
+];
+
+function isGenericStockAvatar(url?: string): boolean {
+  if (!url) return false;
+  return GENERIC_STOCK_AVATAR_IDS.some((id) => url.includes(id));
+}
+
 export default function CitizenLeadershipSection({
   landingConfig = DEFAULT_LANDING_CONFIG,
   headingAs = "h2",
@@ -65,7 +75,7 @@ export default function CitizenLeadershipSection({
                 }`}
               >
                 <div className="flex items-start gap-4">
-                  {l.avatar && !brokenAvatars[l.id] ? (
+                  {l.avatar && !brokenAvatars[l.id] && !isGenericStockAvatar(l.avatar) ? (
                     <img
                       src={l.avatar}
                       alt={l.name}
@@ -76,8 +86,8 @@ export default function CitizenLeadershipSection({
                     <span
                       className={`w-16 h-24 rounded-xl font-black text-lg flex items-center justify-center shrink-0 border ${
                         isTop
-                          ? "bg-rose-100 text-rose-900 border-rose-200"
-                          : "bg-blue-100 text-gov-navy border-blue-200/70"
+                          ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                          : "bg-[#EFF6FF] text-[#0B3B70] border-[#BFDBFE]"
                       }`}
                       aria-hidden="true"
                     >

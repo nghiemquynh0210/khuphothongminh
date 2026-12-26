@@ -18,8 +18,8 @@ import {
   Home,
   Briefcase
 } from "lucide-react";
-import { LandingConfig } from "../../types";
-import { KP3_OFFICIAL_BASELINE } from "../../utils/kp3Utils";
+import { Business, Household, LandingConfig, Resident } from "../../types";
+import { KP3_OFFICIAL_BASELINE, computeKp3PopulationMetrics } from "../../utils/kp3Utils";
 import {
   DEFAULT_LANDING_CONFIG,
   DEFAULT_LEADERSHIP_MEMBERS,
@@ -29,14 +29,32 @@ import { enforcePartySecretaryFirst } from "../../utils/leadershipSync";
 
 export interface CitizenAboutKP3SectionProps {
   landingConfig?: LandingConfig;
+  residents?: Resident[];
+  households?: Household[];
+  businesses?: Business[];
 }
 
 export default function CitizenAboutKP3Section({
   landingConfig = DEFAULT_LANDING_CONFIG,
+  residents = [],
+  households = [],
+  businesses = [],
 }: CitizenAboutKP3SectionProps) {
   const [showMapZoom, setShowMapZoom] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+
+  const activeHouseholds = (households || []).filter((h) => !(h as { deletedAt?: string }).deletedAt);
+  const permanentHouseholds = activeHouseholds.filter((h) => (h.type || "Thường trú") === "Thường trú");
+  const temporaryHouseholds = activeHouseholds.filter((h) => h.type === "Tạm trú");
+  const hasLiveStats = residents.length > 0 || activeHouseholds.length > 0 || businesses.length > 0;
+  const popMetrics = computeKp3PopulationMetrics(residents, permanentHouseholds);
+  const displayTotalHouseholds =
+    activeHouseholds.length > 0 ? activeHouseholds.length : KP3_OFFICIAL_BASELINE.households;
+  const displayPopulation =
+    residents.length > 0 ? popMetrics.officialPopulation : KP3_OFFICIAL_BASELINE.population;
+  const displayBusinesses =
+    businesses.length > 0 ? businesses.length : KP3_OFFICIAL_BASELINE.activeBusinessesTotal;
 
   const merged = mergeLandingConfig(landingConfig);
   const about = merged.about || DEFAULT_LANDING_CONFIG.about!;
@@ -102,36 +120,44 @@ export default function CitizenAboutKP3Section({
           </div>
         </div>
 
-        {/* 2. Quy Mô Địa Bàn & Chỉ Số Phát Triển (KPI Cards) */}
+        {/* 2. Quy Mô Địa Bàn & Chỉ Số Phát Triển (KPI Cards — đồng bộ CSDL thực với Dashboard) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-1">
             <span className="text-slate-600 text-xs font-semibold flex items-center gap-1.5">
-              <Home size={15} className="text-blue-700" aria-hidden="true" /> Hộ gia đình
+              <Home size={15} className="text-blue-700" aria-hidden="true" /> Hộ gia đình quản lý
             </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">
-              {KP3_OFFICIAL_BASELINE.households.toLocaleString("vi-VN")}
+            <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+              {displayTotalHouseholds.toLocaleString("vi-VN")}
             </div>
-            <p className="text-xs text-slate-600">Hộ dân cư thường trú & tạm trú</p>
+            <p className="text-xs text-slate-600">
+              {activeHouseholds.length > 0
+                ? `${permanentHouseholds.length.toLocaleString("vi-VN")} thường trú (CT01) • ${temporaryHouseholds.length.toLocaleString("vi-VN")} tạm trú (CT08)`
+                : "Hộ thường trú (CT01) & tạm trú"}
+            </p>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-1">
             <span className="text-slate-600 text-xs font-semibold flex items-center gap-1.5">
               <Users size={15} className="text-emerald-700" aria-hidden="true" /> Dân số khu phố
             </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">
-              {KP3_OFFICIAL_BASELINE.population.toLocaleString("vi-VN")}
+            <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+              {displayPopulation.toLocaleString("vi-VN")}
             </div>
-            <p className="text-xs text-slate-600">Nhân khẩu quản lý trên VNeID</p>
+            <p className="text-xs text-slate-600">
+              {hasLiveStats && residents.length > 0
+                ? `Đồng bộ trực tiếp (${residents.length.toLocaleString("vi-VN")} hồ sơ số hóa)`
+                : "Nhân khẩu quản lý trên VNeID"}
+            </p>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-1">
             <span className="text-slate-600 text-xs font-semibold flex items-center gap-1.5">
               <Briefcase size={15} className="text-amber-700" aria-hidden="true" /> Cơ sở kinh doanh
             </span>
-            <div className="text-2xl sm:text-3xl font-black text-slate-900">
-              {KP3_OFFICIAL_BASELINE.activeBusinessesTotal.toLocaleString("vi-VN")}
+            <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">
+              {displayBusinesses.toLocaleString("vi-VN")}
             </div>
-            <p className="text-xs text-slate-600">Hộ KD cá thể & doanh nghiệp</p>
+            <p className="text-xs text-slate-600">Hộ KD cá thể &amp; doanh nghiệp</p>
           </div>
 
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-1">

@@ -26,6 +26,7 @@ import {
   UploadCloud,
   Download,
   Eye,
+  EyeOff,
   Paperclip,
   FileCheck,
   FileUp,
@@ -73,7 +74,7 @@ import {
   TaskItem,
   PartyResolution,
 } from "../types";
-import { sanitizeSpreadsheetCell } from "../utils/kp3Utils";
+import { maskCccd, sanitizeSpreadsheetCell } from "../utils/kp3Utils";
 import { recordAuditLog } from "../utils/auditLogger";
 
 export type { PartyResolution };
@@ -706,6 +707,7 @@ export default function PartyBranch({
   }, [associations, Boolean(externalAssociations)]);
 
   const [internalSelectedAssociationId, setInternalSelectedAssociationId] = useState<string>("ASC_DANG");
+  const [showSensitivePii, setShowSensitivePii] = useState<boolean>(false);
   const selectedAssociationId = externalSelectedAssociationId ?? internalSelectedAssociationId;
   const setSelectedAssociationId = (nextId: string) => {
     if (onSelectedAssociationIdChange) {
@@ -3284,7 +3286,18 @@ export default function PartyBranch({
                       )}
                     </div>
 
-                    {/* View Mode Toggle: Table vs Cards */}
+                      {/* Toggle che/hiện CCCD theo Nghị định 13/2023/NĐ-CP */}
+                      <button
+                        type="button"
+                        onClick={() => setShowSensitivePii((s) => !s)}
+                        className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                        title={showSensitivePii ? "Ẩn số CCCD (bảo vệ dữ liệu NĐ 13/2023)" : "Hiện đầy đủ số CCCD"}
+                      >
+                        {showSensitivePii ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+                        <span>{showSensitivePii ? "Che CCCD" : "Hiện CCCD"}</span>
+                      </button>
+
+                      {/* View Mode Toggle: Table vs Cards */}
                     <div className="h-9 flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 self-end sm:self-auto">
                       <button
                         type="button"
@@ -3393,7 +3406,7 @@ export default function PartyBranch({
                                           {member.fullName}
                                         </button>
                                         <span className="text-xs text-slate-500 font-mono">
-                                          CCCD: {member.cccd}
+                                          CCCD: {maskCccd(member.cccd, showSensitivePii)}
                                         </span>
                                       </div>
                                     </div>
@@ -3663,7 +3676,7 @@ export default function PartyBranch({
                                     {member.fullName}
                                   </span>
                                   <div className="text-xs text-slate-500 font-mono truncate">
-                                    CCCD: <span className="text-slate-800 font-medium">{member.cccd}</span>
+                                    CCCD: <span className="text-slate-800 font-medium">{maskCccd(member.cccd, showSensitivePii)}</span>
                                   </div>
                                 </div>
                               </div>
@@ -4488,7 +4501,7 @@ export default function PartyBranch({
                             <td className="py-2.5 px-3 font-bold text-slate-900 group-hover:text-emerald-800 transition-colors">
                               {m.fullName}
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-slate-700">{m.cccd}</td>
+                            <td className="py-2.5 px-3 font-mono text-slate-700">{maskCccd(m.cccd, showSensitivePii)}</td>
                             <td className="py-2.5 px-3">
                               <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-semibold text-xs">
                                 {m.role}
@@ -4669,7 +4682,7 @@ export default function PartyBranch({
                               {item.resident.fullName}
                             </h4>
                             <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 font-mono">
-                              <span>CCCD: {item.resident.cccd || "Chưa cấp"}</span>
+                              <span>CCCD: {item.resident.cccd ? maskCccd(item.resident.cccd, showSensitivePii) : "Chưa cấp"}</span>
                               {item.resident.phone && (
                                 <span className="text-slate-600">• {item.resident.phone}</span>
                               )}
@@ -4930,7 +4943,7 @@ export default function PartyBranch({
                           >
                             {dec.memberName}
                           </button>
-                          <div className="text-xs text-slate-600 font-mono">CCCD: {dec.memberCccd}</div>
+                          <div className="text-xs text-slate-600 font-mono">CCCD: {maskCccd(dec.memberCccd, showSensitivePii)}</div>
                         </td>
                         <td className="py-3 px-3.5">
                           <span className="font-bold text-slate-800">{dec.memberRole}</span>
@@ -6490,7 +6503,12 @@ export default function PartyBranch({
                   </div>
 
                   <DetailGrid hideEmpty compact>
-                    <DetailRow label="Số CCCD" value={member.cccd} isMono copyValue={member.cccd} />
+                    <DetailRow
+                      label="Số CCCD"
+                      value={maskCccd(member.cccd, showSensitivePii)}
+                      isMono
+                      copyValue={showSensitivePii ? member.cccd : undefined}
+                    />
                     <DetailRow label="Chức danh / Vai trò" value={<span className="font-bold text-emerald-800">{member.role}</span>} />
                     <DetailRow label="Ngày tham gia" value={member.joinDate} isMono />
                     <DetailRow
