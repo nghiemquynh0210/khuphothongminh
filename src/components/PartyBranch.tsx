@@ -706,8 +706,21 @@ export default function PartyBranch({
     }
   }, [associations, Boolean(externalAssociations)]);
 
+const PARTY_MEMBER_PAGE_SIZE_KEY = "kp3_party_member_page_size";
+const PARTY_MEMBER_PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100];
+
   const [internalSelectedAssociationId, setInternalSelectedAssociationId] = useState<string>("ASC_DANG");
   const [showSensitivePii, setShowSensitivePii] = useState<boolean>(false);
+  const [memberPage, setMemberPage] = useState<number>(1);
+  const [memberPageSize, setMemberPageSize] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(PARTY_MEMBER_PAGE_SIZE_KEY));
+      if (PARTY_MEMBER_PAGE_SIZE_OPTIONS.includes(saved)) return saved;
+    } catch {
+      // Ignore storage access errors (private browsing / SSR)
+    }
+    return 20;
+  });
   const selectedAssociationId = externalSelectedAssociationId ?? internalSelectedAssociationId;
   const setSelectedAssociationId = (nextId: string) => {
     if (onSelectedAssociationIdChange) {
@@ -2613,6 +2626,31 @@ export default function PartyBranch({
       .sort((a, b) => tierOrder(a.role) - tierOrder(b.role));
   }, [selectedAssociation, memberSearchTerm, memberRoleFilter]);
 
+  useEffect(() => {
+    setMemberPage(1);
+  }, [selectedAssociationId, memberSearchTerm, memberRoleFilter, memberPageSize]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PARTY_MEMBER_PAGE_SIZE_KEY, String(memberPageSize));
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [memberPageSize]);
+
+  const totalMemberPages = Math.max(1, Math.ceil(filteredMembers.length / memberPageSize));
+  const safeMemberPage = Math.min(memberPage, totalMemberPages);
+  const paginatedMembers = useMemo(() => {
+    const start = (safeMemberPage - 1) * memberPageSize;
+    return filteredMembers.slice(start, start + memberPageSize);
+  }, [filteredMembers, safeMemberPage, memberPageSize]);
+
+  const handleMemberPageSizeChange = (size: number) => {
+    if (!PARTY_MEMBER_PAGE_SIZE_OPTIONS.includes(size)) return;
+    setMemberPageSize(size);
+    setMemberPage(1);
+  };
+
   // Helper to normalize and synchronize association name typography & casing
   const formatAssocName = (name: string): string => {
     if (!name) return "";
@@ -3286,6 +3324,24 @@ export default function PartyBranch({
                       )}
                     </div>
 
+                      {/* Compact page-size selector (10 / 20 / 30 / 50 / 100) */}
+                      <label className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white text-xs text-slate-600 inline-flex items-center gap-1.5 shrink-0">
+                        <span className="hidden xl:inline whitespace-nowrap">Hiển thị</span>
+                        <select
+                          id="party-member-page-size"
+                          aria-label="Số hội viên mỗi trang"
+                          value={memberPageSize}
+                          onChange={(e) => handleMemberPageSizeChange(Number(e.target.value))}
+                          className="bg-transparent text-xs font-bold text-[#0B3B70] focus:outline-none cursor-pointer pr-0.5"
+                        >
+                          {PARTY_MEMBER_PAGE_SIZE_OPTIONS.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt} dòng
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
                       {/* Toggle che/hiện CCCD theo Nghị định 13/2023/NĐ-CP */}
                       <button
                         type="button"
@@ -3326,6 +3382,23 @@ export default function PartyBranch({
                     </div>
                   </div>
 
+                  {/* Gentle hint when viewing 50+ items in Card mode */}
+                  {memberViewMode === "card" && memberPageSize >= 50 && filteredMembers.length > 20 && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#FAF8F3] border border-[#C8921F]/35 text-xs text-slate-700">
+                      <span>
+                        Đang xem <b>{Math.min(memberPageSize, filteredMembers.length)}</b> hội viên dạng thẻ. Chế độ <b>Bảng</b> giúp theo dõi và cuộn nhanh hơn với danh sách lớn.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setMemberViewMode("list")}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0B3B70] hover:bg-[#082c54] text-white text-xs font-semibold shrink-0 cursor-pointer transition-colors"
+                      >
+                        <List size={13} />
+                        <span>Chuyển sang Bảng</span>
+                      </button>
+                    </div>
+                  )}
+
                   {/* Members List rendering: Table View or Card View */}
                   {selectedAssociation.members.length === 0 ? (
                     <div className="bg-slate-50 border border-dashed border-slate-200 p-8 rounded-xl text-center text-slate-600 text-xs space-y-2">
@@ -3348,33 +3421,34 @@ export default function PartyBranch({
                     <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden">
                       <div className={`overflow-x-auto ${quickRoleMenuCccd ? "pb-56" : ""}`}>
                         <table className="w-full min-w-[860px] text-left text-xs border-collapse">
-                          <thead>
+                          <thead className="sticky top-0 bg-slate-50 z-10">
                             <tr className="bg-slate-50 text-slate-600 border-b border-slate-200/80 text-xs font-bold uppercase tracking-wider">
-                              <th className="py-2.5 px-3 w-10 text-center">STT</th>
+                              <th className="py-2.5 px-3 w-12 text-center">STT</th>
                               <th className="py-2.5 px-3 min-w-[200px]">Thành viên</th>
                               <th className="py-2.5 px-3 min-w-[140px]">Chức danh / Vai trò</th>
                               <th className="py-2.5 px-3 w-28">Năm sinh & SĐT</th>
                               <th className="py-2.5 px-3 min-w-[170px]">Địa chỉ cư trú</th>
                               <th className="py-2.5 px-3 w-36">Hồ sơ / Quyết định</th>
-                              <th className="py-2.5 px-3 w-28 text-right sticky right-0 bg-white z-10">Thao tác</th>
+                              <th className="py-2.5 px-3 w-28 text-right sticky right-0 bg-slate-50 z-20">Thao tác</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {filteredMembers.map((member, mIdx) => {
+                            {paginatedMembers.map((member, mIdx) => {
                               const matchedRes = residents.find(r => r.cccd === member.cccd);
                               const roleStyle = getMemberRoleStyle(member.role);
                               const isPartyMem = partyMembers.some(p => p.cccd === member.cccd);
                               const memberAvatar = member.avatar || matchedRes?.avatar || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+                              const absoluteIndex = (safeMemberPage - 1) * memberPageSize + mIdx + 1;
 
                               return (
                                 <tr
                                   key={`${member.cccd}-${mIdx}`}
                                   onClick={() => handleTriggerMemberDetail(member, selectedAssociation)}
                                   title={`Nhấp để mở thông tin chi tiết: ${member.fullName}`}
-                                  className="hover:bg-emerald-50/50 transition-colors cursor-pointer group"
+                                  className="even:bg-[#FAF8F3]/60 hover:bg-emerald-50/50 transition-colors cursor-pointer group"
                                 >
-                                  <td className="py-2.5 px-3 text-center text-slate-600 font-mono text-xs">
-                                    {mIdx + 1}
+                                  <td className="py-2.5 px-3 text-center text-slate-600 font-mono text-xs tabular-nums">
+                                    {absoluteIndex}
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <div className="flex items-center gap-2.5">
@@ -3462,7 +3536,7 @@ export default function PartyBranch({
                                     {quickRoleMenuCccd === member.cccd && (
                                       <div
                                         className={`absolute left-3 ${
-                                          filteredMembers.length >= 4 && mIdx >= filteredMembers.length - 2
+                                          paginatedMembers.length >= 4 && mIdx >= paginatedMembers.length - 2
                                             ? "bottom-full mb-1"
                                             : "top-full mt-1"
                                         } z-30 w-60 bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 space-y-0.5`}
@@ -3622,7 +3696,7 @@ export default function PartyBranch({
                   ) : (
                     /* CARD VIEW */
                     <div className="grid grid-cols-1 lg:grid-cols-2 min-[1800px]:grid-cols-3 gap-3.5">
-                      {filteredMembers.map((member, mIdx) => {
+                      {paginatedMembers.map((member, mIdx) => {
                         const matchedRes = residents.find(r => r.cccd === member.cccd);
                         const roleStyle = getMemberRoleStyle(member.role);
                         const isPartyMem = partyMembers.some(p => p.cccd === member.cccd);
@@ -3742,7 +3816,7 @@ export default function PartyBranch({
                                 {isRoleMenuOpen && (
                                   <div
                                     className={`absolute left-0 ${
-                                      filteredMembers.length >= 4 && mIdx >= filteredMembers.length - 2
+                                      paginatedMembers.length >= 4 && mIdx >= paginatedMembers.length - 2
                                         ? "bottom-full mb-1.5"
                                         : "top-full mt-1.5"
                                     } z-40 w-60 max-w-full bg-white rounded-xl border border-slate-200 shadow-lg p-1.5 space-y-0.5`}
@@ -3952,6 +4026,21 @@ export default function PartyBranch({
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {selectedAssociation.members.length > 0 && filteredMembers.length > 0 && (
+                    <div className="rounded-xl border border-slate-200/90 overflow-hidden shadow-2xs">
+                      <Pagination
+                        id="party-members-pagination"
+                        currentPage={safeMemberPage}
+                        totalItems={filteredMembers.length}
+                        itemsPerPage={memberPageSize}
+                        pageSizeOptions={PARTY_MEMBER_PAGE_SIZE_OPTIONS}
+                        itemLabel="hội viên"
+                        onPageChange={setMemberPage}
+                        onPageSizeChange={handleMemberPageSizeChange}
+                      />
                     </div>
                   )}
                 </div>

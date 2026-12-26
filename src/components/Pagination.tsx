@@ -8,6 +8,9 @@ interface PaginationProps {
   totalItems: number;
   itemsPerPage: number;
   onPageChange: (page: number) => void;
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (size: number) => void;
+  itemLabel?: string;
 }
 
 export default function Pagination({
@@ -16,13 +19,41 @@ export default function Pagination({
   totalItems,
   itemsPerPage,
   onPageChange,
+  pageSizeOptions,
+  onPageSizeChange,
+  itemLabel = "bản ghi",
 }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
+  const hasPageSizeSelector = Boolean(pageSizeOptions && pageSizeOptions.length > 0 && onPageSizeChange);
+
+  const pageSizeControl = hasPageSizeSelector ? (
+    <label className="inline-flex items-center gap-2 text-xs text-slate-600 whitespace-nowrap">
+      <span>Số dòng/trang</span>
+      <select
+        aria-label="Số dòng mỗi trang"
+        value={itemsPerPage}
+        onChange={(e) => onPageSizeChange!(Number(e.target.value))}
+        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0B3B70]/25 focus:border-[#0B3B70] cursor-pointer"
+      >
+        {pageSizeOptions!.map((opt) => (
+          <option key={opt} value={opt}>
+            {opt}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
 
   if (totalPages <= 1) {
     return (
-      <div id={id} className="flex items-center justify-between px-3 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-slate-200/80 text-xs text-slate-500">
-        <span>Hiển thị tất cả <b>{formatVNNumber(totalItems)}</b> bản ghi</span>
+      <div
+        id={id}
+        className="flex flex-col sm:flex-row items-center justify-between gap-2.5 px-3 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-slate-200/80 text-xs text-slate-500"
+      >
+        <span>
+          Hiển thị tất cả <b className="text-slate-800">{formatVNNumber(totalItems)}</b> {itemLabel}
+        </span>
+        {pageSizeControl}
       </div>
     );
   }
@@ -42,16 +73,16 @@ export default function Pagination({
     if (currentPage > 3) {
       pages.push("...");
     }
-    
+
     const startPage = Math.max(2, currentPage - 1);
     const endPage = Math.min(totalPages - 1, currentPage + 1);
-    
+
     for (let i = startPage; i <= endPage; i++) {
       if (!pages.includes(i)) {
         pages.push(i);
       }
     }
-    
+
     if (currentPage < totalPages - 2) {
       pages.push("...");
     }
@@ -62,8 +93,11 @@ export default function Pagination({
 
   return (
     <div id={id} className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4 px-3 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-slate-200/80 text-xs text-slate-500">
-      <div className="text-center sm:text-left">
-        Hiển thị <b className="text-slate-800">{formatVNNumber(startItem)}-{formatVNNumber(endItem)}</b> trong số <b className="text-slate-800">{formatVNNumber(totalItems)}</b> bản ghi
+      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-2">
+        <div className="text-center sm:text-left">
+          Hiển thị <b className="text-slate-800">{formatVNNumber(startItem)}-{formatVNNumber(endItem)}</b> trong số <b className="text-slate-800">{formatVNNumber(totalItems)}</b> {itemLabel}
+        </div>
+        {pageSizeControl}
       </div>
 
       <div className="flex items-center gap-1.5 max-w-full">
@@ -80,7 +114,7 @@ export default function Pagination({
 
         {/* Compact page indicator on mobile (< 640px) to prevent horizontal overflow on 375px */}
         <span className="sm:hidden px-3 h-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 whitespace-nowrap tabular-nums">
-          Trang <b className="mx-1 text-emerald-800">{formatVNNumber(currentPage)}</b> / <b className="ml-1 text-slate-900">{formatVNNumber(totalPages)}</b>
+          Trang <b className="mx-1 text-[#0B3B70]">{formatVNNumber(currentPage)}</b> / <b className="ml-1 text-slate-900">{formatVNNumber(totalPages)}</b>
         </span>
 
         {/* Full page strip from sm (>= 640px) upwards */}
@@ -103,7 +137,7 @@ export default function Pagination({
                 aria-current={isCurrent ? "page" : undefined}
                 className={`min-w-9 h-9 px-2 flex items-center justify-center rounded-lg font-bold transition-colors text-xs cursor-pointer ${
                   isCurrent
-                    ? "bg-emerald-700 text-white"
+                    ? "bg-[#0B3B70] text-white shadow-sm"
                     : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
                 }`}
               >
