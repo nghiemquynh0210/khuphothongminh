@@ -25,12 +25,14 @@ import {
   Heart,
   HelpCircle,
   Home,
+  Landmark,
   Map,
   MapPin,
   MapPinOff,
   MessageSquare,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   Users,
@@ -81,6 +83,12 @@ import { PageHeader } from "./common/PageHeader";
 import { StatCard } from "./common/StatCard";
 import { Button, InlineNotice, Modal } from "./ui";
 import { PeriodicWordReportModal } from "./dashboard/PeriodicWordReportModal";
+import {
+  EconomyAndPcccChart,
+  Reports1022BreakdownChart,
+  ResidencyAndAgeCharts,
+  TasksAndFinanceCharts,
+} from "./dashboard/GovDashboardCharts";
 import { MobileStaffHome } from "./mobile/MobileStaffHome";
 
 interface DashboardProps {
@@ -862,9 +870,17 @@ export default function Dashboard({
     );
   }
 
-  // ===================== STAFF EXECUTIVE COMMAND DASHBOARD =====================
+  // ===================== STAFF EXECUTIVE COMMAND DASHBOARD (PHƯƠNG ÁN A + RECHARTS) =====================
+  const officialDateStr = useMemo(() => {
+    const now = new Date();
+    const days = ["Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy"];
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    return `${days[now.getDay()]}, ngày ${dd}/${mm}/${now.getFullYear()}`;
+  }, []);
+
   return (
-    <div id="dashboard-view" className="space-y-4">
+    <div id="dashboard-view" className="gov-dashboard-root space-y-4">
       <MobileStaffHome
         currentUserName={currentUser?.fullName || "Ban Điều hành KP3"}
         population={metrics.popMetrics.officialPopulation}
@@ -894,815 +910,946 @@ export default function Dashboard({
         onOpenQuickCommand={onOpenQuickCommand}
       />
 
-      <div className="hidden md:block space-y-4">
-      <PageHeader
-        title="Tổng quan Điều hành Khu phố 3"
-        description="Quy mô hộ thường trú – tạm trú, các cảnh báo cư trú và đầu việc cần xử lý trong ngày"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="emerald"
-              size="sm"
-              leftIcon={<FileText size={14} />}
-              onClick={() => setShowWordReportModal(true)}
-            >
-              Xuất Báo cáo Word (.docx)
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Download size={14} />}
-              onClick={handleExportBriefingReport}
-            >
-              Xuất Báo cáo Giao ban (.xlsx)
-            </Button>
+      <div
+        className="hidden md:block space-y-4"
+        data-gov-dashboard="phuong-an-a"
+      >
+        {/* TẦNG 0: OFFICIAL EXECUTIVE COMMAND HEADER (Nền giấy hành chính, viền trên Đỏ #9E1B1E, chỉ dưới Vàng #C8921F) */}
+        <header className="rounded-[6px] border border-[#D8DCE3] border-t-[3px] border-t-[#9E1B1E] border-b-2 border-b-[#C8921F] bg-[#FAF8F3] px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-[6px] bg-[#9E1B1E] border-2 border-[#C8921F] text-[#FDE68A] flex items-center justify-center shrink-0 mt-0.5">
+              <Landmark size={21} strokeWidth={1.8} aria-hidden="true" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.07em] text-[#0B3B70]">
+                Phường An Phú &bull; Ban Điều hành Khu phố 3 &bull; Trung tâm Điều hành Số
+              </p>
+              <h1 className="font-gov-serif text-lg lg:text-xl font-black uppercase text-[#9E1B1E] leading-snug">
+                Bảng Điều hành Tổng quan Khu phố 3
+              </h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#4B5563]">
+                <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+                  <Clock size={12} className="text-[#9E1B1E]" aria-hidden="true" />
+                  <span>{officialDateStr}</span>
+                </span>
+                <span aria-hidden="true">&bull;</span>
+                <span className="inline-flex items-center gap-1">
+                  <UserCheck size={12} className="text-[#0B3B70]" aria-hidden="true" />
+                  <span>
+                    Cán bộ trực: <strong className="text-[#111827]">{currentUser?.fullName || "Ban Điều hành KP3"}</strong>
+                  </span>
+                </span>
+              </div>
+            </div>
           </div>
-        }
-      />
 
-      {dashboardToast && (
-        <InlineNotice type="success" message={dashboardToast} onDismiss={() => setDashboardToast(null)} />
-      )}
-
-      {/* TẦNG 1: 4 CHỈ SỐ TỔNG QUÁT CỐT LÕI (KHÔNG TRÀN Ở 1280PX, RÕ CẢ HỘ THƯỜNG TRÚ & HỘ TẠM TRÚ) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <StatCard
-          label="Tổng Nhân khẩu KP3"
-          value={formatVNNumber(metrics.popMetrics.officialPopulation)}
-          badge={`${metrics.malePctLabel}% Nam`}
-          icon={Users}
-          color="emerald"
-          subtext={`Thường trú: ${formatVNNumber(metrics.thuongTruCount)}`}
-          subtextRight={`Tạm trú: ${formatVNNumber(metrics.tamTruCount)}`}
-          onClick={() => navigateToTab("residents")}
-        />
-        <StatCard
-          label="Tổng Hộ Quản lý"
-          value={formatVNNumber(metrics.totalManagedHouseholdsCount)}
-          badge="hộ cư trú"
-          icon={Home}
-          color="indigo"
-          subtext={`Hộ thường trú: ${formatVNNumber(metrics.permanentHouseholdsCount)}`}
-          subtextRight={`Hộ tạm trú: ${formatVNNumber(metrics.temporaryHouseholdsCount)}`}
-          onClick={() => navigateToTab("households")}
-        />
-        <StatCard
-          label="Kinh tế & Nhà trọ"
-          value={formatVNNumber(metrics.enterprisesCount + metrics.establishmentsCount)}
-          badge="cơ sở"
-          icon={Building2}
-          color="blue"
-          subtext={`${formatVNNumber(metrics.enterprisesCount)} DN • ${formatVNNumber(metrics.establishmentsCount)} Hộ KD`}
-          subtextRight={`${formatVNNumber(metrics.hostelsCount)} nhà trọ (${formatVNNumber(metrics.roomsCount)}p)`}
-          onClick={() => navigateToTab("businesses")}
-        />
-        <StatCard
-          label="Tác nghiệp Cần xử lý"
-          value={metrics.pendingReportsCount + metrics.openTasksCount}
-          badge={metrics.urgentTasksCount + metrics.urgentReportsCount > 0 ? `${metrics.urgentTasksCount + metrics.urgentReportsCount} khẩn` : "đang mở"}
-          icon={ShieldAlert}
-          color={metrics.pendingReportsCount > 0 || metrics.urgentTasksCount > 0 ? "rose" : "amber"}
-          subtext={`Phản ánh 1022: ${metrics.pendingReportsCount}`}
-          subtextRight={`Nhiệm vụ mở: ${metrics.openTasksCount}`}
-          onClick={() => navigateToTab(metrics.pendingReportsCount > 0 ? "reports" : "tasks")}
-        />
-      </div>
-
-      {/* TẦNG 2: BỨC TRANH HỘ TỊCH (THƯỜNG TRÚ vs HỘ TẠM TRÚ) & CẢNH BÁO ĐỎ TRONG NGÀY */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        {/* Cột Trái (7 cols): Bức tranh Cư trú & Hộ tịch 2 Trụ cột */}
-        <section
-          aria-labelledby="residency-command-heading"
-          className="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 flex flex-col justify-between gap-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h2 id="residency-command-heading" className="text-base font-bold text-slate-900">
-              Cơ cấu Hộ tịch &amp; Nhân khẩu Khu phố 3
-            </h2>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onOpenQuickCommand && (
+              <button
+                type="button"
+                onClick={onOpenQuickCommand}
+                className="h-9 px-3 rounded-[5px] border border-[#D8DCE3] bg-white hover:bg-[#F6F5F0] text-xs font-bold text-[#374151] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Mở lệnh tra cứu nhanh toàn hệ thống (Ctrl+K)"
+              >
+                <Search size={13} className="text-[#0B3B70]" aria-hidden="true" />
+                <span>Tra cứu nhanh</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => navigateToTab("households")}
-              className="text-xs font-bold text-emerald-700 hover:text-emerald-800 hover:underline inline-flex items-center gap-1 cursor-pointer"
+              onClick={() => setShowWordReportModal(true)}
+              className="h-9 px-3.5 rounded-[5px] bg-[#9E1B1E] hover:bg-[#7F1518] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
-              <span>Quản lý Sổ Hộ tịch</span>
-              <ChevronRight size={14} />
+              <FileText size={14} aria-hidden="true" />
+              <span>Xuất Báo cáo Word (.docx)</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportBriefingReport}
+              className="h-9 px-3.5 rounded-[5px] bg-[#0B3B70] hover:bg-[#072A54] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>Xuất Giao ban (.xlsx)</span>
             </button>
           </div>
+        </header>
 
-          {/* Thanh tỷ trọng trực quan Thường trú vs Tạm trú */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-emerald-800">
-                Thường trú: <strong>{formatVNNumber(metrics.thuongTruCount)} người</strong> ({formatDecimalVN(metrics.thuongTruPct, 1)}%)
+        {dashboardToast && (
+          <InlineNotice type="success" message={dashboardToast} onDismiss={() => setDashboardToast(null)} />
+        )}
+
+        {/* TẦNG 1: 4 CHỈ SỐ HÀNH CHÍNH CỐT LÕI (Bo 6px sắc nét, viền trái ngữ nghĩa 3px, tabular-nums) */}
+        <section aria-label="Chỉ số hành chính cốt lõi" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {/* KPI 1: Tổng Nhân khẩu */}
+          <button
+            type="button"
+            onClick={() => navigateToTab("residents")}
+            className="gov-dash-kpi border-l-[3px] border-l-[#0B3B70] p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Tổng Nhân khẩu KP3
               </span>
-              <span className="text-amber-800">
-                Tạm trú: <strong>{formatVNNumber(metrics.tamTruCount)} người</strong> ({formatDecimalVN(metrics.tamTruPct, 1)}%)
+              <span className="w-7 h-7 rounded-[4px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] flex items-center justify-center shrink-0">
+                <Users size={15} aria-hidden="true" />
               </span>
             </div>
-            <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden flex border border-slate-200/80">
-              <div
-                className="bg-emerald-600 h-full transition-all"
-                style={{ width: `${Math.max(8, Math.min(92, metrics.thuongTruPct))}%` }}
-                title={`Thường trú: ${formatVNNumber(metrics.thuongTruCount)} người`}
-              />
-              <div
-                className="bg-amber-500 h-full flex-1 transition-all"
-                title={`Tạm trú: ${formatVNNumber(metrics.tamTruCount)} người`}
-              />
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-gov-serif text-2xl font-black text-[#111827] tabular-nums">
+                {formatVNNumber(metrics.popMetrics.officialPopulation)}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FAF8F3] border border-[#D8DCE3] text-[11px] font-bold text-[#0B3B70] tabular-nums">
+                {metrics.malePctLabel}% Nam
+              </span>
             </div>
-          </div>
+            <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between text-[11px] text-[#4B5563] tabular-nums">
+              <span>Thường trú: <strong className="text-[#111827]">{formatVNNumber(metrics.thuongTruCount)}</strong></span>
+              <span>Tạm trú: <strong className="text-[#111827]">{formatVNNumber(metrics.tamTruCount)}</strong></span>
+            </div>
+          </button>
 
-          {/* 2 Thẻ đối xứng: Hộ Thường Trú vs Hộ Tạm Trú (Tối giản, nền sáng dịu mắt) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Hộ Thường trú */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => navigateHouseholdsWithFilter("type=thuong_tru")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  navigateHouseholdsWithFilter("type=thuong_tru");
-                }
-              }}
-              className="p-3.5 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white hover:border-slate-300 transition-all cursor-pointer flex flex-col justify-between gap-2.5 group"
-            >
-              <div className="space-y-1.5">
+          {/* KPI 2: Tổng Hộ Quản lý */}
+          <button
+            type="button"
+            onClick={() => navigateToTab("households")}
+            className="gov-dash-kpi border-l-[3px] border-l-[#0B3B70] p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Tổng Hộ Quản lý
+              </span>
+              <span className="w-7 h-7 rounded-[4px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] flex items-center justify-center shrink-0">
+                <Home size={15} aria-hidden="true" />
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-gov-serif text-2xl font-black text-[#111827] tabular-nums">
+                {formatVNNumber(metrics.totalManagedHouseholdsCount)}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FAF8F3] border border-[#D8DCE3] text-[11px] font-bold text-[#374151]">
+                hộ cư trú
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between text-[11px] text-[#4B5563] tabular-nums">
+              <span>CT01: <strong className="text-[#111827]">{formatVNNumber(metrics.permanentHouseholdsCount)}</strong></span>
+              <span>Tạm trú: <strong className="text-[#111827]">{formatVNNumber(metrics.temporaryHouseholdsCount)}</strong></span>
+            </div>
+          </button>
+
+          {/* KPI 3: Kinh tế & Nhà trọ */}
+          <button
+            type="button"
+            onClick={() => navigateToTab("businesses")}
+            className="gov-dash-kpi border-l-[3px] border-l-[#C8921F] p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Kinh tế &amp; Lưu trú
+              </span>
+              <span className="w-7 h-7 rounded-[4px] bg-[#FEF9E7] text-[#92400E] border border-[#E6C875] flex items-center justify-center shrink-0">
+                <Building2 size={15} aria-hidden="true" />
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-gov-serif text-2xl font-black text-[#111827] tabular-nums">
+                {formatVNNumber(metrics.enterprisesCount + metrics.establishmentsCount)}
+              </span>
+              <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FEF9E7] border border-[#E6C875] text-[11px] font-bold text-[#92400E] tabular-nums">
+                {formatVNNumber(metrics.hostelsCount)} nhà trọ
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between text-[11px] text-[#4B5563] tabular-nums">
+              <span>{formatVNNumber(metrics.enterprisesCount)} DN &bull; {formatVNNumber(metrics.establishmentsCount)} HKD</span>
+              <span>{formatVNNumber(metrics.roomsCount)} phòng</span>
+            </div>
+          </button>
+
+          {/* KPI 4: Tác nghiệp & Cảnh báo */}
+          <button
+            type="button"
+            onClick={() => navigateToTab(metrics.pendingReportsCount > 0 ? "reports" : "tasks")}
+            className="gov-dash-kpi border-l-[3px] border-l-[#9E1B1E] p-4 text-left flex flex-col justify-between gap-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#4B5563]">
+                Tác nghiệp Cần xử lý
+              </span>
+              <span className="w-7 h-7 rounded-[4px] bg-[#FEF2F2] text-[#9E1B1E] border border-[#FECACA] flex items-center justify-center shrink-0">
+                <ShieldAlert size={15} aria-hidden="true" />
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-gov-serif text-2xl font-black text-[#9E1B1E] tabular-nums">
+                {metrics.pendingReportsCount + metrics.openTasksCount}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-[3px] text-[11px] font-bold tabular-nums border ${
+                  metrics.urgentTasksCount + metrics.urgentReportsCount > 0
+                    ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                    : "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                }`}
+              >
+                {metrics.urgentTasksCount + metrics.urgentReportsCount > 0
+                  ? `${metrics.urgentTasksCount + metrics.urgentReportsCount} khẩn / cao`
+                  : "Trong hạn SLA"}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[#E5E7EB] flex items-center justify-between text-[11px] text-[#4B5563] tabular-nums">
+              <span>1022 mở: <strong className="text-[#111827]">{metrics.pendingReportsCount}</strong></span>
+              <span>Nhiệm vụ mở: <strong className="text-[#111827]">{metrics.openTasksCount}</strong></span>
+            </div>
+          </button>
+        </section>
+
+        {/* TẦNG 2 (7/5): BIỂU ĐỒ DÂN CƯ – HỘ TỊCH (DONUT + BAR ĐỘ TUỔI + CT01/CT08) & TRUNG TÂM CẢNH BÁO SLA */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          {/* 7 CỘT TRÁI: Cơ cấu Cư trú, Độ tuổi & 2 Trụ cột Hộ tịch */}
+          <section
+            aria-labelledby="residency-command-heading"
+            className="xl:col-span-7 gov-dash-card-navy p-4 sm:p-5 flex flex-col justify-between gap-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5">
+              <div>
+                <h2
+                  id="residency-command-heading"
+                  className="font-gov-serif text-[15px] font-black uppercase text-[#0B3B70]"
+                >
+                  Cơ cấu Hộ tịch &amp; Nhân khẩu Khu phố 3
+                </h2>
+                <p className="text-xs text-[#4B5563] mt-0.5">
+                  Biểu đồ phân bổ cư trú, nhóm độ tuổi chính sách và quy mô Sổ hộ khẩu CT01 / CT08
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateToTab("households")}
+                className="text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>Quản lý Sổ Hộ tịch</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Biểu đồ 1: Donut Cơ cấu Cư trú + Bảng A11y + Bar ngang Cơ cấu Độ tuổi */}
+            <ResidencyAndAgeCharts
+              totalDigitized={metrics.totalRes}
+              thuongTruCount={metrics.thuongTruCount}
+              tamTruCount={metrics.tamTruCount}
+              tamVangCount={metrics.tamVangCount}
+              foreignCount={metrics.foreignCount}
+              childrenCount={metrics.childrenCount}
+              workingAgeCount={metrics.workingAgeCount}
+              elderlyCount={metrics.elderlyCount}
+              welfareCount={welfareCount}
+              onFilterResidents={(q) => navigateResidentsWithFilter(q || "")}
+              onOpenWelfare={() => navigateToTab("welfare")}
+            />
+
+            {/* 2 Thẻ đối xứng Sổ Hộ Thường trú (CT01) & Hộ Tạm trú (CT08) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => navigateHouseholdsWithFilter("type=thuong_tru")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    navigateHouseholdsWithFilter("type=thuong_tru");
+                  }
+                }}
+                className="p-3.5 rounded-[6px] border border-[#D8DCE3] border-l-[3px] border-l-[#0B3B70] bg-[#FAF8F3] hover:bg-white transition-colors cursor-pointer flex flex-col justify-between gap-2 group"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-600">
-                    Sổ hộ thường trú
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200/80 text-[10px] font-mono font-semibold">
+                  <span className="text-xs font-bold text-[#111827]">Sổ hộ thường trú</span>
+                  <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] text-[10px] font-bold">
                     CT01
                   </span>
                 </div>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-xl font-bold text-slate-900 tabular-nums">
-                    {formatVNNumber(metrics.permanentHouseholdsCount)}
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-gov-serif text-xl font-black text-[#0B3B70] tabular-nums">
+                    {formatVNNumber(metrics.permanentHouseholdsCount)}{" "}
+                    <span className="font-sans text-xs font-medium text-[#4B5563]">hộ</span>
                   </span>
-                  <span className="text-xs text-slate-500">hộ gia đình</span>
+                  <span className="text-[11px] text-[#4B5563] tabular-nums">
+                    BQ {metrics.popMetrics.avgPerDigitizedHouseholdLabel} người/hộ
+                  </span>
                 </div>
-                <div className="space-y-1 text-xs text-slate-600 pt-1.5 border-t border-slate-200/60">
-                  <div className="flex justify-between">
-                    <span>Nhân khẩu thường trú</span>
-                    <strong className="font-mono text-slate-900">{formatVNNumber(metrics.thuongTruCount)}</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Bình quân quy mô</span>
-                    <strong className="font-mono text-slate-900">{metrics.popMetrics.avgPerDigitizedHouseholdLabel} người/hộ</strong>
-                  </div>
-                </div>
+                <span className="text-xs font-bold text-[#0B3B70] group-hover:text-[#9E1B1E] inline-flex items-center gap-1">
+                  <span>Danh sách hộ thường trú</span>
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </span>
               </div>
-              <span className="text-xs font-semibold text-emerald-700 group-hover:underline inline-flex items-center gap-1">
-                <span>Danh sách hộ thường trú</span>
-                <ArrowUpRight size={12} />
-              </span>
-            </div>
 
-            {/* Hộ Tạm trú */}
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => navigateHouseholdsWithFilter("type=tam_tru")}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  navigateHouseholdsWithFilter("type=tam_tru");
-                }
-              }}
-              className="p-3.5 rounded-xl border border-slate-200/90 bg-slate-50/60 hover:bg-white hover:border-slate-300 transition-all cursor-pointer flex flex-col justify-between gap-2.5 group"
-            >
-              <div className="space-y-1.5">
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => navigateHouseholdsWithFilter("type=tam_tru")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    navigateHouseholdsWithFilter("type=tam_tru");
+                  }
+                }}
+                className="p-3.5 rounded-[6px] border border-[#D8DCE3] border-l-[3px] border-l-[#C8921F] bg-[#FAF8F3] hover:bg-white transition-colors cursor-pointer flex flex-col justify-between gap-2 group"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-600">
-                    Hộ tạm trú &amp; lưu trú
-                  </span>
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 text-[10px] font-mono font-semibold">
+                  <span className="text-xs font-bold text-[#111827]">Hộ tạm trú &amp; lưu trú</span>
+                  <span className="px-1.5 py-0.5 rounded-[3px] bg-[#FEF9E7] text-[#92400E] border border-[#E6C875] text-[10px] font-bold">
                     CT08
                   </span>
                 </div>
-                <div className="flex items-baseline gap-1.5">
-                  <span className="text-xl font-bold text-slate-900 tabular-nums">
-                    {formatVNNumber(metrics.temporaryHouseholdsCount)}
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-gov-serif text-xl font-black text-[#92400E] tabular-nums">
+                    {formatVNNumber(metrics.temporaryHouseholdsCount)}{" "}
+                    <span className="font-sans text-xs font-medium text-[#4B5563]">hộ</span>
                   </span>
-                  <span className="text-xs text-slate-500">hộ / điểm lưu trú</span>
-                </div>
-                <div className="space-y-1 text-xs text-slate-600 pt-1.5 border-t border-slate-200/60">
-                  <div className="flex justify-between">
-                    <span>Thuê độc lập / Cụm trọ</span>
-                    <strong className="font-mono text-slate-900">
-                      {formatVNNumber(metrics.independentTempHouseholdsCount)} / {formatVNNumber(metrics.hostelTempHouseholdsCount)}
-                    </strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Nhân khẩu tạm trú</span>
-                    <strong className="font-mono text-slate-900">{formatVNNumber(metrics.tamTruCount)}</strong>
-                  </div>
-                </div>
-              </div>
-              <span className="text-xs font-semibold text-emerald-700 group-hover:underline inline-flex items-center gap-1">
-                <span>Danh sách hộ tạm trú</span>
-                <ArrowUpRight size={12} />
-              </span>
-            </div>
-          </div>
-
-          {/* Dải Cơ cấu Độ tuổi & Nhóm đặc thù (Trung tính, không tô màu sặc sỡ) */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-0.5">
-            <button
-              type="button"
-              onClick={() => navigateToTab("residents")}
-              className="p-2.5 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-slate-200/70 text-left transition-colors cursor-pointer"
-            >
-              <span className="text-[11px] text-slate-500 block">Trẻ em (&lt;14t)</span>
-              <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                {formatVNNumber(metrics.childrenCount)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToTab("residents")}
-              className="p-2.5 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-slate-200/70 text-left transition-colors cursor-pointer"
-            >
-              <span className="text-[11px] text-slate-500 block">Lao động (14–59t)</span>
-              <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                {formatVNNumber(metrics.workingAgeCount)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateResidentsWithFilter("age=elderly")}
-              className="p-2.5 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-slate-200/70 text-left transition-colors cursor-pointer"
-              title="Lọc danh sách Người cao tuổi từ 60 tuổi trở lên"
-            >
-              <span className="text-[11px] text-slate-500 block">Cao tuổi (≥60t)</span>
-              <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                {formatVNNumber(metrics.elderlyCount)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToTab("residents")}
-              className="p-2.5 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-slate-200/70 text-left transition-colors cursor-pointer"
-              title="Nhân khẩu thường trú tạm vắng"
-            >
-              <span className="text-[11px] text-slate-500 block">Tạm vắng</span>
-              <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                {formatVNNumber(metrics.tamVangCount)}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToTab("welfare")}
-              className="p-2.5 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-slate-200/70 text-left transition-colors cursor-pointer"
-              title="Mở hồ sơ An sinh xã hội & Chính sách"
-            >
-              <span className="text-[11px] text-slate-500 block">Hồ sơ An sinh</span>
-              <span className="text-sm font-bold text-slate-900 font-mono tabular-nums">
-                {formatVNNumber(welfareCount)}
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* Cột Phải (5 cols): Trung tâm Cảnh báo Nghiệp vụ & SLA (Real-time Operational Alert Center) */}
-        <section
-          aria-labelledby="priority-alerts-heading"
-          data-testid="smart-sla-alert-center"
-          className="xl:col-span-5 bg-white rounded-2xl border border-slate-200/90 p-5 flex flex-col justify-between gap-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <ShieldAlert size={17} className="text-rose-600 shrink-0" />
-              <h2 id="priority-alerts-heading" className="text-sm sm:text-base font-bold text-slate-900 truncate">
-                Trung tâm Cảnh báo Nghiệp vụ &amp; SLA
-              </h2>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {operationalAlerts.totalCriticalCount > 0 ? (
-                <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold tabular-nums">
-                  {formatVNNumber(operationalAlerts.totalCriticalCount)} khẩn cấp
-                </span>
-              ) : (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1">
-                  <CheckCircle2 size={11} /> Ổn định SLA
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden bg-white">
-            {/* 1. Tạm trú đã quá hạn & Khẩn <= 15 ngày */}
-            <button
-              type="button"
-              onClick={() => navigateToTargetPath("/dashboard/residents?expiry=expired", "residents")}
-              className="w-full px-3.5 py-2.5 hover:bg-rose-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-700 border border-rose-200/80 flex items-center justify-center shrink-0">
-                  <AlertCircle size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    Tạm trú quá hạn: <span className="text-rose-700">{formatVNNumber(operationalAlerts.expiredTempCount)} người</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Phối hợp CSKV &amp; chủ trọ xác minh cư trú thực tế
-                  </p>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigateToTargetPath("/dashboard/residents?expiry=urgent15", "residents")}
-              className="w-full px-3.5 py-2.5 hover:bg-amber-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center shrink-0">
-                  <AlertTriangle size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    Sắp hết hạn ≤ 15 ngày: <span className="text-amber-700">{formatVNNumber(operationalAlerts.urgent15TempCount)} người</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Tổng ≤30 ngày: {formatVNNumber(operationalAlerts.expiring30TempCount)} người ({formatVNNumber(metrics.alertTempHouseholdsCount)} hộ)
-                  </p>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* 2. Phản ánh 1022 quá hạn SLA (>48h chưa xử lý / >7 ngày chưa đóng) */}
-            <button
-              type="button"
-              onClick={() => navigateToTargetPath("/dashboard/reports?sla=overdue", "reports")}
-              className="w-full px-3.5 py-2.5 hover:bg-rose-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
-                  operationalAlerts.overdueReportsCount > 0
-                    ? "bg-rose-50 text-rose-700 border-rose-200/80"
-                    : "bg-slate-50 text-slate-600 border-slate-200/80"
-                }`}>
-                  <MessageSquare size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    Phản ánh 1022 quá hạn SLA:{" "}
-                    <span className={operationalAlerts.overdueReportsCount > 0 ? "text-rose-700" : "text-emerald-700"}>
-                      {operationalAlerts.overdueReportsCount} hồ sơ
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    &gt;48h chưa xử lý: {operationalAlerts.unacceptedOver48hReportsCount} • &gt;7 ngày chưa đóng: {operationalAlerts.unresolvedOver7dReportsCount}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* 3. Nhiệm vụ quá hạn deadline & Lịch công tác 24h tới */}
-            <button
-              type="button"
-              onClick={() =>
-                navigateToTargetPath(
-                  operationalAlerts.overdueTasksCount > 0
-                    ? "/dashboard/tasks?filter=overdue"
-                    : "/dashboard/tasks?subtab=schedules",
-                  "tasks"
-                )
-              }
-              className="w-full px-3.5 py-2.5 hover:bg-indigo-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
-                  operationalAlerts.overdueTasksCount > 0
-                    ? "bg-rose-50 text-rose-700 border-rose-200/80"
-                    : "bg-indigo-50 text-indigo-700 border-indigo-200/80"
-                }`}>
-                  <Calendar size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    Nhiệm vụ trễ hạn: <span className={operationalAlerts.overdueTasksCount > 0 ? "text-rose-700" : "text-slate-800"}>{operationalAlerts.overdueTasksCount}</span> • Lịch họp 24h:{" "}
-                    <span className="text-indigo-700">{operationalAlerts.upcomingSchedules24hCount}</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Theo dõi deadline tổ tự quản và lịch giao ban trong 24 giờ tới
-                  </p>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* 4. Cơ sở nhà trọ / PCCC quá hạn tái kiểm >180 ngày hoặc chưa đạt */}
-            <button
-              type="button"
-              onClick={() => navigateToTargetPath("/dashboard/businesses?tab=pccc", "businesses")}
-              className="w-full px-3.5 py-2.5 hover:bg-orange-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${
-                  operationalAlerts.pcccTotalAlertCount > 0
-                    ? "bg-orange-50 text-orange-700 border-orange-200/80"
-                    : "bg-slate-50 text-slate-600 border-slate-200/80"
-                }`}>
-                  <Flame size={15} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900">
-                    PCCC cần rà soát: <span className={operationalAlerts.pcccTotalAlertCount > 0 ? "text-orange-700" : "text-emerald-700"}>{formatVNNumber(operationalAlerts.pcccTotalAlertCount)} cơ sở</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    Chưa đạt: {operationalAlerts.pcccNotCertifiedCount} • Tái kiểm &gt;180 ngày: {operationalAlerts.pcccOverdue180dCount} ({metrics.hostelsCount} trọ)
-                  </p>
-                </div>
-              </div>
-              <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            {/* 5. Tài khoản chờ phê duyệt (nếu có) hoặc Tồn Quỹ Khu phố */}
-            {operationalAlerts.pendingAccountsCount > 0 ? (
-              <button
-                type="button"
-                onClick={() => navigateToTargetPath("/dashboard/settings?subtab=approvals", "settings")}
-                className="w-full px-3.5 py-2.5 hover:bg-amber-50/40 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center justify-center shrink-0">
-                    <UserCheck size={15} />
+                  <span className="text-[11px] text-[#4B5563] tabular-nums">
+                    {formatVNNumber(metrics.independentTempHouseholdsCount)} độc lập /{" "}
+                    {formatVNNumber(metrics.hostelTempHouseholdsCount)} trọ
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900">
-                      Tài khoản chờ phê duyệt: <span className="text-amber-700">{operationalAlerts.pendingAccountsCount} yêu cầu</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      Duyệt tài khoản cán bộ / cư dân mới • Tồn Quỹ: {formatVNNumber(metrics.netFundBalance)}đ
-                    </p>
-                  </div>
                 </div>
-                <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigateToTab("finance")}
-                className="w-full px-3.5 py-2.5 hover:bg-slate-50 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-emerald-50/80 text-emerald-700 border border-emerald-200/70 flex items-center justify-center shrink-0">
-                    <Coins size={15} />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900">
-                      Tồn Quỹ Khu phố: {formatVNNumber(metrics.netFundBalance)}đ
-                    </div>
-                    <p className="text-[11px] text-slate-500 truncate">
-                      Thu {formatVNNumber(metrics.totalFundCollected)}đ • Chi {formatVNNumber(metrics.totalFundSpent)}đ
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight size={15} className="text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
-              </button>
-            )}
-          </div>
-        </section>
-      </div>
-
-      {/* TẦNG 3: NHIỆM VỤ TRỌNG TÂM KHU PHỐ 3 & PHẢN ÁNH 1022 CHỜ XỬ LÝ */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Cột 1: Lịch Công tác & Nhiệm vụ Trọng tâm — Chỉ hiển thị nhiệm vụ của Khu phố 3 */}
-        <section
-          aria-labelledby="today-schedule-heading"
-          className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-3.5"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <CheckSquare size={18} className="text-indigo-700 shrink-0" />
-              <div>
-                <h2 id="today-schedule-heading" className="text-base font-bold text-slate-900">
-                  Lịch Công tác &amp; Nhiệm vụ Trọng tâm
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Đang triển khai {metrics.openTasksCount} nhiệm vụ của Khu phố 3 ({metrics.urgentTasksCount} việc ưu tiên cao / khẩn)
-                </p>
+                <span className="text-xs font-bold text-[#0B3B70] group-hover:text-[#9E1B1E] inline-flex items-center gap-1">
+                  <span>Danh sách hộ tạm trú</span>
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </span>
               </div>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setActiveTab("tasks");
-                navigate("/dashboard/tasks");
-              }}
-            >
-              Mở Nhiệm vụ KP3 →
-            </Button>
-          </div>
+          </section>
 
-          <div className="space-y-2.5 flex-1">
-            {metrics.openTasks.length > 0 ? (
-              metrics.openTasks.slice(0, 4).map((t) => {
-                const formattedDeadline =
-                  t.deadline && /^\d{4}-\d{2}-\d{2}$/.test(t.deadline)
-                    ? t.deadline.split("-").reverse().join("/")
-                    : t.deadline || "Chưa đặt hạn";
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => navigate(getTaskDetailPath(t.id))}
-                    className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-indigo-400 hover:bg-indigo-50/25 transition-colors flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div className="min-w-0 space-y-1 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span
-                          className={`px-2 py-0.5 rounded border font-bold ${
-                            t.priority === "Khẩn cấp"
-                              ? "bg-rose-50 text-rose-800 border-rose-200"
-                              : t.priority === "Cao"
-                              ? "bg-amber-50 text-amber-900 border-amber-200"
-                              : "bg-slate-100 text-slate-700 border-slate-200"
-                          }`}
-                        >
-                          {t.priority}
-                        </span>
-                        {t.unit && (
-                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 font-semibold">
-                            {t.unit}
-                          </span>
-                        )}
-                        <span className="text-slate-500 font-medium tabular-nums">
-                          Hạn: {formattedDeadline}
-                        </span>
-                      </div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-900 line-clamp-1">{t.title}</div>
-                      <div className="text-xs text-slate-600 truncate">
-                        Phụ trách KP3: <strong className="font-semibold text-slate-800">{t.assignee?.name || t.unit}</strong>
-                        {t.assignee?.role && t.assignee.role !== t.unit ? ` • ${t.assignee.role}` : ""}
-                      </div>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-full border text-xs font-semibold shrink-0 whitespace-nowrap tabular-nums ${
-                        t.status === "Chờ nghiệm thu"
-                          ? "bg-emerald-50 text-emerald-900 border-emerald-200"
-                          : t.status === "Đang thực hiện"
-                          ? "bg-indigo-50 text-indigo-800 border-indigo-200"
-                          : "bg-slate-100 text-slate-700 border-slate-200"
-                      }`}
-                    >
-                      {t.status}
-                      {t.progressPercent > 0 ? ` (${t.progressPercent}%)` : ""}
-                    </span>
-                  </button>
-                );
-              })
-            ) : (
-              <div className="py-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                Hiện tất cả đầu việc của Khu phố 3 đã hoàn thành. Bấm <strong>Mở Nhiệm vụ KP3</strong> để phân công nhiệm vụ mới cho các Chi hội &amp; Tổ tự quản.
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Cột 2: Phản ánh Hiện trường 1022 Cần giải quyết */}
-        <section
-          aria-labelledby="recent-reports-heading"
-          className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col justify-between gap-3.5"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <MessageSquare size={18} className="text-emerald-700 shrink-0" />
-              <div>
-                <h2 id="recent-reports-heading" className="text-base font-bold text-slate-900">
-                  Phản ánh Hiện trường 1022 Cần theo dõi
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Đang mở {metrics.pendingReportsCount} hồ sơ ({metrics.newReportsCount} mới tiếp nhận • {metrics.inProgressReportsCount} đang xử lý)
-                </p>
-              </div>
-            </div>
-            <Button variant="ghost" size="sm" onClick={() => navigateToTab("reports")}>
-              Xem tất cả →
-            </Button>
-          </div>
-
-          <div className="space-y-2.5 flex-1">
-            {(metrics.pendingReports.length > 0 ? metrics.pendingReports : reports).slice(0, 4).map((report) => (
-              <button
-                key={report.id}
-                type="button"
-                onClick={() => navigate(getReportDetailPath(report.id))}
-                className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-emerald-500 hover:bg-slate-50/70 transition-colors flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200 font-semibold">
-                      {report.category}
-                    </span>
-                    <span className="text-slate-500 font-mono">{report.reportedAt}</span>
-                  </div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">{report.title}</div>
-                  <div className="text-xs text-slate-600 truncate">{formatCompactKp3Address(report.location)}</div>
-                </div>
-                <span
-                  className={`px-2.5 py-1 rounded-full border text-xs font-semibold shrink-0 whitespace-nowrap ${
-                    report.status === "Đã giải quyết"
-                      ? "bg-emerald-50 text-emerald-900 border-emerald-200"
-                      : report.status === "Đang xử lý"
-                      ? "bg-amber-50 text-amber-900 border-amber-200"
-                      : "bg-blue-50 text-blue-900 border-blue-200"
-                  }`}
+          {/* 5 CỘT PHẢI: Trung tâm Cảnh báo Nghiệp vụ & SLA (Real-time Operational Alert Center) */}
+          <section
+            aria-labelledby="priority-alerts-heading"
+            data-testid="smart-sla-alert-center"
+            className="xl:col-span-5 gov-dash-card-red p-4 sm:p-5 flex flex-col justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldAlert size={17} className="text-[#9E1B1E] shrink-0" aria-hidden="true" />
+                <h2
+                  id="priority-alerts-heading"
+                  className="font-gov-serif text-[15px] font-black uppercase text-[#9E1B1E] truncate"
                 >
-                  {report.status}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
+                  Trung tâm Cảnh báo &amp; SLA
+                </h2>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {operationalAlerts.totalCriticalCount > 0 ? (
+                  <span className="px-2 py-0.5 rounded-[3px] bg-[#FEF2F2] border border-[#FECACA] text-[#9E1B1E] text-[11px] font-bold tabular-nums">
+                    {formatVNNumber(operationalAlerts.totalCriticalCount)} cảnh báo khẩn
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-[3px] bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-[11px] font-bold inline-flex items-center gap-1">
+                    <CheckCircle2 size={11} aria-hidden="true" /> Ổn định SLA
+                  </span>
+                )}
+              </div>
+            </div>
 
-      {/* TẦNG 4: TRA CỨU NHANH HỘ THƯỜNG TRÚ & HỘ TẠM TRÚ (GỌN 1 THANH, CHỈ BUNG KHI TRA CỨU) */}
-      <section aria-labelledby="officer-hk-lookup" className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="officer-hk-lookup" className="text-sm sm:text-base font-bold text-slate-900">
-            Tra cứu Hộ Thường trú, Hộ Tạm trú &amp; Nhân khẩu
-          </h2>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {samplePermHousehold && (
+            <div className="divide-y divide-[#E5E7EB] border border-[#D8DCE3] rounded-[6px] overflow-hidden bg-white flex-1">
+              {/* 1. Tạm trú quá hạn */}
               <button
                 type="button"
-                onClick={() => {
-                  setHouseholdSearchQuery(samplePermHousehold.code);
-                  handleSearchHousehold(samplePermHousehold.code);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-mono font-semibold cursor-pointer transition-colors"
+                onClick={() => navigateToTargetPath("/dashboard/residents?expiry=expired", "residents")}
+                className="w-full px-3.5 py-2.5 hover:bg-[#FEF2F2]/60 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
               >
-                Mẫu TT: {samplePermHousehold.code}
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-[4px] bg-[#FEF2F2] text-[#9E1B1E] border border-[#FECACA] flex items-center justify-center shrink-0">
+                    <AlertCircle size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#111827]">
+                      Tạm trú quá hạn:{" "}
+                      <span className="text-[#9E1B1E] tabular-nums">
+                        {formatVNNumber(operationalAlerts.expiredTempCount)} người
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] truncate">
+                      Phối hợp CSKV &amp; chủ trọ xác minh cư trú thực tế
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
               </button>
-            )}
-            {sampleTempHousehold && (
+
+              {/* 2. Sắp hết hạn <= 15 ngày */}
               <button
                 type="button"
-                onClick={() => {
-                  setHouseholdSearchQuery(sampleTempHousehold.code);
-                  handleSearchHousehold(sampleTempHousehold.code);
-                }}
-                className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950 text-xs font-mono font-semibold cursor-pointer transition-colors"
+                onClick={() => navigateToTargetPath("/dashboard/residents?expiry=urgent15", "residents")}
+                className="w-full px-3.5 py-2.5 hover:bg-[#FEF9E7]/80 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
               >
-                Mẫu Tạm trú: {sampleTempHousehold.code}
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-8 h-8 rounded-[4px] bg-[#FEF9E7] text-[#92400E] border border-[#E6C875] flex items-center justify-center shrink-0">
+                    <AlertTriangle size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#111827]">
+                      Sắp hết hạn ≤ 15 ngày:{" "}
+                      <span className="text-[#B45309] tabular-nums">
+                        {formatVNNumber(operationalAlerts.urgent15TempCount)} người
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] truncate tabular-nums">
+                      Tổng ≤30 ngày: {formatVNNumber(operationalAlerts.expiring30TempCount)} người (
+                      {formatVNNumber(metrics.alertTempHouseholdsCount)} hộ)
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
               </button>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={showSensitivePii ? <EyeOff size={14} /> : <Eye size={14} />}
-              onClick={() => setShowSensitivePii((s) => !s)}
-            >
-              {showSensitivePii ? "Che CCCD" : "Hiện CCCD"}
-            </Button>
-          </div>
-        </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSearchHousehold(householdSearchQuery);
-          }}
-          className="flex flex-col sm:flex-row gap-2.5"
-        >
-          <div className="relative flex-1">
-            <label htmlFor="dashboard-household-search-input" className="sr-only">
-              Nhập mã hộ thường trú, mã hộ tạm trú, tên chủ hộ hoặc CCCD
-            </label>
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
-            <input
-              id="dashboard-household-search-input"
-              name="householdSearchQuery"
-              type="search"
-              placeholder="Gõ Mã hộ (25975-... / TT-0001), Họ tên chủ hộ hoặc số CCCD..."
-              value={householdSearchQuery}
-              onChange={(e) => setHouseholdSearchQuery(e.target.value)}
-              className="w-full h-10 pl-10 pr-4 bg-slate-50/70 focus:bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
-            />
-          </div>
-          <Button type="submit" variant="emerald" size="form" leftIcon={<Search size={15} />}>
-            Tra cứu hộ
-          </Button>
-          {searchedHousehold && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="form"
-              leftIcon={<X size={15} />}
-              onClick={() => {
-                setSearchedHousehold(null);
-                setHouseholdSearchQuery("");
-                setSearchFeedback("");
-              }}
-            >
-              Đóng
-            </Button>
-          )}
-        </form>
-
-        {searchFeedback && (
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-950 flex items-center gap-2">
-            <HelpCircle size={15} className="shrink-0 text-amber-700" />
-            <span>{searchFeedback}</span>
-          </div>
-        )}
-
-        {searchedHousehold && (
-          <div className="space-y-3 pt-1">
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
+              {/* 3. Phản ánh 1022 quá hạn SLA */}
+              <button
+                type="button"
+                onClick={() => navigateToTargetPath("/dashboard/reports?sla=overdue", "reports")}
+                className="w-full px-3.5 py-2.5 hover:bg-[#FEF2F2]/50 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
                   <span
-                    className={`px-2 py-0.5 rounded text-xs font-bold border ${
-                      searchedHousehold.type === "Tạm trú"
-                        ? "bg-amber-100 text-amber-950 border-amber-300"
-                        : "bg-emerald-100 text-emerald-900 border-emerald-200"
+                    className={`w-8 h-8 rounded-[4px] border flex items-center justify-center shrink-0 ${
+                      operationalAlerts.overdueReportsCount > 0
+                        ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                        : "bg-[#FAF8F3] text-[#4B5563] border-[#D8DCE3]"
                     }`}
                   >
-                    {searchedHousehold.type === "Tạm trú" ? "Hồ sơ Hộ Tạm trú" : "Sổ Hộ khẩu Thường trú"}
+                    <MessageSquare size={15} aria-hidden="true" />
                   </span>
-                  <span className="text-xs font-mono font-bold text-slate-700">{searchedHousehold.code}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#111827]">
+                      Phản ánh 1022 quá hạn SLA:{" "}
+                      <span
+                        className={`tabular-nums ${
+                          operationalAlerts.overdueReportsCount > 0 ? "text-[#9E1B1E]" : "text-[#15803D]"
+                        }`}
+                      >
+                        {operationalAlerts.overdueReportsCount} hồ sơ
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] truncate tabular-nums">
+                      &gt;48h chưa xử lý: {operationalAlerts.unacceptedOver48hReportsCount} &bull; &gt;7 ngày chưa đóng:{" "}
+                      {operationalAlerts.unresolvedOver7dReportsCount}
+                    </p>
+                  </div>
                 </div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {searchedHousehold.type === "Tạm trú" ? "Đứng tên tạm trú" : "Chủ hộ"}: {searchedHousehold.ownerName}
-                </h3>
-                <p className="text-xs text-slate-700">{searchedHousehold.address}</p>
-              </div>
-              <div className="flex flex-col items-start sm:items-end justify-between gap-2 text-xs shrink-0">
-                <span className="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-slate-800 font-semibold">
-                  {searchedMembers.length} nhân khẩu
-                </span>
+                <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
+              </button>
+
+              {/* 4. Nhiệm vụ trễ hạn & Lịch họp 24h */}
+              <button
+                type="button"
+                onClick={() =>
+                  navigateToTargetPath(
+                    operationalAlerts.overdueTasksCount > 0
+                      ? "/dashboard/tasks?filter=overdue"
+                      : "/dashboard/tasks?subtab=schedules",
+                    "tasks"
+                  )
+                }
+                className="w-full px-3.5 py-2.5 hover:bg-[#EFF6FF]/60 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-[4px] border flex items-center justify-center shrink-0 ${
+                      operationalAlerts.overdueTasksCount > 0
+                        ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                        : "bg-[#EFF6FF] text-[#0B3B70] border-[#BFDBFE]"
+                    }`}
+                  >
+                    <Calendar size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#111827] tabular-nums">
+                      Nhiệm vụ trễ hạn:{" "}
+                      <span className={operationalAlerts.overdueTasksCount > 0 ? "text-[#9E1B1E]" : "text-[#111827]"}>
+                        {operationalAlerts.overdueTasksCount}
+                      </span>{" "}
+                      &bull; Lịch họp 24h:{" "}
+                      <span className="text-[#0B3B70]">{operationalAlerts.upcomingSchedules24hCount}</span>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] truncate">
+                      Theo dõi hạn chót tổ tự quản &amp; lịch giao ban 24 giờ tới
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
+              </button>
+
+              {/* 5. PCCC cần rà soát */}
+              <button
+                type="button"
+                onClick={() => navigateToTargetPath("/dashboard/businesses?tab=pccc", "businesses")}
+                className="w-full px-3.5 py-2.5 hover:bg-[#FEF9E7]/80 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`w-8 h-8 rounded-[4px] border flex items-center justify-center shrink-0 ${
+                      operationalAlerts.pcccTotalAlertCount > 0
+                        ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                        : "bg-[#FAF8F3] text-[#4B5563] border-[#D8DCE3]"
+                    }`}
+                  >
+                    <Flame size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#111827]">
+                      PCCC cần rà soát:{" "}
+                      <span
+                        className={`tabular-nums ${
+                          operationalAlerts.pcccTotalAlertCount > 0 ? "text-[#9E1B1E]" : "text-[#15803D]"
+                        }`}
+                      >
+                        {formatVNNumber(operationalAlerts.pcccTotalAlertCount)} cơ sở
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#4B5563] truncate tabular-nums">
+                      Chưa đạt: {operationalAlerts.pcccNotCertifiedCount} &bull; Quá hạn &gt;180 ngày:{" "}
+                      {operationalAlerts.pcccOverdue180dCount}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
+              </button>
+
+              {/* 6. Tài khoản chờ duyệt hoặc Quỹ Khu phố */}
+              {operationalAlerts.pendingAccountsCount > 0 ? (
                 <button
                   type="button"
-                  onClick={() => navigate(getHouseholdDetailPath(searchedHousehold.id))}
-                  className="font-bold text-emerald-800 hover:underline cursor-pointer"
+                  onClick={() => navigateToTargetPath("/dashboard/settings?subtab=approvals", "settings")}
+                  className="w-full px-3.5 py-2.5 hover:bg-[#FEF9E7]/80 transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
                 >
-                  Mở chi tiết trong Quản lý Hộ khẩu →
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-[4px] bg-[#FEF9E7] text-[#92400E] border border-[#E6C875] flex items-center justify-center shrink-0">
+                      <UserCheck size={15} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#111827]">
+                        Tài khoản chờ phê duyệt:{" "}
+                        <span className="text-[#B45309] tabular-nums">
+                          {operationalAlerts.pendingAccountsCount} yêu cầu
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#4B5563] truncate tabular-nums">
+                        Duyệt tài khoản cán bộ / cư dân &bull; Tồn Quỹ: {formatVNNumber(metrics.netFundBalance)}đ
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
                 </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab("finance")}
+                  className="w-full px-3.5 py-2.5 hover:bg-[#FAF8F3] transition-colors text-left flex items-center justify-between gap-3 cursor-pointer group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-[4px] bg-[#ECFDF5] text-[#15803D] border border-[#A7F3D0] flex items-center justify-center shrink-0">
+                      <Coins size={15} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#111827] tabular-nums">
+                        Tồn Quỹ Khu phố: {formatVNNumber(metrics.netFundBalance)}đ
+                      </div>
+                      <p className="text-[11px] text-[#4B5563] truncate tabular-nums">
+                        Thu {formatVNNumber(metrics.totalFundCollected)}đ &bull; Chi {formatVNNumber(metrics.totalFundSpent)}đ
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight size={15} className="text-[#4B5563] shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* TẦNG 3: HỆ THỐNG BIỂU ĐỒ PHÂN TÍCH ĐIỀU HÀNH (100% DỮ LIỆU THẬT, WCAG AAA BAR + TOOLTIP) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Reports1022BreakdownChart
+            reports={reports}
+            overdueReportsCount={operationalAlerts.overdueReportsCount}
+            onOpenReports={() => navigateToTab("reports")}
+          />
+          <EconomyAndPcccChart
+            enterprisesCount={metrics.enterprisesCount}
+            establishmentsCount={metrics.establishmentsCount}
+            hostelsCount={metrics.hostelsCount}
+            roomsCount={metrics.roomsCount}
+            pcccTotalAlertCount={operationalAlerts.pcccTotalAlertCount}
+            pcccNotCertifiedCount={operationalAlerts.pcccNotCertifiedCount}
+            pcccOverdue180dCount={operationalAlerts.pcccOverdue180dCount}
+            onOpenPccc={() => navigateToTargetPath("/dashboard/businesses?tab=pccc", "businesses")}
+          />
+        </div>
+
+        <TasksAndFinanceCharts
+          tasks={tasks}
+          overdueTasksCount={operationalAlerts.overdueTasksCount}
+          totalFundCollected={metrics.totalFundCollected}
+          totalFundSpent={metrics.totalFundSpent}
+          netFundBalance={metrics.netFundBalance}
+          onOpenTasks={() => {
+            setActiveTab("tasks");
+            navigate("/dashboard/tasks");
+          }}
+          onOpenFinance={() => navigateToTab("finance")}
+        />
+
+        {/* TẦNG 4: NHIỆM VỤ TRỌNG TÂM KHU PHỐ 3 & PHẢN ÁNH 1022 CẦN XỬ LÝ */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Cột 1: Lịch Công tác & Nhiệm vụ Trọng tâm KP3 */}
+          <section
+            aria-labelledby="today-schedule-heading"
+            className="gov-dash-card-navy p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5">
+              <div>
+                <h2
+                  id="today-schedule-heading"
+                  className="font-gov-serif text-[15px] font-black uppercase text-[#0B3B70] inline-flex items-center gap-2"
+                >
+                  <CheckSquare size={16} aria-hidden="true" />
+                  <span>Nhiệm vụ Trọng tâm KP3</span>
+                </h2>
+                <p className="text-xs text-[#4B5563] mt-0.5 tabular-nums">
+                  Đang mở {metrics.openTasksCount} đầu việc ({metrics.urgentTasksCount} ưu tiên cao / khẩn)
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("tasks");
+                  navigate("/dashboard/tasks");
+                }}
+                className="text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>Mở Nhiệm vụ</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
             </div>
 
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold uppercase tracking-wider">
-                      <th className="py-2.5 px-4">Họ và tên</th>
-                      <th className="py-2.5 px-4">Quan hệ</th>
-                      <th className="py-2.5 px-4">Ngày sinh</th>
-                      <th className="py-2.5 px-4">Số CCCD</th>
-                      <th className="py-2.5 px-4">Tình trạng / Hạn TT</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 bg-white">
-                    {searchedMembers.map((member, idx) => {
-                      const isDirectResident = !String(member.id || "").startsWith("M-");
-                      const matchedRes = isDirectResident
-                        ? member
-                        : residents.find(
-                            (r) =>
-                              (member.cccd && r.cccd === member.cccd) ||
-                              (r.fullName === member.fullName && r.householdId === searchedHousehold.code)
-                          );
-                      return (
-                        <tr
-                          key={member.id || idx}
-                          onClick={matchedRes ? () => navigate(getResidentDetailPath(matchedRes.id)) : undefined}
-                          className={`hover:bg-emerald-50/40 transition-colors ${matchedRes ? "cursor-pointer group" : ""}`}
-                        >
-                          <td className="py-2.5 px-4 font-bold text-slate-900 group-hover:text-emerald-800">
-                            {member.fullName}
-                          </td>
-                          <td className="py-2.5 px-4 font-semibold text-emerald-900">{member.relationToOwner}</td>
-                          <td className="py-2.5 px-4 text-slate-700 font-mono">{member.birthDate}</td>
-                          <td className="py-2.5 px-4 text-slate-800 font-mono">
-                            {maskCccd(member.cccd, showSensitivePii)}
-                          </td>
-                          <td className="py-2.5 px-4 text-slate-700 font-mono">
-                            {matchedRes?.temporaryExpDate
-                              ? `Hạn: ${matchedRes.temporaryExpDate}`
-                              : member.status}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            <div className="space-y-2 flex-1">
+              {metrics.openTasks.length > 0 ? (
+                metrics.openTasks.slice(0, 4).map((t) => {
+                  const formattedDeadline =
+                    t.deadline && /^\d{4}-\d{2}-\d{2}$/.test(t.deadline)
+                      ? t.deadline.split("-").reverse().join("/")
+                      : t.deadline || "Chưa đặt hạn";
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => navigate(getTaskDetailPath(t.id))}
+                      className="w-full text-left p-3 rounded-[5px] border border-[#D8DCE3] bg-[#FAF8F3]/60 hover:bg-white hover:border-[#0B3B70] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="min-w-0 space-y-1 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span
+                            className={`px-1.5 py-0.5 rounded-[3px] border font-bold ${
+                              t.priority === "Khẩn cấp"
+                                ? "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                                : t.priority === "Cao"
+                                ? "bg-[#FEF9E7] text-[#92400E] border-[#E6C875]"
+                                : "bg-white text-[#374151] border-[#D8DCE3]"
+                            }`}
+                          >
+                            {t.priority}
+                          </span>
+                          {t.unit && (
+                            <span className="px-1.5 py-0.5 rounded-[3px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE] font-semibold">
+                              {t.unit}
+                            </span>
+                          )}
+                          <span className="text-[#4B5563] font-medium tabular-nums">
+                            Hạn: {formattedDeadline}
+                          </span>
+                        </div>
+                        <div className="text-xs sm:text-[13px] font-bold text-[#111827] line-clamp-1">{t.title}</div>
+                        <div className="text-xs text-[#4B5563] truncate">
+                          Phụ trách: <strong className="font-semibold text-[#111827]">{t.assignee?.name || t.unit}</strong>
+                          {t.assignee?.role && t.assignee.role !== t.unit ? ` • ${t.assignee.role}` : ""}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-bold shrink-0 whitespace-nowrap tabular-nums ${
+                          t.status === "Chờ nghiệm thu"
+                            ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                            : t.status === "Đang thực hiện"
+                            ? "bg-[#EFF6FF] text-[#0B3B70] border-[#BFDBFE]"
+                            : "bg-white text-[#374151] border-[#D8DCE3]"
+                        }`}
+                      >
+                        {t.status}
+                        {t.progressPercent > 0 ? ` (${t.progressPercent}%)` : ""}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="py-8 text-center text-xs text-[#4B5563] bg-[#FAF8F3] rounded-[6px] border border-dashed border-[#D8DCE3]">
+                  Hiện tất cả đầu việc của Khu phố 3 đã hoàn thành.
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Cột 2: Phản ánh Hiện trường 1022 Cần theo dõi */}
+          <section
+            aria-labelledby="recent-reports-heading"
+            className="gov-dash-card-red p-4 sm:p-5 flex flex-col justify-between gap-3.5"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] pb-2.5">
+              <div>
+                <h2
+                  id="recent-reports-heading"
+                  className="font-gov-serif text-[15px] font-black uppercase text-[#9E1B1E] inline-flex items-center gap-2"
+                >
+                  <MessageSquare size={16} aria-hidden="true" />
+                  <span>Phản ánh 1022 Cần theo dõi</span>
+                </h2>
+                <p className="text-xs text-[#4B5563] mt-0.5 tabular-nums">
+                  Đang mở {metrics.pendingReportsCount} hồ sơ ({metrics.newReportsCount} mới &bull; {metrics.inProgressReportsCount} đang xử lý)
+                </p>
               </div>
+              <button
+                type="button"
+                onClick={() => navigateToTab("reports")}
+                className="text-xs font-bold text-[#0B3B70] hover:text-[#9E1B1E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <span>Xem tất cả</span>
+                <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-2 flex-1">
+              {(metrics.pendingReports.length > 0 ? metrics.pendingReports : reports).slice(0, 4).map((report) => (
+                <button
+                  key={report.id}
+                  type="button"
+                  onClick={() => navigate(getReportDetailPath(report.id))}
+                  className="w-full text-left p-3 rounded-[5px] border border-[#D8DCE3] bg-[#FAF8F3]/60 hover:bg-white hover:border-[#9E1B1E] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="px-1.5 py-0.5 rounded-[3px] bg-white text-[#111827] border border-[#D8DCE3] font-bold">
+                        {report.category}
+                      </span>
+                      <span className="text-[#4B5563] tabular-nums">{report.reportedAt}</span>
+                    </div>
+                    <div className="text-xs sm:text-[13px] font-bold text-[#111827] truncate">{report.title}</div>
+                    <div className="text-xs text-[#4B5563] truncate">{formatCompactKp3Address(report.location)}</div>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                      report.status === "Đã giải quyết"
+                        ? "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]"
+                        : report.status === "Đang xử lý"
+                        ? "bg-[#FEF9E7] text-[#92400E] border-[#E6C875]"
+                        : "bg-[#FEF2F2] text-[#9E1B1E] border-[#FECACA]"
+                    }`}
+                  >
+                    {report.status}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* TẦNG 5: TRA CỨU NHANH HỘ THƯỜNG TRÚ & HỘ TẠM TRÚ (BẢO VỆ DỮ LIỆU NĐ 13/2023/NĐ-CP) */}
+        <section aria-labelledby="officer-hk-lookup" className="gov-dash-card p-4 sm:p-5 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+            <h2
+              id="officer-hk-lookup"
+              className="font-gov-serif text-[15px] font-black uppercase text-[#111827]"
+            >
+              Tra cứu Hộ Thường trú, Hộ Tạm trú &amp; Nhân khẩu
+            </h2>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {samplePermHousehold && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHouseholdSearchQuery(samplePermHousehold.code);
+                    handleSearchHousehold(samplePermHousehold.code);
+                  }}
+                  className="px-2.5 py-1 rounded-[4px] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] text-[#0B3B70] text-xs font-bold tabular-nums cursor-pointer transition-colors"
+                >
+                  Mẫu CT01: {samplePermHousehold.code}
+                </button>
+              )}
+              {sampleTempHousehold && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHouseholdSearchQuery(sampleTempHousehold.code);
+                    handleSearchHousehold(sampleTempHousehold.code);
+                  }}
+                  className="px-2.5 py-1 rounded-[4px] bg-[#FEF9E7] hover:bg-[#FEF3C7] border border-[#E6C875] text-[#92400E] text-xs font-bold tabular-nums cursor-pointer transition-colors"
+                >
+                  Mẫu CT08: {sampleTempHousehold.code}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowSensitivePii((s) => !s)}
+                className="h-8 px-2.5 rounded-[4px] border border-[#D8DCE3] bg-white hover:bg-[#FAF8F3] text-xs font-bold text-[#374151] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                {showSensitivePii ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+                <span>{showSensitivePii ? "Che CCCD" : "Hiện CCCD"}</span>
+              </button>
             </div>
           </div>
-        )}
-      </section>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSearchHousehold(householdSearchQuery);
+            }}
+            className="flex flex-col sm:flex-row gap-2.5"
+          >
+            <div className="relative flex-1">
+              <label htmlFor="dashboard-household-search-input" className="sr-only">
+                Nhập mã hộ thường trú, mã hộ tạm trú, tên chủ hộ hoặc CCCD
+              </label>
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4B5563] pointer-events-none" />
+              <input
+                id="dashboard-household-search-input"
+                name="householdSearchQuery"
+                type="search"
+                placeholder="Gõ Mã hộ (25975-... / TT-0001), Họ tên chủ hộ hoặc số CCCD..."
+                value={householdSearchQuery}
+                onChange={(e) => setHouseholdSearchQuery(e.target.value)}
+                className="w-full h-10 pl-9 pr-4 bg-[#FAF8F3]/70 focus:bg-white border border-[#C7CDD8] rounded-[5px] text-sm text-[#111827] placeholder:text-[#6B7280] focus:outline-none focus:border-[#0B3B70] focus:ring-2 focus:ring-[#0B3B70]/15"
+              />
+            </div>
+            <button
+              type="submit"
+              className="h-10 px-4 rounded-[5px] bg-[#0B3B70] hover:bg-[#072A54] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
+            >
+              <Search size={14} aria-hidden="true" />
+              <span>Tra cứu hộ</span>
+            </button>
+            {searchedHousehold && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchedHousehold(null);
+                  setHouseholdSearchQuery("");
+                  setSearchFeedback("");
+                }}
+                className="h-10 px-3.5 rounded-[5px] border border-[#D8DCE3] bg-white hover:bg-[#FAF8F3] text-xs font-bold text-[#374151] inline-flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <X size={14} aria-hidden="true" />
+                <span>Đóng</span>
+              </button>
+            )}
+          </form>
+
+          {searchFeedback && (
+            <div className="p-3 bg-[#FEF9E7] border border-[#E6C875] rounded-[5px] text-xs text-[#111827] flex items-center gap-2">
+              <HelpCircle size={15} className="shrink-0 text-[#92400E]" aria-hidden="true" />
+              <span>{searchFeedback}</span>
+            </div>
+          )}
+
+          {searchedHousehold && (
+            <div className="space-y-3 pt-1">
+              <div className="p-4 rounded-[5px] border border-[#D8DCE3] bg-[#FAF8F3] flex flex-col sm:flex-row justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`px-2 py-0.5 rounded-[3px] text-xs font-bold border ${
+                        searchedHousehold.type === "Tạm trú"
+                          ? "bg-[#FEF9E7] text-[#92400E] border-[#E6C875]"
+                          : "bg-[#EFF6FF] text-[#0B3B70] border-[#BFDBFE]"
+                      }`}
+                    >
+                      {searchedHousehold.type === "Tạm trú" ? "Hồ sơ Hộ Tạm trú" : "Sổ Hộ khẩu Thường trú"}
+                    </span>
+                    <span className="text-xs font-bold text-[#374151] tabular-nums">{searchedHousehold.code}</span>
+                  </div>
+                  <h3 className="text-base font-bold text-[#111827]">
+                    {searchedHousehold.type === "Tạm trú" ? "Đứng tên tạm trú" : "Chủ hộ"}: {searchedHousehold.ownerName}
+                  </h3>
+                  <p className="text-xs text-[#4B5563]">{searchedHousehold.address}</p>
+                </div>
+                <div className="flex flex-col items-start sm:items-end justify-between gap-2 text-xs shrink-0">
+                  <span className="px-2.5 py-1 rounded-[4px] bg-white border border-[#D8DCE3] text-[#111827] font-bold tabular-nums">
+                    {searchedMembers.length} nhân khẩu
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => navigate(getHouseholdDetailPath(searchedHousehold.id))}
+                    className="font-bold text-[#0B3B70] hover:text-[#9E1B1E] hover:underline cursor-pointer"
+                  >
+                    Mở chi tiết trong Quản lý Hộ khẩu
+                  </button>
+                </div>
+              </div>
+
+              <div className="border border-[#D8DCE3] rounded-[5px] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF8F3] text-[#374151] border-b-2 border-[#D8DCE3] font-bold uppercase text-[11px]">
+                        <th scope="col" className="py-2.5 px-4">Họ và tên</th>
+                        <th scope="col" className="py-2.5 px-4">Quan hệ</th>
+                        <th scope="col" className="py-2.5 px-4">Ngày sinh</th>
+                        <th scope="col" className="py-2.5 px-4">Số CCCD</th>
+                        <th scope="col" className="py-2.5 px-4">Tình trạng / Hạn TT</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB] bg-white">
+                      {searchedMembers.map((member, idx) => {
+                        const isDirectResident = !String(member.id || "").startsWith("M-");
+                        const matchedRes = isDirectResident
+                          ? member
+                          : residents.find(
+                              (r) =>
+                                (member.cccd && r.cccd === member.cccd) ||
+                                (r.fullName === member.fullName && r.householdId === searchedHousehold.code)
+                            );
+                        return (
+                          <tr
+                            key={member.id || idx}
+                            onClick={matchedRes ? () => navigate(getResidentDetailPath(matchedRes.id)) : undefined}
+                            className={`hover:bg-[#FAF8F3] transition-colors ${matchedRes ? "cursor-pointer group" : ""}`}
+                          >
+                            <td className="py-2.5 px-4 font-bold text-[#111827] group-hover:text-[#9E1B1E]">
+                              {member.fullName}
+                            </td>
+                            <td className="py-2.5 px-4 font-semibold text-[#0B3B70]">{member.relationToOwner}</td>
+                            <td className="py-2.5 px-4 text-[#374151] tabular-nums">{member.birthDate}</td>
+                            <td className="py-2.5 px-4 text-[#111827] tabular-nums">
+                              {maskCccd(member.cccd, showSensitivePii)}
+                            </td>
+                            <td className="py-2.5 px-4 text-[#374151] tabular-nums">
+                              {matchedRes?.temporaryExpDate
+                                ? `Hạn: ${matchedRes.temporaryExpDate}`
+                                : member.status}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Dải chứng nhận tuân thủ chuẩn Pháp lý & Dữ liệu Hành chính */}
+        <footer className="rounded-[6px] border border-[#D8DCE3] bg-[#FAF8F3] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5563]">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <ShieldCheck size={13} className="text-[#0B3B70] shrink-0" aria-hidden="true" />
+            <span>
+              Tuân thủ <strong>Nghị định 42/2022/NĐ-CP</strong>, <strong>Thông tư 22/2023/TT-BTTTT</strong> &amp; bảo vệ dữ liệu cá nhân <strong>Nghị định 13/2023/NĐ-CP</strong>.
+            </span>
+          </span>
+          <span className="tabular-nums font-semibold text-[#374151]">
+            Xuất văn bản chuẩn Nghị định 30/2020/NĐ-CP
+          </span>
+        </footer>
       </div>
 
       <PeriodicWordReportModal

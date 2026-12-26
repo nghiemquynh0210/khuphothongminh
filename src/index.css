@@ -519,4 +519,79 @@ html[data-gov-font-scale="lg"] {
   border-radius: var(--portal-radius);
 }
 
+/* ==========================================================================
+   PHƯƠNG ÁN A — STAFF EXECUTIVE GOV DASHBOARD 3-LAYER TOKENS
+   Đồng bộ với Cổng Cư dân Hành chính & chuẩn ui-ux-pro-max (Density 8/10)
+   ========================================================================== */
+:root {
+  /* Layer 1: Additional Primitive */
+  --gov-green-700: #15803D;
+  --gov-amber-700: #B45309;
+  --gov-slate-600: #475569;
+
+  /* Layer 2: Semantic Staff Dashboard Tokens */
+  --dash-canvas-bg: var(--gov-paper-50);
+  --dash-surface-card: #FFFFFF;
+  --dash-surface-subtle: var(--gov-paper-100);
+  --dash-primary: var(--gov-navy-800);
+  --dash-accent-official: var(--gov-red-700);
+  --dash-accent-gold: var(--gov-gold-500);
+  --dash-status-ok: var(--gov-green-700);
+  --dash-status-warn: var(--gov-amber-700);
+  --dash-status-danger: #B91C1C;
+  --dash-border: var(--gov-border-200);
+  --dash-ink: var(--gov-ink-900);
+  --dash-ink-muted: var(--gov-ink-500);
+
+  /* Layer 3: Component & Data Visualization Tokens */
+  --dash-radius: 6px;
+  --dash-chart-1: #0B3B70; /* Thường trú / Doanh nghiệp / Tổng Thu */
+  --dash-chart-2: #C8921F; /* Tạm trú / Nhà trọ / Đang xử lý */
+  --dash-chart-3: #15803D; /* Đã giải quyết / Hoàn thành / Tồn Quỹ */
+  --dash-chart-4: #9E1B1E; /* Quá hạn / Khẩn / Cần rà soát PCCC / Tổng Chi */
+  --dash-chart-5: #475569; /* Tạm vắng / Chưa bắt đầu / Khác */
+}
+
+.gov-dashboard-root {
+  color: var(--dash-ink);
+}
+
+.gov-dashboard-root .font-gov-serif {
+  font-family: var(--portal-font-serif) !important;
+  letter-spacing: -0.015em;
+}
+
+.gov-dash-card {
+  background-color: var(--dash-surface-card);
+  border: 1px solid var(--dash-border);
+  border-radius: var(--dash-radius);
+}
+
+.gov-dash-card-red {
+  background-color: var(--dash-surface-card);
+  border: 1px solid var(--dash-border);
+  border-top: 3px solid var(--dash-accent-official);
+  border-radius: var(--dash-radius);
+}
+
+.gov-dash-card-navy {
+  background-color: var(--dash-surface-card);
+  border: 1px solid var(--dash-border);
+  border-top: 3px solid var(--dash-primary);
+  border-radius: var(--dash-radius);
+}
+
+.gov-dash-kpi {
+  background-color: var(--dash-surface-card);
+  border: 1px solid var(--dash-border);
+  border-radius: var(--dash-radius);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.gov-dash-kpi:hover {
+  border-color: var(--dash-primary);
+  background-color: var(--dash-surface-subtle);
+}
+
+
 
