@@ -241,14 +241,14 @@ export default function CitizenNewsSection({
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="p-4 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 border-b border-slate-100">
           <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B5563]">
+              <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-[#9E1B1E] bg-[#FEF2F2] border border-[#FECACA] px-2 py-0.5 rounded-[4px]">
                 <Newspaper size={12} /> Báo Điện Tử KP3
               </span>
               <span>•</span>
               <span className="capitalize font-medium">{todayFormatted}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            <h1 className="font-gov-serif text-xl sm:text-2xl font-black text-[#111827] tracking-tight text-balance">
               Tin tức &amp; Thông báo Khu phố 3, Phường An Phú
             </h1>
           </div>
@@ -347,16 +347,16 @@ export default function CitizenNewsSection({
                   setActiveCategory(cat);
                   setCurrentPage(1);
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 border ${
+                className={`px-3 py-1.5 rounded-[5px] text-xs font-bold transition-colors cursor-pointer inline-flex items-center gap-1.5 shrink-0 border ${
                   isSelected
-                    ? "bg-emerald-700 text-white border-emerald-700 shadow-2xs"
-                    : "bg-white text-slate-700 border-slate-200/90 hover:border-emerald-300 hover:text-emerald-800"
+                    ? "bg-[#9E1B1E] text-white border-[#9E1B1E]"
+                    : "bg-white text-[#374151] border-[#D8DCE3] hover:border-[#9E1B1E] hover:text-[#9E1B1E]"
                 }`}
               >
                 <span>{cat}</span>
                 <span
                   className={`text-[11px] font-mono px-1.5 py-0.5 rounded-full ${
-                    isSelected ? "bg-emerald-900/60 text-white" : "bg-slate-100 text-slate-600"
+                    isSelected ? "bg-[#7F1518] text-[#FDE68A]" : "bg-[#F6F5F0] text-[#4B5563]"
                   }`}
                 >
                   {count}
@@ -419,7 +419,7 @@ export default function CitizenNewsSection({
               </div>
 
               <div className="p-5 sm:p-6 space-y-3">
-                <h2 className="text-lg sm:text-2xl font-black text-slate-900 leading-snug group-hover:text-emerald-700 transition-colors">
+                <h2 className="font-gov-serif text-lg sm:text-2xl font-black text-[#111827] leading-snug group-hover:text-[#9E1B1E] transition-colors">
                   {leadStory.title}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed line-clamp-3">
@@ -428,8 +428,8 @@ export default function CitizenNewsSection({
 
                 <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                      <User size={13} className="text-emerald-700" />
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[#374151]">
+                      <User size={13} className="text-[#0B3B70]" />
                       {normalizeNewsAuthor(leadStory.author)}
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono">
@@ -439,7 +439,7 @@ export default function CitizenNewsSection({
                       <Eye size={12} /> {getNewsViews(leadStory)} đọc
                     </span>
                   </div>
-                  <span className="font-bold text-emerald-700 group-hover:underline inline-flex items-center gap-1">
+                  <span className="font-bold text-[#9E1B1E] group-hover:underline inline-flex items-center gap-1">
                     {hasYouTubeVideo(leadStory) ? (
                       <>
                         <PlayCircle size={14} className="text-rose-600" aria-hidden="true" />

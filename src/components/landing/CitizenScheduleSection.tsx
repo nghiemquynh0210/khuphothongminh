@@ -88,11 +88,11 @@ export default function CitizenScheduleSection({
           }
         />
 
-        <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs sm:text-sm text-emerald-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="p-4 rounded-[6px] bg-[#FEF9E7] border border-[#E6C875] text-xs sm:text-sm text-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <strong className="font-bold">Lịch tiếp công dân định kỳ:</strong> Sáng Thứ Bảy hằng tuần (08:00 – 11:00) &amp; Giờ hành chính Thứ Hai – Thứ Sáu tại Nhà Văn hóa Khu phố 3.
+            <strong className="font-bold text-[#9E1B1E]">Lịch tiếp công dân định kỳ:</strong> Sáng Thứ Bảy hằng tuần (08:00 – 11:00) &amp; Giờ hành chính Thứ Hai – Thứ Sáu tại Nhà Văn hóa Khu phố 3.
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-white border border-emerald-200 text-emerald-800 text-xs font-bold shrink-0 self-start sm:self-auto">
+          <span className="px-2.5 py-1 rounded-[4px] bg-white border border-[#C8921F] text-[#7F1518] text-xs font-bold shrink-0 self-start sm:self-auto">
             Công khai minh bạch
           </span>
         </div>
@@ -101,26 +101,26 @@ export default function CitizenScheduleSection({
           <ul className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
             {visiblePublicSchedules.map((sch) => (
               <li key={sch.id}>
-                <article className="w-full h-full rounded-2xl border border-emerald-200/90 hover:border-emerald-600 hover:shadow-sm transition-all bg-white group">
+                <article className="w-full h-full rounded-[6px] border border-[#D8DCE3] border-t-[3px] border-t-[#0B3B70] hover:border-[#0B3B70] transition-colors bg-white group">
                   <button
                     type="button"
                     onClick={() => setSelectedSchedule(sch)}
-                    className="w-full h-full p-4 flex flex-col justify-between gap-3 text-left cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    className="w-full h-full p-4 flex flex-col justify-between gap-3 text-left cursor-pointer rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B3B70]"
                   >
                     <div className="space-y-2 text-left w-full">
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900">
+                        <span className="inline-block text-xs font-bold px-2.5 py-0.5 rounded-[3px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE]">
                           {sch.type || "Lịch công tác"}
                         </span>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-[3px] bg-[#FAF8F3] text-[#374151] border border-[#D8DCE3]">
                           {sch.status || "Sắp diễn ra"}
                         </span>
                       </div>
-                      <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-800 line-clamp-2 transition-colors">
+                      <h3 className="font-bold text-sm text-[#111827] group-hover:text-[#9E1B1E] line-clamp-2 transition-colors">
                         {sch.title}
                       </h3>
-                      <p className="text-xs text-slate-600 flex items-center gap-1.5">
-                        <Clock size={13} className="text-emerald-700 shrink-0" aria-hidden="true" />
+                      <p className="text-xs text-[#4B5563] flex items-center gap-1.5">
+                        <Clock size={13} className="text-[#0B3B70] shrink-0" aria-hidden="true" />
                         <span>
                           {formatScheduleDateVN(sch.date)} • {sch.time}
                           {sch.sessionPeriod ? ` (${sch.sessionPeriod})` : ""}

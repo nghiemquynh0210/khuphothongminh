@@ -242,17 +242,29 @@ export default function CitizenAboutKP3Section({
                   {about.transportIntro}
                 </p>
                 <ul className="space-y-1 font-medium text-slate-700 pl-2">
-                  {about.transportRoutes.map((route, idx) => (
-                    <li key={idx}>• {route}</li>
-                  ))}
+                  {about.transportRoutes
+                    .filter((route, idx, arr) => {
+                      const norm = route.trim().toLowerCase();
+                      if (!norm) return false;
+                      // Bỏ qua mục tên ngắn trùng lặp (vd: "X1" khi đã có "Đường X1 (...)")
+                      return !arr.some(
+                        (other, oIdx) =>
+                          oIdx !== idx &&
+                          other.trim().length > norm.length &&
+                          other.toLowerCase().includes(norm)
+                      );
+                    })
+                    .map((route, idx) => (
+                      <li key={idx}>• {route}</li>
+                    ))}
                 </ul>
               </div>
 
-              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-100 space-y-1.5">
-                <span className="font-bold text-emerald-900 flex items-center gap-1.5 text-xs">
-                  <CheckCircle2 size={15} className="text-emerald-600" /> {about.selfGovTitle}:
+              <div className="p-4 rounded-[6px] bg-[#FEF9E7] border border-[#E6C875] space-y-1.5">
+                <span className="font-bold text-[#9E1B1E] flex items-center gap-1.5 text-xs">
+                  <CheckCircle2 size={15} className="text-[#9E1B1E]" /> {about.selfGovTitle}:
                 </span>
-                <p className="leading-relaxed text-emerald-800">
+                <p className="leading-relaxed text-[#111827]">
                   {about.selfGovDescription}
                 </p>
               </div>
@@ -264,11 +276,11 @@ export default function CitizenAboutKP3Section({
         {galleryImages.length > 0 && (
           <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 space-y-4">
             <div>
-              <span className="text-xs font-black text-emerald-700 uppercase tracking-widest block">
+              <span className="text-xs font-black text-[#9E1B1E] uppercase tracking-widest block">
                 HÌNH ẢNH HOẠT ĐỘNG THỰC TẾ
               </span>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 mt-0.5 flex items-center gap-2">
-                <Images size={20} className="text-emerald-700" aria-hidden="true" />
+              <h2 className="font-gov-serif text-lg sm:text-xl font-black text-[#0B3B70] mt-0.5 flex items-center gap-2">
+                <Images size={20} className="text-[#9E1B1E]" aria-hidden="true" />
                 Thư viện Ảnh Cộng đồng Khu Phố 3
               </h2>
             </div>

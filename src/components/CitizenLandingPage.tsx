@@ -480,7 +480,7 @@ export default function CitizenLandingPage({
       </div>
 
       {searchResults && (
-        <div className="absolute left-0 right-0 mt-1.5 bg-white border border-[#D8DCE3] rounded-[6px] shadow-xl z-50 p-2.5 space-y-1 max-h-80 overflow-y-auto text-xs">
+        <div className="absolute left-0 right-0 sm:left-auto sm:min-w-[440px] mt-1.5 bg-white border border-[#D8DCE3] rounded-[6px] shadow-xl z-[60] p-2.5 space-y-1 max-h-80 overflow-y-auto text-xs">
           {searchResults.news.length === 0 &&
           searchResults.events.length === 0 &&
           searchResults.forms.length === 0 &&
@@ -1502,7 +1502,7 @@ export default function CitizenLandingPage({
                       <p className="font-gov-serif text-2xl font-black text-[#0B3B70] tabular-nums mt-1">
                         {landingConfig.about?.civilizedStatValue || "100%"}
                       </p>
-                      <p className="text-[11px] text-[#4B5563] mt-0.5 line-clamp-1">
+                      <p className="text-[11px] text-[#4B5563] mt-0.5 leading-snug">
                         {landingConfig.about?.civilizedStatLabel || "Tuyến đường xanh - sạch - đẹp"}
                       </p>
                     </div>

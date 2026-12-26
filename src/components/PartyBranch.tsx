@@ -4092,7 +4092,7 @@ export default function PartyBranch({
                                     {assoc.leaderName.split(" ").slice(-1)[0][0]}
                                   </div>
                                   <div className="min-w-0">
-                                    <span className="font-bold text-slate-900 block text-xs truncate">
+                                    <span className="font-bold text-slate-900 block text-xs leading-snug whitespace-normal">
                                       {assoc.leaderName}
                                     </span>
                                     <div className="flex items-center gap-1.5 text-xs text-slate-500 font-mono mt-0.5">

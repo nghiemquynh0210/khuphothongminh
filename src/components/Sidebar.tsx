@@ -234,7 +234,7 @@ export default function Sidebar({
         {/* App Logo & Desktop Collapse Button */}
         <div className="px-4 flex items-center justify-between gap-2 h-14 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center font-bold text-xs text-white shrink-0">
+            <div className="w-8 h-8 rounded-[5px] bg-[#9E1B1E] border border-[#C8921F] flex items-center justify-center font-black text-xs text-[#FDE68A] shrink-0">
               KP3
             </div>
             {showLabels && (
@@ -337,8 +337,8 @@ export default function Sidebar({
                           size={17}
                           className={`shrink-0 transition-colors ${
                             isActive
-                              ? "text-emerald-400"
-                              : "text-slate-500 group-hover:text-slate-200"
+                              ? "text-[#FDE68A]"
+                              : "text-slate-400 group-hover:text-slate-100"
                           }`}
                         />
                         {showLabels && <span className="truncate">{item.label}</span>}
@@ -358,13 +358,13 @@ export default function Sidebar({
               {currentUser?.role === "canbo" ? (
                 <div
                   id="sidebar-user-avatar"
-                  className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center font-bold text-xs text-emerald-400 shrink-0 select-none"
+                  className="w-8 h-8 rounded-[5px] bg-[#9E1B1E]/90 border border-[#C8921F]/70 flex items-center justify-center font-bold text-xs text-[#FDE68A] shrink-0 select-none"
                   title={currentUser.fullName}
                 >
                   {getInitials(currentUser.fullName)}
                 </div>
               ) : (
-                <div className="w-8 h-8 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-emerald-400 shrink-0">
+                <div className="w-8 h-8 rounded-[5px] bg-[#0B3B70] border border-[#C8921F]/60 flex items-center justify-center text-[#FDE68A] shrink-0">
                   <Users size={15} />
                 </div>
               )}
@@ -424,7 +424,7 @@ export default function Sidebar({
             >
               <RefreshCw
                 size={12}
-                className={updateState.status === "checking" ? "animate-spin text-emerald-400" : "text-emerald-400"}
+                className={updateState.status === "checking" ? "animate-spin text-[#FDE68A]" : "text-[#FDE68A]"}
               />
               {showLabels && <span>Cập nhật</span>}
             </button>

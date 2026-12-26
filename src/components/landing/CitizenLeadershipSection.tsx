@@ -25,6 +25,20 @@ function isGenericStockAvatar(url?: string): boolean {
   return GENERIC_STOCK_AVATAR_IDS.some((id) => url.includes(id));
 }
 
+function normalizeVietnameseDisplayName(name: string): string {
+  const trimmed = String(name || "").trim();
+  if (!trimmed) return trimmed;
+  // Chỉ chuẩn hóa khi toàn bộ tên bị viết IN HOA (VD: "PHẠM NGỌC HÀ" -> "Phạm Ngọc Hà")
+  if (trimmed === trimmed.toLocaleUpperCase("vi-VN") && trimmed !== trimmed.toLocaleLowerCase("vi-VN")) {
+    return trimmed
+      .toLocaleLowerCase("vi-VN")
+      .split(/\s+/)
+      .map((w) => (w ? w[0].toLocaleUpperCase("vi-VN") + w.slice(1) : ""))
+      .join(" ");
+  }
+  return trimmed;
+}
+
 export default function CitizenLeadershipSection({
   landingConfig = DEFAULT_LANDING_CONFIG,
   headingAs = "h2",
@@ -101,18 +115,18 @@ export default function CitizenLeadershipSection({
                       </span>
                     )}
                     {l.group && (
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B70] block">
                         {l.group}
                       </span>
                     )}
-                    <h3 className="font-bold text-base text-gov-text">
-                      {l.name}
+                    <h3 className="font-bold text-base text-[#111827]">
+                      {normalizeVietnameseDisplayName(l.name)}
                     </h3>
-                    <p className={`text-sm font-semibold ${isTop ? "text-rose-800 font-extrabold" : "text-gov-blue"}`}>
+                    <p className={`text-sm font-semibold ${isTop ? "text-[#9E1B1E] font-extrabold" : "text-[#0B3B70]"}`}>
                       {l.role}
                     </p>
                     {l.subRole && (
-                      <p className="text-xs font-semibold text-emerald-700 mt-0.5">
+                      <p className="text-xs font-semibold text-[#92400E] mt-0.5">
                         {l.subRole}
                       </p>
                     )}
@@ -153,7 +167,7 @@ export default function CitizenLeadershipSection({
           <div className="pt-4 border-t border-slate-200/80 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                <span className="p-2 rounded-[5px] bg-[#EFF6FF] text-[#0B3B70] border border-[#BFDBFE]">
                   <Users size={16} aria-hidden="true" />
                 </span>
                 <div>
