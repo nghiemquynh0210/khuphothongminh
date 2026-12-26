@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import PartyBranch from "../components/PartyBranch";
 import PartyAssociationFormPage from "./PartyAssociationFormPage";
 import PartyMemberDetailPage from "./PartyMemberDetailPage";
-import PartyMemberFormPage from "./PartyMemberFormPage";
+import PartyMemberFormPage, { applyMembersBatchToAssociations } from "./PartyMemberFormPage";
 import { Association, AssociationMember, PartyMember, Resident, TaskItem } from "../types";
 import { getStoredAssociations, saveStoredAssociations } from "../data/associationsData";
 import { loadAssociationRecord, saveAssociationRecord } from "../utils/supabaseSync";
@@ -109,25 +109,11 @@ export default function PartyPage({
   };
 
   const handleAddMember = (assocId: string, newMember: AssociationMember) => {
-    const baseNext = associations.map((assoc) => {
-      if (assoc.id !== assocId) return assoc;
-      const prev = assoc.members || [];
-      const exists = prev.some((m) => m.cccd === newMember.cccd);
-      return {
-        ...assoc,
-        members: exists
-          ? prev.map((m) => (m.cccd === newMember.cccd ? newMember : m))
-          : [...prev, newMember],
-      };
-    });
-    const roleSynced = assignMemberRoleInAssociation(baseNext, assocId, newMember.cccd, newMember.role, {
-      decisionNumber: newMember.decisionNumber,
-      decisionDate: newMember.decisionDate,
-    });
-    const contactSynced = syncMemberContactAcrossAssociations(roleSynced, newMember, {
-      allowEmptyPhone: false,
-    });
-    saveAssocs(contactSynced);
+    saveAssocs(applyMembersBatchToAssociations(associations, assocId, [newMember]));
+  };
+
+  const handleAddMembersBatch = (assocId: string, newMembers: AssociationMember[]) => {
+    saveAssocs(applyMembersBatchToAssociations(associations, assocId, newMembers));
   };
 
   const handleUpdateMember = (assocId: string, updatedMember: AssociationMember) => {
@@ -246,11 +232,17 @@ export default function PartyPage({
           isDataLoading={isDataLoading}
           basePath={basePath}
           onAddMember={handleAddMember}
+          onAddMembersBatch={handleAddMembersBatch}
           onUpdateAssociations={saveAssocs}
           onCancel={() => navigate(basePath)}
           onSaved={(saved, assoc) => {
             setSavedNotice(`Đã bổ nhiệm hội viên "${saved.fullName}" vào "${assoc.name}" thành công!`);
             navigate(getPartyMemberDetailPath(saved.cccd, assoc.id, basePath));
+          }}
+          onSavedBatch={(savedList, assoc) => {
+            setSavedNotice(`Đã bổ nhiệm thành công ${savedList.length} hội viên vào "${assoc.name}"!`);
+            setSelectedAssociationId(assoc.id);
+            navigate(basePath);
           }}
         />
       );
