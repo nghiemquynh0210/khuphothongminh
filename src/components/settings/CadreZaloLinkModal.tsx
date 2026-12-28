@@ -40,6 +40,7 @@ export interface ZaloFollowerItem {
   displayName?: string;
   followedAt?: string;
   phone?: string;
+  lastMessage?: string;
 }
 
 interface CadreZaloLinkModalProps {
@@ -154,7 +155,35 @@ export function CadreZaloLinkModal({
     }
   };
 
-  // Lọc danh sách followers (hỗ trợ tìm tiếng Việt không dấu, SĐT, UID & gợi ý thông minh)
+  // Gợi ý tìm nhanh theo tên cán bộ (VD: "Loan", "Kim Loan", "Trần Thị Kim Loan")
+  const quickSearchChips = useMemo(() => {
+    const clean = String(cadre?.fullName || "").trim().replace(/\s+/g, " ");
+    if (!clean) return [];
+    const parts = clean.split(" ").filter(Boolean);
+    const chips: Array<{ label: string; value: string }> = [];
+    const seen = new Set<string>();
+    const pushChip = (label: string, value: string) => {
+      const k = normalizeViText(value);
+      if (!k || seen.has(k)) return;
+      seen.add(k);
+      chips.push({ label, value });
+    };
+    if (parts.length >= 1) pushChip(`Tên: ${parts[parts.length - 1]}`, parts[parts.length - 1]);
+    if (parts.length >= 2) {
+      const lastTwo = parts.slice(-2).join(" ");
+      pushChip(lastTwo, lastTwo);
+    }
+    if (parts.length >= 3) pushChip(clean, clean);
+    return chips;
+  }, [cadre?.fullName]);
+
+  const isPhoneSearch = useMemo(() => {
+    const rawTerm = searchTerm.trim();
+    const digitTerm = normalizePhoneDigits(rawTerm);
+    return digitTerm.length >= 6 && /^\+?[\d\s.-]+$/.test(rawTerm);
+  }, [searchTerm]);
+
+  // Lọc danh sách followers (hỗ trợ tìm tiếng Việt không dấu, SĐT, UID, tin nhắn & gợi ý thông minh)
   const filteredFollowers = useMemo(() => {
     const sourceList = localFollowers.length > 0 ? localFollowers : allFollowers;
     const isPhamNgocHa =
@@ -188,8 +217,8 @@ export function CadreZaloLinkModal({
         .sort((a, b) => b.score - a.score)
         .map((x) => x.f);
       const used = new Set(prioritized.map((f) => f.zaloUserId));
-      const rest = sourceList.filter((f) => !used.has(f.zaloUserId)).slice(0, 25);
-      const baseList = [...prioritized, ...rest].slice(0, 40);
+      const rest = sourceList.filter((f) => !used.has(f.zaloUserId));
+      const baseList = [...prioritized, ...rest];
 
       if (isPhamNgocHa && soFollower) {
         return [soFollower, ...baseList.filter((f) => f.zaloUserId !== soFollower.zaloUserId)];
@@ -208,6 +237,7 @@ export function CadreZaloLinkModal({
       const displayNorm = normalizeViText(f.displayName);
       const uid = (f.zaloUserId || "").toLowerCase();
       const fPhone = normalizePhoneDigits(f.phone);
+      const msgNorm = normalizeViText(f.lastMessage);
 
       const isSo = f.zaloUserId === "2742691693568338378";
       if (
@@ -222,6 +252,7 @@ export function CadreZaloLinkModal({
 
       if (uid.includes(rawTerm)) return true;
       if (hasPhoneDigits && fPhone && fPhone.includes(digitTerm.slice(-9))) return true;
+      if (hasPhoneDigits && msgNorm && msgNorm.replace(/\D/g, "").includes(digitTerm.slice(-9))) return true;
       if (displayRaw.includes(rawTerm) || displayNorm.includes(normTerm)) return true;
       if (
         termTokens.length > 1 &&
@@ -237,11 +268,35 @@ export function CadreZaloLinkModal({
       soFollower &&
       !matched.some((m) => m.zaloUserId === soFollower.zaloUserId)
     ) {
-      return [soFollower, ...matched].slice(0, 50);
+      return [soFollower, ...matched];
     }
 
-    return matched.slice(0, 50);
+    return matched;
   }, [localFollowers, allFollowers, searchTerm, cadre, cadrePhone]);
+
+  // Khi tìm bằng SĐT nhưng Zalo OA chưa trả về SĐT -> tự động gợi ý các tài khoản trùng tên cán bộ
+  const nameFallbackSuggestions = useMemo(() => {
+    if (!isPhoneSearch || filteredFollowers.length > 0) return [];
+    const sourceList = localFollowers.length > 0 ? localFollowers : allFollowers;
+    const parts = normalizeViText(cadre?.fullName)
+      .split(" ")
+      .filter((t) => t.length >= 2);
+    if (parts.length === 0) return [];
+    const lastToken = parts[parts.length - 1];
+    const lastTwo = parts.length >= 2 ? `${parts[parts.length - 2]} ${lastToken}` : lastToken;
+
+    return sourceList
+      .map((f) => {
+        const fn = normalizeViText(f.displayName);
+        let score = 0;
+        if (fn.includes(lastTwo)) score += 50;
+        else if (fn.includes(lastToken)) score += 25;
+        return { f, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .map((x) => x.f);
+  }, [isPhoneSearch, filteredFollowers.length, localFollowers, allFollowers, cadre?.fullName]);
 
   if (!isOpen || !cadre) return null;
 
@@ -502,50 +557,163 @@ export function CadreZaloLinkModal({
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Gõ tên không dấu/có dấu, SĐT hoặc Zalo UID (VD: Kim Loan, 0969333129...)"
-                className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl font-medium text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="w-full pl-10 pr-8 py-2.5 bg-white border border-slate-200 rounded-xl font-medium text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            {/* Gợi ý tìm nhanh theo tên cán bộ */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-0.5">Tìm nhanh:</span>
+              {quickSearchChips.map((chip) => (
+                <button
+                  key={chip.value}
+                  type="button"
+                  onClick={() => setSearchTerm(chip.value)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                    normalizeViText(searchTerm) === normalizeViText(chip.value)
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-white hover:bg-blue-50 text-blue-800 border-blue-200"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSearchTerm("")}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                  !searchTerm.trim()
+                    ? "bg-slate-800 text-white border-slate-800"
+                    : "bg-white hover:bg-slate-100 text-slate-700 border-slate-200"
+                }`}
+              >
+                Tất cả ({localFollowers.length || allFollowers.length})
+              </button>
             </div>
 
             {/* Danh sách người quan tâm */}
-            <div className="max-h-56 overflow-y-auto space-y-1.5 border border-slate-200 rounded-2xl p-2 bg-slate-50/50">
+            <div className="max-h-60 overflow-y-auto space-y-1.5 border border-slate-200 rounded-2xl p-2 bg-slate-50/50">
               {filteredFollowers.length === 0 ? (
-                <div className="p-4 text-center text-slate-500 space-y-2">
-                  <div>
-                    Không tìm thấy tài khoản Zalo nào khớp với từ khóa &quot;{searchTerm}&quot;.
+                <div className="p-3 space-y-2.5">
+                  <div className="text-center text-slate-600 text-xs">
+                    Không tìm thấy tài khoản Zalo nào khớp với &quot;<strong>{searchTerm}</strong>&quot;.
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    Nếu cán bộ mới bấm Quan tâm, hãy nhấn <strong>Đồng bộ từ Zalo OA</strong> ở trên hoặc nhập trực tiếp Zalo UID bên dưới.
-                  </div>
+                  {isPhoneSearch && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-relaxed">
+                      <strong>Lưu ý chính sách Zalo OA:</strong> Zalo mặc định{" "}
+                      <strong>ẩn số điện thoại</strong> của người Quan tâm trừ khi người đó từng
+                      nhắn SĐT cho OA hoặc bấm chia sẻ thông tin. Vì vậy tìm bằng SĐT{" "}
+                      <span className="font-mono font-bold">{searchTerm}</span> có thể không hiện kết quả
+                      — hãy chọn theo <strong>tên hiển thị Zalo</strong> gợi ý bên dưới.
+                    </div>
+                  )}
+                  {nameFallbackSuggestions.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-bold text-blue-900 flex items-center gap-1">
+                        <Sparkles size={12} className="text-blue-600" />
+                        <span>
+                          Gợi ý {nameFallbackSuggestions.length} tài khoản trùng tên với{" "}
+                          {cadre.fullName}:
+                        </span>
+                      </div>
+                      {nameFallbackSuggestions.map((f) => (
+                        <div
+                          key={f.zaloUserId}
+                          onClick={() =>
+                            setSelectedFollower({
+                              zaloUserId: f.zaloUserId,
+                              displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
+                            })
+                          }
+                          className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-blue-200 hover:border-blue-400 transition-all cursor-pointer flex items-center justify-between group"
+                        >
+                          <div className="min-w-0 pr-2">
+                            <div className="font-bold text-slate-900 group-hover:text-blue-900 text-xs truncate">
+                              {f.displayName || "Chưa đặt tên"}
+                            </div>
+                            <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                              <span>UID: {f.zaloUserId}</span>
+                              {f.phone && (
+                                <span className="text-emerald-700 font-semibold">
+                                  • SĐT: {f.phone}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="px-2.5 py-1 rounded-lg bg-blue-50 group-hover:bg-blue-600 text-blue-800 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
+                          >
+                            Chọn
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {!isPhoneSearch && (
+                    <div className="text-[11px] text-center text-slate-400">
+                      Nếu cán bộ mới bấm Quan tâm, hãy nhấn <strong>Đồng bộ từ Zalo OA</strong> ở
+                      trên hoặc nhập trực tiếp Zalo UID bên dưới.
+                    </div>
+                  )}
                 </div>
               ) : (
-                filteredFollowers.map((f) => (
-                  <div
-                    key={f.zaloUserId}
-                    onClick={() =>
-                      setSelectedFollower({
-                        zaloUserId: f.zaloUserId,
-                        displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
-                      })
-                    }
-                    className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-slate-200 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-between group"
-                  >
-                    <div className="min-w-0 pr-2">
-                      <div className="font-bold text-slate-800 group-hover:text-blue-900 text-xs truncate">
-                        {f.displayName || "Chưa đặt tên"}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
-                        <span>UID: {f.zaloUserId}</span>
-                        {f.phone && <span className="text-emerald-700 font-semibold">• SĐT: {f.phone}</span>}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
-                    >
-                      Chọn
-                    </button>
+                <>
+                  <div className="px-2 py-0.5 text-[10.5px] font-semibold text-slate-500 flex items-center justify-between">
+                    <span>
+                      Hiển thị {filteredFollowers.length} /{" "}
+                      {localFollowers.length || allFollowers.length} tài khoản
+                    </span>
+                    {!searchTerm.trim() && <span>Ưu tiên gợi ý trùng tên lên đầu</span>}
                   </div>
-                ))
+                  {filteredFollowers.map((f) => (
+                    <div
+                      key={f.zaloUserId}
+                      onClick={() =>
+                        setSelectedFollower({
+                          zaloUserId: f.zaloUserId,
+                          displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
+                        })
+                      }
+                      className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-slate-200 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-between group"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <div className="font-bold text-slate-800 group-hover:text-blue-900 text-xs truncate">
+                          {f.displayName || "Chưa đặt tên"}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                          <span>UID: {f.zaloUserId}</span>
+                          {f.phone && (
+                            <span className="text-emerald-700 font-semibold">
+                              • SĐT: {f.phone}
+                            </span>
+                          )}
+                        </div>
+                        {f.lastMessage && (
+                          <div className="text-[10px] text-slate-400 truncate max-w-xs mt-0.5">
+                            Tin gần nhất: {f.lastMessage}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
+                      >
+                        Chọn
+                      </button>
+                    </div>
+                  ))}
+                </>
               )}
             </div>
 

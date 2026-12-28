@@ -4842,7 +4842,10 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
           });
         } else {
           const nextName = prof?.displayName || prev.displayName;
-          const nextPhone = prof?.phone || prev.phone;
+          const phoneFromMsg = !prev.phone && prev.lastMessage
+            ? (prev.lastMessage.match(/\b(0\d{8,10})\b/)?.[1] || undefined)
+            : undefined;
+          const nextPhone = prof?.phone || prev.phone || phoneFromMsg;
           if (nextName !== prev.displayName || nextPhone !== prev.phone) {
             updatedCount += 1;
             mergedMap.set(uid, {
