@@ -1644,8 +1644,23 @@ export default async function notificationsHandler(req: any, res: any) {
           await writePrivateSetting(supabaseUrl, serviceRoleKey, FOLLOWERS_KEY, filtered);
         } else {
           const msgText = String(body.message?.text || "").trim();
-          const phoneHit = msgText.match(/\b(0\d{8,10})\b/);
+          const submitInfoPhoneRaw =
+            eventName === "user_submit_info"
+              ? String(body.info?.phone || "").trim()
+              : "";
+          const cleanedForPhone = (submitInfoPhoneRaw || msgText).replace(/[\s.-]/g, "");
+          const phoneHitRaw =
+            cleanedForPhone.match(/(?:\+?84|0)(\d{8,10})\b/) || null;
+          const normalizedPhoneHit = phoneHitRaw
+            ? `0${phoneHitRaw[1]}`.slice(0, 11)
+            : "";
+          const phoneHit = normalizedPhoneHit ? [normalizedPhoneHit, normalizedPhoneHit] : null;
           const cccdHit = msgText.match(/\b(\d{12})\b/);
+          const isExplicitLinkCmd =
+            eventName === "user_submit_info" ||
+            /^(?:lk|lien\s*ket|liên\s*kết|dk|dang\s*ky|đăng\s*ký|xac\s*nhan|xác\s*nhận)\b/i.test(
+              msgText
+            );
           const prev = existing.find((f) => f.zaloUserId === zaloUid);
           const isOutboundEvent = eventName.startsWith("oa_send_");
           const targetUid = isOutboundEvent
@@ -1781,6 +1796,156 @@ export default async function notificationsHandler(req: any, res: any) {
                     urgentAlertSentAt: new Date().toISOString(),
                   });
                 }
+              }
+            }
+
+            // Tự động liên kết Zalo OA 1-tin-nhắn (LK <SĐT> / gửi SĐT khớp Cán bộ / chia sẻ thông tin user_submit_info)
+            if (
+              !isOutboundEvent &&
+              (phoneHit || cccdHit) &&
+              (eventName === "user_send_text" || eventName === "user_submit_info")
+            ) {
+              try {
+                let autoLinkedCadreName = "";
+                let autoLinkedCadreRole = "";
+
+                if (phoneHit?.[1]) {
+                  const last9 = phoneHit[1].replace(/\D/g, "").slice(-9);
+                  const [assocRows, profRows, cadreMappingData] = await Promise.all([
+                    fetch(`${supabaseUrl}/rest/v1/associations_records?key=eq.associations&select=payload`, {
+                      headers: {
+                        apikey: serviceRoleKey,
+                        Authorization: `Bearer ${serviceRoleKey}`,
+                        Accept: "application/json",
+                      },
+                    })
+                      .then((r) => (r.ok ? r.json() : []))
+                      .catch(() => []),
+                    fetch(
+                      `${supabaseUrl}/rest/v1/user_profiles?approval_status=eq.approved&select=full_name,phone,position`,
+                      {
+                        headers: {
+                          apikey: serviceRoleKey,
+                          Authorization: `Bearer ${serviceRoleKey}`,
+                          Accept: "application/json",
+                        },
+                      }
+                    )
+                      .then((r) => (r.ok ? r.json() : []))
+                      .catch(() => []),
+                    readPrivateSetting<Record<string, CadreZaloMappingEntry>>(
+                      supabaseUrl,
+                      serviceRoleKey,
+                      CADRE_ZALO_MAPPING_KEY
+                    ),
+                  ]);
+
+                  const assocs: any[] = Array.isArray(assocRows?.[0]?.payload)
+                    ? assocRows[0].payload
+                    : [];
+                  let matchedMember: { fullName: string; role: string; org: string; phone: string } | null =
+                    null;
+
+                  for (const a of assocs) {
+                    for (const m of a?.members || []) {
+                      const mp = String(m?.phone || "").replace(/\D/g, "");
+                      if (mp && mp.length >= 9 && mp.slice(-9) === last9) {
+                        matchedMember = {
+                          fullName: String(m.fullName || m.name || "").trim(),
+                          role: String(m.role || m.position || "Cán bộ KP3").trim(),
+                          org: String(a.name || "Khu phố 3").trim(),
+                          phone: phoneHit[1],
+                        };
+                        break;
+                      }
+                    }
+                    if (matchedMember) break;
+                  }
+
+                  if (!matchedMember && Array.isArray(profRows)) {
+                    const prof = profRows.find((p: any) => {
+                      const pp = String(p?.phone || "").replace(/\D/g, "");
+                      return pp && pp.length >= 9 && pp.slice(-9) === last9;
+                    });
+                    if (prof?.full_name) {
+                      matchedMember = {
+                        fullName: String(prof.full_name).trim(),
+                        role: String(prof.position || "Cán bộ KP3").trim(),
+                        org: "Ban Điều hành KP3",
+                        phone: phoneHit[1],
+                      };
+                    }
+                  }
+
+                  if (matchedMember?.fullName) {
+                    const cKey = normalizeCadreKey(matchedMember.fullName);
+                    const nextMap: Record<string, CadreZaloMappingEntry> =
+                      cadreMappingData && typeof cadreMappingData === "object"
+                        ? { ...cadreMappingData }
+                        : {};
+                    nextMap[cKey] = {
+                      cadreKey: cKey,
+                      fullName: matchedMember.fullName,
+                      role: matchedMember.role,
+                      phone: phoneHit[1],
+                      org: matchedMember.org,
+                      zaloUserId: targetUid,
+                      zaloDisplayName: finalDisplayName,
+                      linkedAt: new Date().toISOString(),
+                      linkedBy: "Tự động qua Zalo OA (1-chạm)",
+                    };
+                    await writePrivateSetting(
+                      supabaseUrl,
+                      serviceRoleKey,
+                      CADRE_ZALO_MAPPING_KEY,
+                      nextMap
+                    );
+
+                    let updatedAssocs = false;
+                    for (const a of assocs) {
+                      for (const m of a?.members || []) {
+                        if (normalizeCadreKey(m?.fullName || m?.name) === cKey) {
+                          m.zaloUserId = targetUid;
+                          m.zaloDisplayName = finalDisplayName;
+                          m.isLinkedZalo = true;
+                          m.phone = phoneHit[1];
+                          updatedAssocs = true;
+                        }
+                      }
+                    }
+                    if (updatedAssocs) {
+                      await fetch(`${supabaseUrl}/rest/v1/associations_records?key=eq.associations`, {
+                        method: "PATCH",
+                        headers: {
+                          apikey: serviceRoleKey,
+                          Authorization: `Bearer ${serviceRoleKey}`,
+                          "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ payload: assocs, updated_at: new Date().toISOString() }),
+                      });
+                    }
+                    autoLinkedCadreName = matchedMember.fullName;
+                    autoLinkedCadreRole = matchedMember.role;
+                  }
+                }
+
+                // Tự động phản hồi xác nhận lại cho Cán bộ / Cư dân qua Zalo OA
+                if (activeToken && savedCfg && (autoLinkedCadreName || isExplicitLinkCmd)) {
+                  const replyText = autoLinkedCadreName
+                    ? `✅ Đã tự động liên kết tài khoản Zalo OA cho đồng chí ${autoLinkedCadreName} (${autoLinkedCadreRole}) - SĐT ${phoneHit?.[1]}. Từ nay đồng chí sẽ nhận thông báo lịch họp & nhắc việc tự động từ Ban Điều hành Khu phố 3 An Phú!`
+                    : `✅ Ban Điều hành Khu phố 3 An Phú đã ghi nhận ${
+                        phoneHit?.[1] ? `SĐT ${phoneHit[1]}` : ""
+                      }${phoneHit?.[1] && cccdHit?.[1] ? " và " : ""}${
+                        cccdHit?.[1] ? `CCCD kết thúc bằng ${cccdHit[1].slice(-4)}` : ""
+                      } để tự động liên kết tài khoản Zalo của Ông/Bà. Xin trân trọng cảm ơn!`;
+                  await sendZaloOaCsMessage(activeToken, targetUid, replyText, {
+                    cfg: savedCfg,
+                    supabaseUrl,
+                    serviceRoleKey,
+                  });
+                }
+              } catch (linkErr) {
+                console.warn("[Zalo Webhook] Auto-link skipped:", linkErr);
               }
             }
 

@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import {
   Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Loader2,
   MessageCircle,
@@ -86,6 +87,7 @@ export function CadreZaloLinkModal({
   const [syncingFollowers, setSyncingFollowers] = useState(false);
   const [manualUid, setManualUid] = useState("");
   const [showManualUid, setShowManualUid] = useState(false);
+  const [copiedSyntax, setCopiedSyntax] = useState(false);
   const [selectedFollower, setSelectedFollower] = useState<{
     zaloUserId: string;
     displayName: string;
@@ -758,31 +760,59 @@ export function CadreZaloLinkModal({
           </div>
         )}
 
-        {/* Khối hướng dẫn Cán bộ chưa bấm Quan tâm OA */}
-        <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-white text-amber-700 border border-amber-200 shrink-0">
-            <QrCode size={20} />
+        {/* Khối hướng dẫn tự liên kết 1 tin nhắn Zalo (Cán bộ & Người dân) */}
+        <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-start gap-3">
+          <div className="p-1.5 rounded-xl bg-white border border-emerald-200 shrink-0">
+            <img
+              src={`https://api.qrserver.com/v1/create-qr-code/?size=84x84&data=${encodeURIComponent(
+                "https://zalo.me/bdhkhupho3"
+              )}`}
+              alt="QR Zalo OA Ban Điều hành KP3"
+              className="w-16 h-16 rounded-lg object-contain"
+            />
           </div>
-          <div className="space-y-1">
-            <h5 className="font-bold text-amber-950 text-xs">
-              Cán bộ chưa thấy tên trong danh sách?
+          <div className="space-y-1.5 min-w-0 flex-1">
+            <h5 className="font-bold text-emerald-950 text-xs flex items-center gap-1.5">
+              <Sparkles size={13} className="text-emerald-700 shrink-0" />
+              <span>Cách nhanh nhất: Tự liên kết bằng 1 tin nhắn Zalo</span>
             </h5>
             <p className="text-[11px] text-slate-700 leading-relaxed">
-              Theo quy định của Zalo Platform, cán bộ bắt buộc phải bấm <strong>"Quan tâm"</strong> trang Zalo OA của Khu phố 3 trước thì hệ thống mới có thể gửi thông báo nhắc lịch họp 24/7.
+              Nhờ cán bộ quét mã QR (hoặc mở Zalo OA KP3), bấm <strong>&quot;Quan tâm&quot;</strong> và nhắn đúng dòng:
+              {" "}
+              <code className="px-1.5 py-0.5 rounded bg-white border border-emerald-300 font-mono font-bold text-emerald-900">
+                LK {cadrePhone.trim() || "SĐT"}
+              </code>
+              . Hệ thống sẽ <strong>tự động ghép &amp; gửi tin xác nhận ngay</strong> mà không cần tìm tên thủ công!
             </p>
-            <div className="pt-1 flex flex-wrap items-center gap-2">
+            <div className="pt-0.5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanPhone = cadrePhone.trim() || cadre.phone || "<SĐT>";
+                  const guide = `Nhờ đồng chí mở Zalo OA Ban Điều hành Khu phố 3 (https://zalo.me/bdhkhupho3), bấm Quan tâm và nhắn đúng dòng:\nLK ${cleanPhone}\nHệ thống sẽ tự động liên kết để nhận lịch họp KP3 ạ!`;
+                  navigator.clipboard?.writeText(guide).then(() => {
+                    setCopiedSyntax(true);
+                    onNotify?.("Đã chép hướng dẫn gửi qua Zalo/SMS cho cán bộ!", "success");
+                    setTimeout(() => setCopiedSyntax(false), 2500);
+                  });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] cursor-pointer transition-colors"
+              >
+                {copiedSyntax ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedSyntax ? "Đã chép!" : "Chép tin nhắn gửi cán bộ"}</span>
+              </button>
               <a
                 href="https://zalo.me/bdhkhupho3"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-bold text-blue-700 hover:underline text-[11px]"
               >
-                <span>Mở link https://zalo.me/bdhkhupho3</span>
+                <span>zalo.me/bdhkhupho3</span>
                 <ExternalLink size={11} />
               </a>
               <span className="text-slate-400">•</span>
-              <span className="text-slate-600 text-[11px]">
-                OA ID: <strong>3124278810088361494</strong>
+              <span className="text-slate-600 text-[11px] font-mono">
+                OA: 3124278810088361494
               </span>
             </div>
           </div>
