@@ -72,7 +72,11 @@ export function lazyWithChunkRetry<T extends ComponentType<any>>(
 ): LazyExoticComponent<T> {
   return lazy(async () => {
     try {
-      return await factory();
+      const mod = await factory();
+      if (!mod || !mod.default) {
+        throw new Error("ChunkLoadError: Lazy module resolved without default export");
+      }
+      return mod;
     } catch (error) {
       if (isDynamicImportChunkError(error) && tryAutoReloadForStaleChunk()) {
         // Keep Suspense fallback mounted briefly while the browser reloads fresh index.html;
