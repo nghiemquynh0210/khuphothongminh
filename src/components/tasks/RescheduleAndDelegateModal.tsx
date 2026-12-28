@@ -102,19 +102,27 @@ export const RescheduleAndDelegateModal: React.FC<
         setOfficerDropdownOpen(false);
       }
     };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!assocDropdownOpen && !officerDropdownOpen) return;
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         setAssocDropdownOpen(false);
         setOfficerDropdownOpen(false);
       }
     };
-    document.addEventListener("mousedown", handleOutsideClick);
-    document.addEventListener("keydown", handleEsc);
+    document.addEventListener("keydown", handleEsc, true);
     return () => {
-      document.removeEventListener("mousedown", handleOutsideClick);
-      document.removeEventListener("keydown", handleEsc);
+      document.removeEventListener("keydown", handleEsc, true);
     };
-  }, []);
+  }, [assocDropdownOpen, officerDropdownOpen]);
 
   const rosterOptions = useMemo(() => {
     const list: Array<{

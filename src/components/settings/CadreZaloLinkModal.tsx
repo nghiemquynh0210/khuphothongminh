@@ -97,9 +97,7 @@ export function CadreZaloLinkModal({
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   React.useEffect(() => {
-    if (allFollowers.length > 0) {
-      setLocalFollowers(allFollowers);
-    }
+    setLocalFollowers(allFollowers);
   }, [allFollowers]);
 
   const [prevModalSession, setPrevModalSession] = useState<string | null>(null);
@@ -628,38 +626,48 @@ export function CadreZaloLinkModal({
                           {cadre.fullName}:
                         </span>
                       </div>
-                      {nameFallbackSuggestions.map((f) => (
-                        <div
-                          key={f.zaloUserId}
-                          onClick={() =>
-                            setSelectedFollower({
-                              zaloUserId: f.zaloUserId,
-                              displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
-                            })
-                          }
-                          className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-blue-200 hover:border-blue-400 transition-all cursor-pointer flex items-center justify-between group"
-                        >
-                          <div className="min-w-0 pr-2">
-                            <div className="font-bold text-slate-900 group-hover:text-blue-900 text-xs truncate">
-                              {f.displayName || "Chưa đặt tên"}
-                            </div>
-                            <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
-                              <span>UID: {f.zaloUserId}</span>
-                              {f.phone && (
-                                <span className="text-emerald-700 font-semibold">
-                                  • SĐT: {f.phone}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="px-2.5 py-1 rounded-lg bg-blue-50 group-hover:bg-blue-600 text-blue-800 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
+                      {nameFallbackSuggestions.map((f) => {
+                        const selectFollower = () =>
+                          setSelectedFollower({
+                            zaloUserId: f.zaloUserId,
+                            displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
+                          });
+                        return (
+                          <div
+                            key={f.zaloUserId}
+                            role="button"
+                            tabIndex={0}
+                            onClick={selectFollower}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                selectFollower();
+                              }
+                            }}
+                            className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-blue-200 hover:border-blue-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/40 transition-all cursor-pointer flex items-center justify-between group"
                           >
-                            Chọn
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0 pr-2">
+                              <div className="font-bold text-slate-900 group-hover:text-blue-900 text-xs truncate">
+                                {f.displayName || "Chưa đặt tên"}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                                <span>UID: {f.zaloUserId}</span>
+                                {f.phone && (
+                                  <span className="text-emerald-700 font-semibold">
+                                    • SĐT: {f.phone}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              aria-hidden="true"
+                              className="px-2.5 py-1 rounded-lg bg-blue-50 group-hover:bg-blue-600 text-blue-800 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
+                            >
+                              Chọn
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                   {!isPhoneSearch && (
@@ -678,43 +686,53 @@ export function CadreZaloLinkModal({
                     </span>
                     {!searchTerm.trim() && <span>Ưu tiên gợi ý trùng tên lên đầu</span>}
                   </div>
-                  {filteredFollowers.map((f) => (
-                    <div
-                      key={f.zaloUserId}
-                      onClick={() =>
-                        setSelectedFollower({
-                          zaloUserId: f.zaloUserId,
-                          displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
-                        })
-                      }
-                      className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-slate-200 hover:border-blue-300 transition-all cursor-pointer flex items-center justify-between group"
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="font-bold text-slate-800 group-hover:text-blue-900 text-xs truncate">
-                          {f.displayName || "Chưa đặt tên"}
-                        </div>
-                        <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
-                          <span>UID: {f.zaloUserId}</span>
-                          {f.phone && (
-                            <span className="text-emerald-700 font-semibold">
-                              • SĐT: {f.phone}
-                            </span>
+                  {filteredFollowers.map((f) => {
+                    const selectFollower = () =>
+                      setSelectedFollower({
+                        zaloUserId: f.zaloUserId,
+                        displayName: f.displayName || `Zalo ID ${f.zaloUserId}`,
+                      });
+                    return (
+                      <div
+                        key={f.zaloUserId}
+                        role="button"
+                        tabIndex={0}
+                        onClick={selectFollower}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            selectFollower();
+                          }
+                        }}
+                        className="p-2.5 rounded-xl bg-white hover:bg-blue-50/70 border border-slate-200 hover:border-blue-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500/40 transition-all cursor-pointer flex items-center justify-between group"
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="font-bold text-slate-800 group-hover:text-blue-900 text-xs truncate">
+                            {f.displayName || "Chưa đặt tên"}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                            <span>UID: {f.zaloUserId}</span>
+                            {f.phone && (
+                              <span className="text-emerald-700 font-semibold">
+                                • SĐT: {f.phone}
+                              </span>
+                            )}
+                          </div>
+                          {f.lastMessage && (
+                            <div className="text-[10px] text-slate-400 truncate max-w-xs mt-0.5">
+                              Tin gần nhất: {f.lastMessage}
+                            </div>
                           )}
                         </div>
-                        {f.lastMessage && (
-                          <div className="text-[10px] text-slate-400 truncate max-w-xs mt-0.5">
-                            Tin gần nhất: {f.lastMessage}
-                          </div>
-                        )}
+                        <span
+                          aria-hidden="true"
+                          className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
+                        >
+                          Chọn
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
-                      >
-                        Chọn
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </>
               )}
             </div>
@@ -790,11 +808,19 @@ export function CadreZaloLinkModal({
                 onClick={() => {
                   const cleanPhone = cadrePhone.trim() || cadre.phone || "<SĐT>";
                   const guide = `Nhờ đồng chí mở Zalo OA Ban Điều hành Khu phố 3 (https://zalo.me/bdhkhupho3), bấm Quan tâm và nhắn đúng dòng:\nLK ${cleanPhone}\nHệ thống sẽ tự động liên kết để nhận lịch họp KP3 ạ!`;
-                  navigator.clipboard?.writeText(guide).then(() => {
-                    setCopiedSyntax(true);
-                    onNotify?.("Đã chép hướng dẫn gửi qua Zalo/SMS cho cán bộ!", "success");
-                    setTimeout(() => setCopiedSyntax(false), 2500);
-                  });
+                  navigator.clipboard
+                    ?.writeText(guide)
+                    .then(() => {
+                      setCopiedSyntax(true);
+                      onNotify?.("Đã chép hướng dẫn gửi qua Zalo/SMS cho cán bộ!", "success");
+                      setTimeout(() => setCopiedSyntax(false), 2500);
+                    })
+                    .catch(() =>
+                      onNotify?.(
+                        "Không thể sao chép tự động, vui lòng bôi đen sao chép thủ công.",
+                        "warning"
+                      )
+                    );
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] cursor-pointer transition-colors"
               >

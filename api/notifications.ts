@@ -1650,10 +1650,8 @@ export default async function notificationsHandler(req: any, res: any) {
               : "";
           const cleanedForPhone = (submitInfoPhoneRaw || msgText).replace(/[\s.-]/g, "");
           const phoneHitRaw =
-            cleanedForPhone.match(/(?:\+?84|0)(\d{8,10})\b/) || null;
-          const normalizedPhoneHit = phoneHitRaw
-            ? `0${phoneHitRaw[1]}`.slice(0, 11)
-            : "";
+            cleanedForPhone.match(/(?:^|[^\d])(?:\+?84|0)([35789]\d{8})\b/) || null;
+          const normalizedPhoneHit = phoneHitRaw ? `0${phoneHitRaw[1]}` : "";
           const phoneHit = normalizedPhoneHit ? [normalizedPhoneHit, normalizedPhoneHit] : null;
           const cccdHit = msgText.match(/\b(\d{12})\b/);
           const isExplicitLinkCmd =
@@ -1799,15 +1797,18 @@ export default async function notificationsHandler(req: any, res: any) {
               }
             }
 
-            // Tự động liên kết Zalo OA 1-tin-nhắn (LK <SĐT> / gửi SĐT khớp Cán bộ / chia sẻ thông tin user_submit_info)
+            // Tự động liên kết Zalo OA 1-tin-nhắn (chỉ khi có lệnh rõ ràng LK <SĐT> / chia sẻ thông tin user_submit_info)
             if (
               !isOutboundEvent &&
+              isExplicitLinkCmd &&
               (phoneHit || cccdHit) &&
               (eventName === "user_send_text" || eventName === "user_submit_info")
             ) {
               try {
                 let autoLinkedCadreName = "";
                 let autoLinkedCadreRole = "";
+                let autoLinkConflictName = "";
+                let assocPatchFailed = false;
 
                 if (phoneHit?.[1]) {
                   const last9 = phoneHit[1].replace(/\D/g, "").slice(-9);
@@ -1883,61 +1884,93 @@ export default async function notificationsHandler(req: any, res: any) {
                       cadreMappingData && typeof cadreMappingData === "object"
                         ? { ...cadreMappingData }
                         : {};
-                    nextMap[cKey] = {
-                      cadreKey: cKey,
-                      fullName: matchedMember.fullName,
-                      role: matchedMember.role,
-                      phone: phoneHit[1],
-                      org: matchedMember.org,
-                      zaloUserId: targetUid,
-                      zaloDisplayName: finalDisplayName,
-                      linkedAt: new Date().toISOString(),
-                      linkedBy: "Tự động qua Zalo OA (1-chạm)",
-                    };
-                    await writePrivateSetting(
-                      supabaseUrl,
-                      serviceRoleKey,
-                      CADRE_ZALO_MAPPING_KEY,
-                      nextMap
-                    );
+                    const existingMapping = nextMap[cKey];
+                    if (
+                      existingMapping?.zaloUserId &&
+                      String(existingMapping.zaloUserId) !== String(targetUid)
+                    ) {
+                      console.warn(
+                        `[Zalo Webhook] Refused auto-link overwrite for ${matchedMember.fullName}: already linked to a different Zalo UID.`
+                      );
+                      autoLinkConflictName = matchedMember.fullName;
+                    } else {
+                      nextMap[cKey] = {
+                        cadreKey: cKey,
+                        fullName: matchedMember.fullName,
+                        role: matchedMember.role,
+                        phone: phoneHit[1],
+                        org: matchedMember.org,
+                        zaloUserId: targetUid,
+                        zaloDisplayName: finalDisplayName,
+                        linkedAt: new Date().toISOString(),
+                        linkedBy: "Tự động qua Zalo OA (1-chạm)",
+                      };
+                      await writePrivateSetting(
+                        supabaseUrl,
+                        serviceRoleKey,
+                        CADRE_ZALO_MAPPING_KEY,
+                        nextMap
+                      );
 
-                    let updatedAssocs = false;
-                    for (const a of assocs) {
-                      for (const m of a?.members || []) {
-                        if (normalizeCadreKey(m?.fullName || m?.name) === cKey) {
-                          m.zaloUserId = targetUid;
-                          m.zaloDisplayName = finalDisplayName;
-                          m.isLinkedZalo = true;
-                          m.phone = phoneHit[1];
-                          updatedAssocs = true;
+                      let updatedAssocs = false;
+                      for (const a of assocs) {
+                        for (const m of a?.members || []) {
+                          if (normalizeCadreKey(m?.fullName || m?.name) === cKey) {
+                            m.zaloUserId = targetUid;
+                            m.zaloDisplayName = finalDisplayName;
+                            m.isLinkedZalo = true;
+                            m.phone = phoneHit[1];
+                            updatedAssocs = true;
+                          }
                         }
                       }
+                      if (updatedAssocs) {
+                        const patchRes = await fetchWithTimeout(
+                          `${supabaseUrl}/rest/v1/associations_records?key=eq.associations`,
+                          {
+                            method: "PATCH",
+                            headers: {
+                              apikey: serviceRoleKey,
+                              Authorization: `Bearer ${serviceRoleKey}`,
+                              "Content-Type": "application/json",
+                            },
+                            body: JSON.stringify({
+                              payload: assocs,
+                              updated_at: new Date().toISOString(),
+                            }),
+                          },
+                          10_000
+                        );
+                        if (!patchRes.ok) {
+                          assocPatchFailed = true;
+                          console.warn(
+                            `[Zalo Webhook] PATCH associations_records failed (${patchRes.status})`
+                          );
+                        }
+                      }
+                      autoLinkedCadreName = matchedMember.fullName;
+                      autoLinkedCadreRole = matchedMember.role;
                     }
-                    if (updatedAssocs) {
-                      await fetch(`${supabaseUrl}/rest/v1/associations_records?key=eq.associations`, {
-                        method: "PATCH",
-                        headers: {
-                          apikey: serviceRoleKey,
-                          Authorization: `Bearer ${serviceRoleKey}`,
-                          "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({ payload: assocs, updated_at: new Date().toISOString() }),
-                      });
-                    }
-                    autoLinkedCadreName = matchedMember.fullName;
-                    autoLinkedCadreRole = matchedMember.role;
                   }
                 }
 
                 // Tự động phản hồi xác nhận lại cho Cán bộ / Cư dân qua Zalo OA
-                if (activeToken && savedCfg && (autoLinkedCadreName || isExplicitLinkCmd)) {
-                  const replyText = autoLinkedCadreName
-                    ? `✅ Đã tự động liên kết tài khoản Zalo OA cho đồng chí ${autoLinkedCadreName} (${autoLinkedCadreRole}) - SĐT ${phoneHit?.[1]}. Từ nay đồng chí sẽ nhận thông báo lịch họp & nhắc việc tự động từ Ban Điều hành Khu phố 3 An Phú!`
-                    : `✅ Ban Điều hành Khu phố 3 An Phú đã ghi nhận ${
-                        phoneHit?.[1] ? `SĐT ${phoneHit[1]}` : ""
-                      }${phoneHit?.[1] && cccdHit?.[1] ? " và " : ""}${
-                        cccdHit?.[1] ? `CCCD kết thúc bằng ${cccdHit[1].slice(-4)}` : ""
-                      } để tự động liên kết tài khoản Zalo của Ông/Bà. Xin trân trọng cảm ơn!`;
+                if (
+                  activeToken &&
+                  savedCfg &&
+                  (autoLinkConflictName || autoLinkedCadreName || isExplicitLinkCmd)
+                ) {
+                  const replyText = autoLinkConflictName
+                    ? `⚠️ Tài khoản Cán bộ ${autoLinkConflictName} đã được liên kết với một tài khoản Zalo khác. Để đảm bảo bảo mật, hệ thống không tự động ghi đè. Vui lòng liên hệ Quản trị viên (Admin) để hủy liên kết cũ / xác minh lại trong mục Quản lý Chi hội.`
+                    : autoLinkedCadreName
+                      ? assocPatchFailed
+                        ? `⚠️ Đã ghi nhận liên kết Zalo OA tạm thời cho đồng chí ${autoLinkedCadreName} (${autoLinkedCadreRole}) - SĐT ${phoneHit?.[1]}, nhưng chưa đồng bộ đầy đủ sang danh sách Chi hội. Vui lòng báo Quản trị viên (Admin) kiểm tra lại trong Quản lý Chi hội.`
+                        : `✅ Đã tự động liên kết tài khoản Zalo OA cho đồng chí ${autoLinkedCadreName} (${autoLinkedCadreRole}) - SĐT ${phoneHit?.[1]}. Từ nay đồng chí sẽ nhận thông báo lịch họp & nhắc việc tự động từ Ban Điều hành Khu phố 3 An Phú!`
+                      : `✅ Ban Điều hành Khu phố 3 An Phú đã ghi nhận ${
+                          phoneHit?.[1] ? `SĐT ${phoneHit[1]}` : ""
+                        }${phoneHit?.[1] && cccdHit?.[1] ? " và " : ""}${
+                          cccdHit?.[1] ? `CCCD kết thúc bằng ${cccdHit[1].slice(-4)}` : ""
+                        } để tự động liên kết tài khoản Zalo của Ông/Bà. Xin trân trọng cảm ơn!`;
                   await sendZaloOaCsMessage(activeToken, targetUid, replyText, {
                     cfg: savedCfg,
                     supabaseUrl,
@@ -1952,7 +1985,7 @@ export default async function notificationsHandler(req: any, res: any) {
             // AI Tự động trả lời 24/7 nếu cán bộ đang BẬT chế độ aiAutoReplyEnabled (chống lặp 45 giây/cư dân)
             if (
               !isOutboundEvent &&
-              !(phoneHit || cccdHit) &&
+              !(isExplicitLinkCmd && (phoneHit || cccdHit)) &&
               activeToken &&
               savedCfg &&
               (eventName === "user_send_text" ||
@@ -4901,6 +4934,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
 
   // 9b. Đồng bộ trực tiếp danh sách người đang Quan tâm từ Zalo OA (/v2.0/oa/getfollowers + getprofile)
   if (action === "sync_zalo_oa_followers") {
+    if (!caller.isAdmin) {
+      return res.status(403).json({
+        ok: false,
+        error: "Chỉ Quản trị viên (Admin) mới được phép đồng bộ danh sách người quan tâm Zalo OA.",
+      });
+    }
     const activeToken = await refreshZaloAccessTokenIfNeeded(
       savedCfg,
       supabaseUrl,
@@ -4929,13 +4968,23 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
       const allIds: string[] = [];
       const seenIds = new Set<string>();
       for (let offset = 0; offset < 2000; offset += 50) {
-        const listRes = await fetch(
+        const listRes = await fetchWithTimeout(
           `https://openapi.zalo.me/v2.0/oa/getfollowers?data=${encodeURIComponent(
             JSON.stringify({ offset, count: 50 })
           )}`,
-          { headers: { access_token: activeToken } }
+          { headers: { access_token: activeToken } },
+          10_000
         );
-        const listJson = listRes.ok ? await listRes.json() : null;
+        if (!listRes.ok) {
+          const errText = await listRes.text().catch(() => "");
+          return res.status(502).json({
+            ok: false,
+            error: `Zalo API getfollowers trả về HTTP ${listRes.status}${
+              errText ? `: ${errText.slice(0, 200)}` : ""
+            }`,
+          });
+        }
+        const listJson = await listRes.json().catch(() => null);
         if (listJson && listJson.error && listJson.error !== 0) {
           return res.status(502).json({
             ok: false,
@@ -4968,11 +5017,12 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
         const batch = uidsNeedingProfile.slice(i, i + 25);
         const profs = await Promise.all(
           batch.map((uid) =>
-            fetch(
+            fetchWithTimeout(
               `https://openapi.zalo.me/v2.0/oa/getprofile?data=${encodeURIComponent(
                 JSON.stringify({ user_id: uid })
               )}`,
-              { headers: { access_token: activeToken } }
+              { headers: { access_token: activeToken } },
+              10_000
             )
               .then((r) => r.json())
               .catch(() => null)
