@@ -1,14 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
   Calendar,
+  Check,
+  ChevronDown,
   Clock,
   MapPin,
   PauseCircle,
   PlayCircle,
   RefreshCw,
+  Search,
   UserCheck,
+  X,
 } from "lucide-react";
 import { Association, ScheduleEvent } from "../../types";
 import { Modal } from "../ui/Modal";
@@ -42,6 +46,16 @@ const QUICK_REASONS = [
   "Ban Điều hành Khu phố 3 điều chỉnh giờ họp nội bộ",
 ];
 
+function normalizeSearchText(value?: string): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export const RescheduleAndDelegateModal: React.FC<
   RescheduleAndDelegateModalProps
 > = ({
@@ -63,7 +77,44 @@ export const RescheduleAndDelegateModal: React.FC<
   const [syncLinkedTaskDeadline, setSyncLinkedTaskDeadline] = useState(true);
 
   const [fromOfficerName, setFromOfficerName] = useState("");
+  const [selectedAssocId, setSelectedAssocId] = useState<string>("all");
+  const [assocDropdownOpen, setAssocDropdownOpen] = useState(false);
+  const [assocSearchQuery, setAssocSearchQuery] = useState("");
   const [selectedSubstituteKey, setSelectedSubstituteKey] = useState("");
+  const [officerDropdownOpen, setOfficerDropdownOpen] = useState(false);
+  const [officerSearchQuery, setOfficerSearchQuery] = useState("");
+
+  const assocDropdownRef = useRef<HTMLDivElement>(null);
+  const officerDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        assocDropdownRef.current &&
+        !assocDropdownRef.current.contains(event.target as Node)
+      ) {
+        setAssocDropdownOpen(false);
+      }
+      if (
+        officerDropdownRef.current &&
+        !officerDropdownRef.current.contains(event.target as Node)
+      ) {
+        setOfficerDropdownOpen(false);
+      }
+    };
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAssocDropdownOpen(false);
+        setOfficerDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, []);
 
   const rosterOptions = useMemo(() => {
     const list: Array<{
@@ -94,6 +145,58 @@ export const RescheduleAndDelegateModal: React.FC<
     return list;
   }, [associations]);
 
+  const associationOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of rosterOptions) {
+      counts.set(r.associationId, (counts.get(r.associationId) || 0) + 1);
+    }
+    return associations
+      .map((a) => ({
+        id: a.id,
+        name: a.name,
+        memberCount: counts.get(a.id) || 0,
+      }))
+      .filter((a) => a.memberCount > 0);
+  }, [associations, rosterOptions]);
+
+  const filteredAssocOptions = useMemo(() => {
+    const q = normalizeSearchText(assocSearchQuery);
+    if (!q) return associationOptions;
+    return associationOptions.filter((a) =>
+      normalizeSearchText(a.name).includes(q)
+    );
+  }, [associationOptions, assocSearchQuery]);
+
+  const filteredRosterByAssoc = useMemo(() => {
+    if (selectedAssocId === "all") return rosterOptions;
+    return rosterOptions.filter((r) => r.associationId === selectedAssocId);
+  }, [rosterOptions, selectedAssocId]);
+
+  const filteredOfficerOptions = useMemo(() => {
+    const q = normalizeSearchText(officerSearchQuery);
+    if (!q) return filteredRosterByAssoc;
+    const tokens = q.split(" ").filter(Boolean);
+    return filteredRosterByAssoc.filter((opt) => {
+      const haystack = normalizeSearchText(
+        `${opt.name} ${opt.role} ${opt.assocName} ${opt.phone || ""}`
+      );
+      return tokens.every((tk) => haystack.includes(tk));
+    });
+  }, [filteredRosterByAssoc, officerSearchQuery]);
+
+  const selectedOfficerObj = useMemo(
+    () => rosterOptions.find((r) => r.key === selectedSubstituteKey) || null,
+    [rosterOptions, selectedSubstituteKey]
+  );
+
+  const selectedAssocLabel = useMemo(() => {
+    if (selectedAssocId === "all") {
+      return `Tất cả Chi hội & Đơn vị (${rosterOptions.length} cán bộ)`;
+    }
+    const found = associationOptions.find((a) => a.id === selectedAssocId);
+    return found ? `${found.name} (${found.memberCount} cán bộ)` : "Chọn Chi hội";
+  }, [selectedAssocId, associationOptions, rosterOptions.length]);
+
   const currentAssignedNames = useMemo(
     () => (schedule ? getScheduleOfficerNames(schedule) : []),
     [schedule]
@@ -113,6 +216,11 @@ export const RescheduleAndDelegateModal: React.FC<
       (o) => o.name === firstAssigned
     );
     const preferredAssocId = primaryOfficer?.associationId;
+    setSelectedAssocId(preferredAssocId || "all");
+    setAssocSearchQuery("");
+    setOfficerSearchQuery("");
+    setAssocDropdownOpen(false);
+    setOfficerDropdownOpen(false);
     const sameAssocDeputy = preferredAssocId
       ? rosterOptions.find(
           (r) =>
@@ -128,6 +236,25 @@ export const RescheduleAndDelegateModal: React.FC<
       sameAssocDeputy || rosterOptions.find((r) => r.name !== firstAssigned);
     setSelectedSubstituteKey(defaultSub?.key || "");
   }, [schedule, initialMode, currentAssignedNames, rosterOptions]);
+
+  const handleSelectAssoc = (assocId: string) => {
+    setSelectedAssocId(assocId);
+    setAssocDropdownOpen(false);
+    setAssocSearchQuery("");
+    setOfficerSearchQuery("");
+    const pool =
+      assocId === "all"
+        ? rosterOptions
+        : rosterOptions.filter((r) => r.associationId === assocId);
+    const currentStillInPool = pool.some((r) => r.key === selectedSubstituteKey);
+    if (!currentStillInPool) {
+      const nextDefault =
+        pool.find((r) => r.name !== fromOfficerName && /phó/i.test(r.role)) ||
+        pool.find((r) => r.name !== fromOfficerName) ||
+        pool[0];
+      setSelectedSubstituteKey(nextDefault?.key || "");
+    }
+  };
 
   // Kiểm tra xung đột trực tiếp với ngày/giờ mới dự kiến
   const previewConflicts = useMemo(() => {
@@ -456,22 +583,239 @@ export const RescheduleAndDelegateModal: React.FC<
               )}
             </div>
 
-            <div className="space-y-1">
+            {/* Bước 1: Chọn Chi hội / Đơn vị (có tìm kiếm nhanh) */}
+            <div className="space-y-1" ref={assocDropdownRef}>
+              <label className="text-xs font-semibold text-slate-800 block">
+                Chọn Chi hội / Đơn vị cử đi thay
+              </label>
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="listbox"
+                  aria-expanded={assocDropdownOpen}
+                  onClick={() => {
+                    setAssocDropdownOpen((o) => !o);
+                    setOfficerDropdownOpen(false);
+                  }}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 flex items-center justify-between gap-2 hover:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                >
+                  <span className="truncate text-left font-medium">
+                    {selectedAssocLabel}
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    className={`text-slate-500 shrink-0 transition-transform ${
+                      assocDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {assocDropdownOpen && (
+                  <div className="absolute left-0 right-0 mt-1 z-40 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden">
+                    <div className="p-2 border-b border-slate-100 bg-slate-50">
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={assocSearchQuery}
+                          onChange={(e) => setAssocSearchQuery(e.target.value)}
+                          placeholder="Tìm Chi hội (Chi bộ, Ban điều hành, Mặt trận...)"
+                          className="w-full h-8 pl-8 pr-7 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-emerald-500"
+                        />
+                        {assocSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setAssocSearchQuery("")}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            aria-label="Xóa tìm kiếm chi hội"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <ul
+                      role="listbox"
+                      aria-label="Danh sách Chi hội"
+                      className="max-h-52 overflow-y-auto py-1 divide-y divide-slate-50"
+                    >
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAssoc("all")}
+                          className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                            selectedAssocId === "all"
+                              ? "bg-emerald-50 text-emerald-900 font-bold"
+                              : "text-slate-800 hover:bg-slate-50"
+                          }`}
+                        >
+                          <span>Tất cả Chi hội &amp; Đơn vị ({rosterOptions.length})</span>
+                          {selectedAssocId === "all" && (
+                            <Check size={14} className="text-emerald-700 shrink-0" />
+                          )}
+                        </button>
+                      </li>
+                      {filteredAssocOptions.length === 0 ? (
+                        <li className="px-3 py-3 text-xs text-slate-500 text-center">
+                          Không tìm thấy Chi hội khớp &quot;{assocSearchQuery}&quot;.
+                        </li>
+                      ) : (
+                        filteredAssocOptions.map((a) => (
+                          <li key={a.id}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectAssoc(a.id)}
+                              className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                selectedAssocId === a.id
+                                  ? "bg-emerald-50 text-emerald-900 font-bold"
+                                  : "text-slate-800 hover:bg-slate-50"
+                              }`}
+                            >
+                              <span className="truncate">
+                                {a.name}{" "}
+                                <span className="text-slate-500 font-normal">
+                                  ({a.memberCount} cán bộ)
+                                </span>
+                              </span>
+                              {selectedAssocId === a.id && (
+                                <Check size={14} className="text-emerald-700 shrink-0" />
+                              )}
+                            </button>
+                          </li>
+                        ))
+                      )}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Bước 2: Chọn Cán bộ đi dự thay (dropdown có ô nhập tên tìm kiếm nhanh) */}
+            <div className="space-y-1" ref={officerDropdownRef}>
               <label className="text-xs font-semibold text-slate-800 block">
                 Cử cán bộ Khu phố 3 đi dự thay *
               </label>
-              <select
-                aria-label="Chọn cán bộ đi dự thay"
-                value={selectedSubstituteKey}
-                onChange={(e) => setSelectedSubstituteKey(e.target.value)}
-                className="w-full h-10 px-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-900"
-              >
-                {rosterOptions.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.name} — {opt.role} ({opt.assocName})
-                  </option>
-                ))}
-              </select>
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Chọn cán bộ đi dự thay"
+                  aria-haspopup="listbox"
+                  aria-expanded={officerDropdownOpen}
+                  onClick={() => {
+                    setOfficerDropdownOpen((o) => !o);
+                    setAssocDropdownOpen(false);
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm text-slate-900 flex items-center justify-between gap-2 hover:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                >
+                  {selectedOfficerObj ? (
+                    <span className="min-w-0 text-left flex flex-col">
+                      <span className="font-bold text-slate-900 truncate">
+                        {selectedOfficerObj.name}{" "}
+                        <span className="font-normal text-slate-600 text-xs">
+                          — {selectedOfficerObj.role}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 truncate">
+                        {selectedOfficerObj.assocName}
+                        {selectedOfficerObj.phone ? ` • SĐT: ${selectedOfficerObj.phone}` : ""}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">
+                      -- Chọn cán bộ đi dự thay --
+                    </span>
+                  )}
+                  <ChevronDown
+                    size={16}
+                    className={`text-slate-500 shrink-0 transition-transform ${
+                      officerDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {officerDropdownOpen && (
+                  <div className="absolute left-0 right-0 mt-1 z-40 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                    <div className="p-2 border-b border-slate-100 bg-slate-50">
+                      <div className="relative">
+                        <Search
+                          size={14}
+                          className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                        />
+                        <input
+                          type="text"
+                          autoFocus
+                          value={officerSearchQuery}
+                          onChange={(e) => setOfficerSearchQuery(e.target.value)}
+                          placeholder="Nhập tên cán bộ, chức vụ hoặc SĐT để tìm nhanh..."
+                          className="w-full h-9 pl-8 pr-7 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 focus:outline-none focus:border-indigo-500"
+                        />
+                        {officerSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setOfficerSearchQuery("")}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                            aria-label="Xóa từ khóa tìm cán bộ"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <ul
+                      role="listbox"
+                      aria-label="Danh sách cán bộ đi dự thay"
+                      className="max-h-56 overflow-y-auto py-1 divide-y divide-slate-50"
+                    >
+                      {filteredOfficerOptions.length === 0 ? (
+                        <li className="px-3 py-4 text-xs text-slate-500 text-center">
+                          Không tìm thấy cán bộ khớp &quot;{officerSearchQuery}&quot;.
+                        </li>
+                      ) : (
+                        filteredOfficerOptions.map((opt) => {
+                          const isSelected = opt.key === selectedSubstituteKey;
+                          return (
+                            <li key={opt.key}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedSubstituteKey(opt.key);
+                                  setOfficerDropdownOpen(false);
+                                  setOfficerSearchQuery("");
+                                }}
+                                className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                  isSelected
+                                    ? "bg-indigo-50 text-indigo-950"
+                                    : "text-slate-800 hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-bold truncate">
+                                    {opt.name}{" "}
+                                    <span className="font-normal text-slate-600">
+                                      — {opt.role}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate">
+                                    {opt.assocName}
+                                    {opt.phone ? ` • ${opt.phone}` : ""}
+                                  </div>
+                                </div>
+                                {isSelected && (
+                                  <Check size={14} className="text-indigo-700 shrink-0" />
+                                )}
+                              </button>
+                            </li>
+                          );
+                        })
+                      )}
+                    </ul>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

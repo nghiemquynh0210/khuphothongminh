@@ -4734,6 +4734,145 @@ ${userPrompt ? `- Ghi chú thêm của cán bộ: ${userPrompt}` : ""}`;
     });
   }
 
+  // 9b. Đồng bộ trực tiếp danh sách người đang Quan tâm từ Zalo OA (/v2.0/oa/getfollowers + getprofile)
+  if (action === "sync_zalo_oa_followers") {
+    const activeToken = await refreshZaloAccessTokenIfNeeded(
+      savedCfg,
+      supabaseUrl,
+      serviceRoleKey
+    );
+    if (!activeToken) {
+      return res.status(400).json({
+        ok: false,
+        error:
+          "Chưa cấu hình hoặc không thể làm mới Access Token Zalo OA. Vui lòng kiểm tra cấu hình Zalo OA trong Cài đặt.",
+      });
+    }
+
+    try {
+      const existingRaw = await readPrivateSetting<ZaloFollowerRecord[]>(
+        supabaseUrl,
+        serviceRoleKey,
+        FOLLOWERS_KEY
+      );
+      const existingList: ZaloFollowerRecord[] = Array.isArray(existingRaw) ? existingRaw : [];
+      const existingByUid = new Map<string, ZaloFollowerRecord>();
+      for (const f of existingList) {
+        if (f?.zaloUserId) existingByUid.set(String(f.zaloUserId), f);
+      }
+
+      const allIds: string[] = [];
+      const seenIds = new Set<string>();
+      for (let offset = 0; offset < 2000; offset += 50) {
+        const listRes = await fetch(
+          `https://openapi.zalo.me/v2.0/oa/getfollowers?data=${encodeURIComponent(
+            JSON.stringify({ offset, count: 50 })
+          )}`,
+          { headers: { access_token: activeToken } }
+        );
+        const listJson = listRes.ok ? await listRes.json() : null;
+        if (listJson && listJson.error && listJson.error !== 0) {
+          return res.status(502).json({
+            ok: false,
+            error: `Zalo API getfollowers lỗi (${listJson.error}): ${listJson.message || "Không xác định"}`,
+          });
+        }
+        const page: any[] = Array.isArray(listJson?.data?.followers)
+          ? listJson.data.followers
+          : [];
+        for (const u of page) {
+          const uid = u?.user_id ? String(u.user_id) : "";
+          if (uid && !seenIds.has(uid)) {
+            seenIds.add(uid);
+            allIds.push(uid);
+          }
+        }
+        if (page.length < 50) break;
+      }
+
+      // Chỉ gọi getprofile cho follower mới hoặc chưa có displayName thật để tiết kiệm quota/thời gian
+      const uidsNeedingProfile = allIds.filter((uid) => {
+        const prev = existingByUid.get(uid);
+        if (!prev) return true;
+        const nm = String(prev.displayName || "").trim();
+        return !nm || /^Người quan tâm #|^Zalo (ID|UID)|^Cư dân Zalo #/i.test(nm);
+      });
+
+      const fetchedProfiles = new Map<string, { displayName?: string; phone?: string }>();
+      for (let i = 0; i < uidsNeedingProfile.length; i += 25) {
+        const batch = uidsNeedingProfile.slice(i, i + 25);
+        const profs = await Promise.all(
+          batch.map((uid) =>
+            fetch(
+              `https://openapi.zalo.me/v2.0/oa/getprofile?data=${encodeURIComponent(
+                JSON.stringify({ user_id: uid })
+              )}`,
+              { headers: { access_token: activeToken } }
+            )
+              .then((r) => r.json())
+              .catch(() => null)
+          )
+        );
+        for (let j = 0; j < batch.length; j++) {
+          const d = profs[j]?.data;
+          if (d) {
+            fetchedProfiles.set(batch[j], {
+              displayName: d.display_name ? String(d.display_name).trim() : undefined,
+              phone: d.shared_info?.phone ? String(d.shared_info.phone).trim() : undefined,
+            });
+          }
+        }
+      }
+
+      let addedCount = 0;
+      let updatedCount = 0;
+      const nowIso = new Date().toISOString();
+      const mergedMap = new Map<string, ZaloFollowerRecord>(existingByUid);
+
+      for (const uid of allIds) {
+        const prev = existingByUid.get(uid);
+        const prof = fetchedProfiles.get(uid);
+        if (!prev) {
+          addedCount += 1;
+          mergedMap.set(uid, {
+            zaloUserId: uid,
+            displayName: prof?.displayName || `Người quan tâm #${uid.slice(-5)}`,
+            phone: prof?.phone,
+            followedAt: nowIso,
+          });
+        } else {
+          const nextName = prof?.displayName || prev.displayName;
+          const nextPhone = prof?.phone || prev.phone;
+          if (nextName !== prev.displayName || nextPhone !== prev.phone) {
+            updatedCount += 1;
+            mergedMap.set(uid, {
+              ...prev,
+              displayName: nextName,
+              phone: nextPhone,
+            });
+          }
+        }
+      }
+
+      const mergedList = Array.from(mergedMap.values());
+      await writePrivateSetting(supabaseUrl, serviceRoleKey, FOLLOWERS_KEY, mergedList);
+
+      return res.status(200).json({
+        ok: true,
+        followers: mergedList,
+        totalFollowers: mergedList.length,
+        remoteFollowersCount: allIds.length,
+        addedCount,
+        updatedCount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        ok: false,
+        error: err?.message || "Lỗi khi đồng bộ danh sách người quan tâm Zalo OA.",
+      });
+    }
+  }
+
   // 10. Liên kết Cán bộ với Tài khoản Zalo OA
   if (action === "link_cadre_zalo") {
     if (!caller.isAdmin) {

@@ -6,6 +6,7 @@ import {
   Loader2,
   MessageCircle,
   QrCode,
+  RefreshCw,
   Search,
   Send,
   ShieldCheck,
@@ -46,9 +47,26 @@ interface CadreZaloLinkModalProps {
   onClose: () => void;
   cadre: CadreZaloItem | null;
   allFollowers: ZaloFollowerItem[];
+  onFollowersSynced?: (nextFollowers: ZaloFollowerItem[]) => void;
   onLinkedSuccess?: (updatedCadre: CadreZaloItem) => void;
   onUnlinkedSuccess?: (cadreKey: string) => void;
   onNotify?: (msg: string, type?: "success" | "error" | "info" | "warning") => void;
+}
+
+function normalizeViText(value?: string): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizePhoneDigits(value?: string): string {
+  const d = String(value || "").replace(/\D/g, "");
+  if (d.startsWith("84") && d.length >= 11) return `0${d.slice(2)}`;
+  return d;
 }
 
 export function CadreZaloLinkModal({
@@ -56,12 +74,17 @@ export function CadreZaloLinkModal({
   onClose,
   cadre,
   allFollowers,
+  onFollowersSynced,
   onLinkedSuccess,
   onUnlinkedSuccess,
   onNotify,
 }: CadreZaloLinkModalProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [cadrePhone, setCadrePhone] = useState("");
+  const [localFollowers, setLocalFollowers] = useState<ZaloFollowerItem[]>(allFollowers);
+  const [syncingFollowers, setSyncingFollowers] = useState(false);
+  const [manualUid, setManualUid] = useState("");
+  const [showManualUid, setShowManualUid] = useState(false);
   const [selectedFollower, setSelectedFollower] = useState<{
     zaloUserId: string;
     displayName: string;
@@ -69,6 +92,12 @@ export function CadreZaloLinkModal({
   const [submitting, setSubmitting] = useState(false);
   const [testingMsg, setTestingMsg] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  React.useEffect(() => {
+    if (allFollowers.length > 0) {
+      setLocalFollowers(allFollowers);
+    }
+  }, [allFollowers]);
 
   const [prevModalSession, setPrevModalSession] = useState<string | null>(null);
   const currentSession = isOpen && cadre ? `${cadre.cadreKey || cadre.fullName}_${cadre.zaloUserId || ""}` : null;
@@ -90,25 +119,77 @@ export function CadreZaloLinkModal({
       setSelectedFollower(null);
     }
     setSearchTerm("");
+    setManualUid("");
+    setShowManualUid(false);
     setTestResult(null);
   }
 
-  // Lọc danh sách followers
+  const handleSyncFollowersFromZalo = async () => {
+    try {
+      setSyncingFollowers(true);
+      const authHeaders = await getStaffAuthHeaders();
+      const res = await fetch("/api/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ action: "sync_zalo_oa_followers" }),
+      });
+      const json = await res.json();
+      if (res.ok && json?.ok && Array.isArray(json.followers)) {
+        setLocalFollowers(json.followers);
+        onFollowersSynced?.(json.followers);
+        onNotify?.(
+          `Đã đồng bộ ${json.totalFollowers} người quan tâm Zalo OA (${json.addedCount || 0} người mới, ${json.updatedCount || 0} cập nhật tên/SĐT)!`,
+          "success"
+        );
+      } else {
+        onNotify?.(
+          json?.error || "Không thể đồng bộ danh sách người quan tâm từ Zalo OA.",
+          "error"
+        );
+      }
+    } catch (err: any) {
+      onNotify?.(err?.message || "Lỗi kết nối khi đồng bộ Zalo OA.", "error");
+    } finally {
+      setSyncingFollowers(false);
+    }
+  };
+
+  // Lọc danh sách followers (hỗ trợ tìm tiếng Việt không dấu, SĐT, UID & gợi ý thông minh)
   const filteredFollowers = useMemo(() => {
-    const isPhamNgocHa = cadre?.cadreKey === "pham ngoc ha" || cadre?.phone?.includes("0908579479");
-    const soFollower = allFollowers.find((f) => f.zaloUserId === "2742691693568338378");
+    const sourceList = localFollowers.length > 0 ? localFollowers : allFollowers;
+    const isPhamNgocHa =
+      cadre?.cadreKey === "pham ngoc ha" || normalizePhoneDigits(cadre?.phone).includes("0908579479");
+    const soFollower = sourceList.find((f) => f.zaloUserId === "2742691693568338378");
 
     if (!searchTerm.trim()) {
-      // Mặc định hiển thị gợi ý hoặc 15 người đầu
-      let baseList: ZaloFollowerItem[];
-      if (cadre?.suggestedFollowers && cadre.suggestedFollowers.length > 0) {
-        const suggestedUids = new Set(cadre.suggestedFollowers.map((s) => s.zaloUserId));
-        const matched = allFollowers.filter((f) => suggestedUids.has(f.zaloUserId));
-        const rest = allFollowers.filter((f) => !suggestedUids.has(f.zaloUserId)).slice(0, 15);
-        baseList = [...matched, ...rest];
-      } else {
-        baseList = allFollowers.slice(0, 20);
-      }
+      const targetPhoneDigits = normalizePhoneDigits(cadrePhone || cadre?.phone);
+      const targetNameTokens = normalizeViText(cadre?.fullName)
+        .split(" ")
+        .filter((t) => t.length >= 2);
+      const lastToken = targetNameTokens[targetNameTokens.length - 1] || "";
+      const suggestedUids = new Set((cadre?.suggestedFollowers || []).map((s) => s.zaloUserId));
+
+      const scored = sourceList.map((f) => {
+        let score = 0;
+        const fPhone = normalizePhoneDigits(f.phone);
+        if (targetPhoneDigits && fPhone && fPhone.slice(-9) === targetPhoneDigits.slice(-9)) {
+          score += 100;
+        }
+        if (suggestedUids.has(f.zaloUserId)) score += 30;
+        const fn = normalizeViText(f.displayName);
+        const targetFull = normalizeViText(cadre?.fullName);
+        if (targetFull && fn === targetFull) score += 60;
+        else if (lastToken && fn.includes(lastToken)) score += 15;
+        return { f, score };
+      });
+
+      const prioritized = scored
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map((x) => x.f);
+      const used = new Set(prioritized.map((f) => f.zaloUserId));
+      const rest = sourceList.filter((f) => !used.has(f.zaloUserId)).slice(0, 25);
+      const baseList = [...prioritized, ...rest].slice(0, 40);
 
       if (isPhamNgocHa && soFollower) {
         return [soFollower, ...baseList.filter((f) => f.zaloUserId !== soFollower.zaloUserId)];
@@ -116,24 +197,51 @@ export function CadreZaloLinkModal({
       return baseList;
     }
 
-    const term = searchTerm.toLowerCase().trim();
-    const matched = allFollowers.filter((f) => {
-      const d = (f.displayName || "").toLowerCase();
-      const u = (f.zaloUserId || "").toLowerCase();
+    const rawTerm = searchTerm.toLowerCase().trim();
+    const normTerm = normalizeViText(rawTerm);
+    const termTokens = normTerm.split(" ").filter(Boolean);
+    const digitTerm = normalizePhoneDigits(rawTerm);
+    const hasPhoneDigits = digitTerm.length >= 6 && /^\+?[\d\s.-]+$/.test(rawTerm);
+
+    const matched = sourceList.filter((f) => {
+      const displayRaw = (f.displayName || "").toLowerCase();
+      const displayNorm = normalizeViText(f.displayName);
+      const uid = (f.zaloUserId || "").toLowerCase();
+      const fPhone = normalizePhoneDigits(f.phone);
+
       const isSo = f.zaloUserId === "2742691693568338378";
-      // Nếu gõ SĐT 0908579479 hoặc Sò thì khớp ngay tài khoản Sò
-      if (isSo && (term.includes("0908579479") || term.includes("908579479") || term.includes("sò") || term.includes("so") || term.includes("ha"))) {
+      if (
+        isSo &&
+        (normTerm.includes("0908579479") ||
+          normTerm.includes("908579479") ||
+          normTerm === "so" ||
+          normTerm.includes("so "))
+      ) {
         return true;
       }
-      return d.includes(term) || u.includes(term);
+
+      if (uid.includes(rawTerm)) return true;
+      if (hasPhoneDigits && fPhone && fPhone.includes(digitTerm.slice(-9))) return true;
+      if (displayRaw.includes(rawTerm) || displayNorm.includes(normTerm)) return true;
+      if (
+        termTokens.length > 1 &&
+        termTokens.every((tk) => displayNorm.includes(tk))
+      ) {
+        return true;
+      }
+      return false;
     });
 
-    if ((term.includes("0908579479") || term.includes("908579479") || term.includes("sò") || term.includes("so")) && soFollower && !matched.some((m) => m.zaloUserId === soFollower.zaloUserId)) {
-      return [soFollower, ...matched].slice(0, 30);
+    if (
+      (rawTerm.includes("0908579479") || rawTerm.includes("908579479") || normTerm === "so") &&
+      soFollower &&
+      !matched.some((m) => m.zaloUserId === soFollower.zaloUserId)
+    ) {
+      return [soFollower, ...matched].slice(0, 50);
     }
 
-    return matched.slice(0, 30);
-  }, [allFollowers, searchTerm, cadre]);
+    return matched.slice(0, 50);
+  }, [localFollowers, allFollowers, searchTerm, cadre, cadrePhone]);
 
   if (!isOpen || !cadre) return null;
 
@@ -363,13 +471,24 @@ export function CadreZaloLinkModal({
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-bold text-slate-800 text-xs">
-                Tìm &amp; Chọn tài khoản từ danh sách 347 người đang Quan tâm Zalo OA KP3:
+                Tìm &amp; Chọn từ danh sách {(localFollowers.length || allFollowers.length)} người đang Quan tâm Zalo OA KP3:
               </label>
-              <span className="text-[11px] text-slate-500">
-                Tìm theo tên hiển thị hoặc UID
-              </span>
+              <button
+                type="button"
+                onClick={handleSyncFollowersFromZalo}
+                disabled={syncingFollowers}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-[11px] cursor-pointer transition-colors disabled:opacity-50"
+                title="Tải mới nhất danh sách người vừa bấm Quan tâm từ Zalo OA KP3"
+              >
+                {syncingFollowers ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={12} />
+                )}
+                <span>{syncingFollowers ? "Đang đồng bộ..." : "Đồng bộ từ Zalo OA"}</span>
+              </button>
             </div>
 
             {/* Ô tìm kiếm */}
@@ -382,7 +501,7 @@ export function CadreZaloLinkModal({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Gõ tên Zalo hoặc Số điện thoại (ví dụ: 0908579479, Hà, Sò, Quỳnh, Dung...)"
+                placeholder="Gõ tên không dấu/có dấu, SĐT hoặc Zalo UID (VD: Kim Loan, 0969333129...)"
                 className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl font-medium text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
             </div>
@@ -390,8 +509,13 @@ export function CadreZaloLinkModal({
             {/* Danh sách người quan tâm */}
             <div className="max-h-56 overflow-y-auto space-y-1.5 border border-slate-200 rounded-2xl p-2 bg-slate-50/50">
               {filteredFollowers.length === 0 ? (
-                <div className="p-4 text-center text-slate-500">
-                  Không tìm thấy tài khoản Zalo nào khớp với từ khóa "{searchTerm}".
+                <div className="p-4 text-center text-slate-500 space-y-2">
+                  <div>
+                    Không tìm thấy tài khoản Zalo nào khớp với từ khóa &quot;{searchTerm}&quot;.
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Nếu cán bộ mới bấm Quan tâm, hãy nhấn <strong>Đồng bộ từ Zalo OA</strong> ở trên hoặc nhập trực tiếp Zalo UID bên dưới.
+                  </div>
                 </div>
               ) : (
                 filteredFollowers.map((f) => (
@@ -409,18 +533,58 @@ export function CadreZaloLinkModal({
                       <div className="font-bold text-slate-800 group-hover:text-blue-900 text-xs truncate">
                         {f.displayName || "Chưa đặt tên"}
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono">
-                        UID: {f.zaloUserId}
+                      <div className="text-[10px] text-slate-500 font-mono flex flex-wrap items-center gap-2">
+                        <span>UID: {f.zaloUserId}</span>
+                        {f.phone && <span className="text-emerald-700 font-semibold">• SĐT: {f.phone}</span>}
                       </div>
                     </div>
                     <button
                       type="button"
-                      className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors"
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 group-hover:bg-blue-600 text-slate-700 group-hover:text-white font-bold text-[11px] transition-colors shrink-0"
                     >
                       Chọn
                     </button>
                   </div>
                 ))
+              )}
+            </div>
+
+            {/* Nhập tay Zalo UID dự phòng */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setShowManualUid((v) => !v)}
+                className="text-[11px] font-semibold text-slate-600 hover:text-blue-700 underline cursor-pointer"
+              >
+                {showManualUid ? "Ẩn nhập Zalo UID thủ công" : "+ Không tìm thấy tên? Nhập trực tiếp Zalo UID thủ công"}
+              </button>
+              {showManualUid && (
+                <div className="mt-2 flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={manualUid}
+                    onChange={(e) => setManualUid(e.target.value)}
+                    placeholder="Dán Zalo User ID (chữ số)..."
+                    className="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl font-mono text-xs text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = manualUid.trim();
+                      if (!/^\d{6,}$/.test(clean)) {
+                        onNotify?.("Zalo User ID phải gồm ít nhất 6 chữ số.", "warning");
+                        return;
+                      }
+                      setSelectedFollower({
+                        zaloUserId: clean,
+                        displayName: `${cadre.fullName} (UID thủ công)`,
+                      });
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs cursor-pointer"
+                  >
+                    Dùng UID này
+                  </button>
+                </div>
               )}
             </div>
           </div>

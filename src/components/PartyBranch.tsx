@@ -878,12 +878,13 @@ const PARTY_MEMBER_PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100];
       cadreKey: key,
       fullName: member.fullName,
       role: member.role || member.position || "",
-      phone: member.phone || "",
-      email: member.email || "",
-      org: currentAssoc?.name || "Chi hội KP3",
+      phone: member.phone || existing?.phone || "",
+      email: member.email || existing?.email || "",
+      org: currentAssoc?.name || existing?.org || "Chi hội KP3",
       zaloUserId: uid,
       zaloDisplayName: dName,
       isLinked: Boolean(uid),
+      suggestedFollowers: existing?.suggestedFollowers,
     });
   };
 
@@ -7637,6 +7638,7 @@ const PARTY_MEMBER_PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100];
         onClose={() => setCadreForZaloLink(null)}
         cadre={cadreForZaloLink}
         allFollowers={zaloFollowersList}
+        onFollowersSynced={(nextFollowers) => setZaloFollowersList(nextFollowers)}
         onLinkedSuccess={(updated) => {
           setCadreZaloMapping((prev) => ({
             ...prev,
