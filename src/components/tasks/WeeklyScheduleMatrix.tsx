@@ -19,6 +19,7 @@ import {
   PauseCircle,
   RefreshCw,
   Send,
+  Trash2,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -44,6 +45,7 @@ interface WeeklyScheduleMatrixProps {
     mode?: "reschedule" | "delegate" | "postpone"
   ) => void;
   onEditSchedule: (sch: ScheduleEvent) => void;
+  onDeleteSchedule?: (sch: ScheduleEvent) => void;
   onDraftBroadcast?: (sch: ScheduleEvent) => void;
   onNotify?: (msg: string, tone?: "success" | "info" | "warning") => void;
 }
@@ -80,6 +82,7 @@ export const WeeklyScheduleMatrix: React.FC<WeeklyScheduleMatrixProps> = ({
   onSelectSchedule,
   onOpenReschedule,
   onEditSchedule,
+  onDeleteSchedule,
   onDraftBroadcast,
   onNotify,
 }) => {
@@ -449,6 +452,17 @@ export const WeeklyScheduleMatrix: React.FC<WeeklyScheduleMatrixProps> = ({
             >
               <Edit2 size={13} />
             </button>
+            {onDeleteSchedule && (
+              <button
+                type="button"
+                onClick={() => onDeleteSchedule(sch)}
+                className="p-1.5 rounded-md text-slate-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer transition-colors"
+                title="Xóa lịch công tác"
+                aria-label={`Xóa lịch ${sch.title}`}
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -729,7 +743,23 @@ export const WeeklyScheduleMatrix: React.FC<WeeklyScheduleMatrixProps> = ({
                     <span className="font-mono font-bold text-blue-900">
                       {formatDmyShort(ws.date)} • {ws.time}
                     </span>
-                    {renderSourcePill(ws)}
+                    <div className="flex items-center gap-1">
+                      {renderSourcePill(ws)}
+                      {onDeleteSchedule && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSchedule(ws);
+                          }}
+                          className="p-1 rounded-md text-slate-400 hover:text-rose-700 hover:bg-rose-50 cursor-pointer transition-colors"
+                          title="Xóa lịch tham khảo này"
+                          aria-label={`Xóa lịch ${ws.title}`}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="font-bold text-slate-900">{ws.title}</div>
                   <div className="text-[11px] text-slate-600">

@@ -1468,6 +1468,9 @@ export default function TaskAndSchedule({
                 setEditingSchedule(sch);
                 setShowAddScheduleModal(true);
               }}
+              onDeleteSchedule={(sch) =>
+                setConfirmState({ kind: "schedule", id: sch.id, label: sch.title })
+              }
               onDraftBroadcast={openBroadcastFromSchedule}
               onNotify={showNotice}
             />
